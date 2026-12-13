@@ -1,0 +1,143 @@
+# transactions Specification
+
+## Purpose
+
+Records money coming into and going out of the household's on-budget accounts. A transaction mirrors one row of a bank statement, and its lines say what that money was for.
+
+## Requirements
+
+### Requirement: Transaction with lines
+The system SHALL record a transaction with an account, a date, a total, an optional payee, an optional note and at least one line. Each line SHALL have a type (income, expense or refund), an amount, a category and an optional note. Amounts are in the account's currency.
+
+#### Scenario: Simple expense
+- **WHEN** a user adds an expense of 12.50 in a EUR account
+- **THEN** one transaction with one expense line is saved and the account balance decreases by 12.50 EUR
+
+#### Scenario: Purchase in a foreign currency
+- **WHEN** a EUR card was charged 18.40 EUR for a purchase of 20 USD
+- **THEN** the user records an expense of 18.40 EUR and can write the original 20 USD in the note
+
+#### Scenario: No lines
+- **WHEN** a request adds a transaction without lines
+- **THEN** the request is rejected
+
+### Requirement: Type is always explicit
+Every line SHALL state its type. The system MUST NOT derive the type from the direction of the money or use a default when the type is missing. Transfers MUST NOT be accepted as transaction lines.
+
+#### Scenario: Missing type
+- **WHEN** a request adds a line without a type
+- **THEN** the request is rejected
+
+#### Scenario: Transfer sent as a transaction line
+- **WHEN** a request adds a transaction line with the type transfer
+- **THEN** the request is rejected
+
+### Requirement: Type decides the direction
+Line amounts SHALL be greater than zero. Income and refund lines SHALL increase the account balance, and expense lines SHALL decrease it.
+
+#### Scenario: Refund
+- **WHEN** a user adds a refund of 30.00 in the category "Clothes"
+- **THEN** the account balance increases by 30.00, spending in "Clothes" decreases by 30.00, and income does not change
+
+#### Scenario: Negative amount
+- **WHEN** a request adds an expense line of -5.00
+- **THEN** the request is rejected
+
+### Requirement: Exact amounts
+The system SHALL store and return amounts exactly, with two decimal places. The system MUST reject amounts with more than two decimal places instead of rounding them.
+
+#### Scenario: Sum of small amounts
+- **WHEN** a user adds expenses of 0.10 and 0.20
+- **THEN** their total is exactly 0.30
+
+#### Scenario: Large amount
+- **WHEN** a user adds income of 25000000.55 in a RUB account
+- **THEN** exactly 25000000.55 is stored and shown
+
+#### Scenario: Too many decimals
+- **WHEN** a request contains the amount 10.005
+- **THEN** the request is rejected
+
+### Requirement: Split a transaction
+The system SHALL let a user split one transaction into several lines with different categories, tags and notes. The system MUST reject a transaction when its total differs from the sum of its lines, counting income and refunds as positive and expenses as negative.
+
+#### Scenario: Receipt with several categories
+- **WHEN** a user records one payment of 87.40 as 60.00 Groceries, 20.00 Household and 7.40 Pets
+- **THEN** one transaction with a total of -87.40 and three expense lines is saved
+
+#### Scenario: Lines do not add up
+- **WHEN** a request has a total of -87.40 and expense lines that add up to 80.00
+- **THEN** the request is rejected and nothing is saved
+
+#### Scenario: Lines of different types
+- **WHEN** a request has a total of 3150.00 with an income line of 3000.00 and a refund line of 150.00
+- **THEN** the transaction is saved, income increases by 3000.00 and spending decreases by 150.00
+
+### Requirement: Category of a line
+Every line SHALL have exactly one category. Income lines MUST use an income category. Expense and refund lines MUST use an expense category. The system MUST reject a transaction when any of its lines breaks this rule.
+
+#### Scenario: Income with a category
+- **WHEN** a user adds income of 3000.00 with the income category "Salary"
+- **THEN** the income is saved in "Salary"
+
+#### Scenario: Missing category
+- **WHEN** a request adds a transaction with two lines and one of them has no category
+- **THEN** the request is rejected and nothing is saved
+
+#### Scenario: Category from the wrong list
+- **WHEN** a request adds a refund line with the income category "Salary"
+- **THEN** the request is rejected
+
+### Requirement: Add a category during entry
+The entry screen SHALL offer only categories that match the chosen type, and SHALL let the user create a new one without losing what was already entered.
+
+#### Scenario: First expense
+- **WHEN** a user enters an expense while no expense category exists
+- **THEN** the user can create one on the entry screen and save the expense with it
+
+#### Scenario: Change the type during entry
+- **WHEN** a user chooses an expense category and then changes the type to income
+- **THEN** the category is cleared and only income categories are offered
+
+### Requirement: Edit and delete a transaction
+The system SHALL let a user change any detail of a transaction, including its lines, and delete it. Balances and totals SHALL reflect the change immediately.
+
+#### Scenario: Split an existing expense
+- **WHEN** a user changes a saved expense of 50.00 into two lines of 30.00 and 20.00
+- **THEN** the transaction keeps its total and the account balance does not change
+
+#### Scenario: Archived category on an old entry
+- **WHEN** a user edits the note of an expense whose category was archived
+- **THEN** the change is saved and the category is kept
+
+### Requirement: Protect against overwriting newer data
+The system SHALL reject a change or deletion that is based on an outdated copy of a record. This applies to accounts, categories, tags, transactions and transfers.
+
+#### Scenario: Two open tabs
+- **WHEN** a user edits a transaction in one tab and then saves an older copy of it from another tab
+- **THEN** the second save is rejected, the first change is kept, and the user is told to reload
+
+### Requirement: List and filter entries
+The system SHALL list transactions, both sides of transfers, opening balances and value updates, newest date first. The user SHALL be able to filter by account, category, tag and date range, and to combine filters. Long lists SHALL load in parts without missing or repeating entries.
+
+#### Scenario: Combine filters
+- **WHEN** a user filters by the tag "Renovation" and the category "Household"
+- **THEN** the list shows only transactions with at least one line that has both
+
+#### Scenario: Long list
+- **WHEN** the ledger has more entries than one part holds and the user keeps scrolling
+- **THEN** every entry appears exactly once
+
+### Requirement: Quick entry on a phone
+The web app SHALL allow adding a transaction on a screen 360 pixels wide without horizontal scrolling. The entry screen SHALL start with today's date and a single line, and SHALL accept a comma or a point as the decimal separator.
+
+#### Scenario: Add an expense in a shop
+- **WHEN** a user opens the entry screen on a phone, enters "12,50", and chooses an account and a category
+- **THEN** the user can save an expense of 12.50 dated today without filling in anything else
+
+### Requirement: Split on screen
+The entry screen SHALL offer a split action that adds lines and shows how much of the total is not yet covered. Saving MUST be unavailable until nothing remains. All lines of one transaction entered on this screen have the same type.
+
+#### Scenario: Remaining amount
+- **WHEN** a user enters a total of 87.40 and lines of 60.00 and 20.00
+- **THEN** the screen shows 7.40 remaining and the transaction cannot be saved yet
