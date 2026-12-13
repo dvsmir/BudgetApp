@@ -1,0 +1,125 @@
+//! Tests that the database itself refuses wrong data, and that the check finds what it cannot.
+
+use crate::db::Db;
+use crate::ledger;
+
+/// A database with a user, accounts 1 (on-budget EUR) and 2 (tracking EUR), categories
+/// 1 (income) and 2 (expense), tag 1, transfer 1 between the accounts, and one expense.
+const SETUP: &str = "
+    INSERT INTO users (name, name_key, password_hash) VALUES ('A', 'a', '');
+    INSERT INTO accounts (name, name_key, currency, type)
+        VALUES ('Main', 'main', 'EUR', 'onBudget'), ('Car', 'car', 'EUR', 'tracking');
+    INSERT INTO categories (type, name, name_key)
+        VALUES ('income', 'Salary', 'salary'), ('expense', 'Food', 'food');
+    INSERT INTO tags (name, name_key) VALUES ('Trip', 'trip');
+    INSERT INTO transfers (created_by) VALUES (1);
+    INSERT INTO transactions (account_id, date, amount, created_by)
+        VALUES (1, '2026-01-01', 0, 1), (2, '2026-01-01', 0, 1),
+               (1, '2026-01-02', -500, 1), (2, '2026-01-02', 500, 1),
+               (1, '2026-01-03', -300, 1);
+    INSERT INTO transaction_lines (transaction_id, position, kind, amount, category_id, transfer_id)
+        VALUES (1, 0, 'opening', 0, NULL, NULL), (2, 0, 'opening', 0, NULL, NULL),
+               (3, 0, 'transfer', -500, NULL, 1), (4, 0, 'transfer', 500, NULL, 1),
+               (5, 0, 'expense', -300, 2, NULL);
+";
+
+async fn database() -> (tempfile::TempDir, Db) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Db::open(dir.path()).await.unwrap();
+    run(&db, SETUP).await.unwrap();
+    (dir, db)
+}
+
+async fn run(db: &Db, sql: &'static str) -> sqlx::Result<()> {
+    let mut tx = db.write().await?;
+    sqlx::raw_sql(sql).execute(&mut *tx).await?;
+    tx.commit().await
+}
+
+#[tokio::test]
+async fn the_database_refuses_wrong_lines() {
+    let (_dir, db) = database().await;
+    for values in [
+        // Wrong signs.
+        "(5, 1, 'income', -100, 1, NULL)",
+        "(5, 1, 'refund', -100, 2, NULL)",
+        "(5, 1, 'expense', 100, 2, NULL)",
+        "(5, 1, 'expense', 0, 2, NULL)",
+        // No category.
+        "(5, 1, 'income', 100, NULL, NULL)",
+        "(5, 1, 'expense', -100, NULL, NULL)",
+        "(5, 1, 'refund', 100, NULL, NULL)",
+        // A category where there is none.
+        "(5, 1, 'transfer', 100, 2, 1)",
+        "(5, 1, 'opening', 100, 2, NULL)",
+        "(5, 1, 'revaluation', 100, 2, NULL)",
+        // A transfer line without a transfer, and the reverse.
+        "(5, 1, 'transfer', 100, NULL, NULL)",
+        "(5, 1, 'expense', -100, 2, 1)",
+        // Unknown kinds and records, and a fraction.
+        "(5, 1, 'gift', 100, 1, NULL)",
+        "(5, 1, 'expense', -100, 99, NULL)",
+        "(99, 1, 'expense', -100, 2, NULL)",
+        "(5, 1, 'expense', -1.5, 2, NULL)",
+    ] {
+        let sql = format!(
+            "INSERT INTO transaction_lines
+                 (transaction_id, position, kind, amount, category_id, transfer_id) VALUES {values}"
+        );
+        let mut tx = db.write().await.unwrap();
+        let sql = sqlx::AssertSqlSafe(sql);
+        let result = sqlx::raw_sql(sql).execute(&mut *tx).await;
+        assert!(result.is_err(), "{values}");
+    }
+}
+
+#[tokio::test]
+async fn the_check_finds_every_kind_of_damage() {
+    let (_dir, db) = database().await;
+    assert_eq!(ledger::check(&db).await.unwrap(), Vec::<String>::new());
+
+    for (damage, rule) in [
+        (
+            "UPDATE transactions SET amount = -301 WHERE id = 5",
+            "add up",
+        ),
+        (
+            "DELETE FROM transaction_lines WHERE transaction_id = 5",
+            "add up",
+        ),
+        (
+            "UPDATE transaction_lines SET category_id = 1 WHERE transaction_id = 5",
+            "income categories",
+        ),
+        (
+            "UPDATE transactions SET account_id = 2 WHERE id = 5",
+            "only on-budget accounts",
+        ),
+        (
+            "INSERT INTO transaction_lines (transaction_id, position, kind, amount, category_id)
+             VALUES (3, 1, 'expense', -100, 2);
+             UPDATE transactions SET amount = -600 WHERE id = 3",
+            "single line",
+        ),
+        ("DELETE FROM transactions WHERE id = 4", "from one account"),
+        (
+            "UPDATE transactions SET account_id = 1 WHERE id = 4",
+            "from one account",
+        ),
+        (
+            "UPDATE transaction_lines SET amount = 499 WHERE transaction_id = 4;
+             UPDATE transactions SET amount = 499 WHERE id = 4",
+            "in one currency",
+        ),
+        ("INSERT INTO line_tags VALUES (1, 1)", "have tags"),
+        ("DELETE FROM transactions WHERE id = 1", "opening balance"),
+    ] {
+        let (_dir, db) = database().await;
+        run(&db, damage).await.unwrap();
+        let found = ledger::check(&db).await.unwrap();
+        assert!(
+            found.iter().any(|v| v.contains(rule)),
+            "{damage}: {found:?}"
+        );
+    }
+}

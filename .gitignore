@@ -1,1 +1,8 @@
 *.session
+/server/target/
+/web/node_modules/
+/web/dist/
+/web/src/api.gen.ts
+/web/test-results/
+/web/playwright-report/
+/data/

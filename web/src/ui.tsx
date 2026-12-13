@@ -1,0 +1,134 @@
+import { type ReactNode, useId, useState } from "react";
+import { ApiError, type Currency } from "./api";
+import { formatMoney, isNegative } from "./money";
+
+/** A label with one control. The control gets the id and the description of its error. */
+export function Field(props: {
+  label: string;
+  hint?: ReactNode;
+  children: (control: { id: string; "aria-describedby"?: string }) => ReactNode;
+}) {
+  const id = useId();
+  const hintId = `${id}-hint`;
+  return (
+    <div className="field">
+      <label htmlFor={id}>{props.label}</label>
+      {props.children(props.hint ? { id, "aria-describedby": hintId } : { id })}
+      {props.hint && (
+        <p className="hint" id={hintId}>
+          {props.hint}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function AmountField(props: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  currency?: Currency;
+  /** The entered amount as the API expects it, or null when it cannot be read. */
+  parsed: string | null;
+  large?: boolean;
+  autoFocus?: boolean;
+  hint?: ReactNode;
+}) {
+  const wrong = props.value.trim() !== "" && props.parsed === null;
+  return (
+    <Field
+      label={props.label}
+      hint={wrong ? "Enter an amount such as 12.50 or 12,50." : props.hint}
+    >
+      {(control) => (
+        <span className={props.large ? "amount-input large" : "amount-input"}>
+          <input
+            {...control}
+            type="text"
+            inputMode="decimal"
+            autoComplete="off"
+            placeholder="0.00"
+            autoFocus={props.autoFocus}
+            aria-invalid={wrong}
+            value={props.value}
+            onChange={(event) => props.onChange(event.target.value)}
+          />
+          {props.currency && <span className="unit">{props.currency}</span>}
+        </span>
+      )}
+    </Field>
+  );
+}
+
+export function Money(props: { amount: string; currency: Currency; signed?: boolean }) {
+  const plus = props.signed && !isNegative(props.amount) ? "+" : "";
+  return (
+    <span className="money">
+      {plus}
+      {formatMoney(props.amount, props.currency)}
+    </span>
+  );
+}
+
+/** Explains an error. An outdated copy can be loaded again, which drops what was typed. */
+export function ErrorNote(props: { error: Error | null; onReload?: () => void }) {
+  if (!props.error) {
+    return null;
+  }
+  const outdated = props.error instanceof ApiError && props.error.code === "version_conflict";
+  return (
+    <div className="error" role="alert">
+      <p>{props.error.message}</p>
+      {outdated && props.onReload && (
+        <button type="button" onClick={props.onReload}>
+          Reload
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Asks once more before something is deleted. */
+export function ConfirmButton(props: {
+  label: string;
+  question: string;
+  onConfirm: () => void;
+  disabled?: boolean;
+}) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) {
+    return (
+      <button
+        type="button"
+        className="quiet danger"
+        disabled={props.disabled}
+        onClick={() => setAsking(true)}
+      >
+        {props.label}
+      </button>
+    );
+  }
+  return (
+    <span className="confirm" role="group" aria-label={props.question}>
+      <span>{props.question}</span>
+      <button
+        type="button"
+        className="danger"
+        disabled={props.disabled}
+        onClick={() => {
+          setAsking(false);
+          props.onConfirm();
+        }}
+      >
+        {props.label}
+      </button>
+      <button type="button" className="quiet" onClick={() => setAsking(false)}>
+        Cancel
+      </button>
+    </span>
+  );
+}
+
+export function Loading(props: { error: Error | null }) {
+  return props.error ? <ErrorNote error={props.error} /> : <p className="loading">Loading…</p>;
+}

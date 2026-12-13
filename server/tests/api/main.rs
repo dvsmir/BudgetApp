@@ -1,0 +1,14 @@
+//! Tests of the API as a client sees it. They follow the scenarios in the specs.
+
+mod accounts;
+mod auth;
+mod categories;
+mod description;
+mod entries;
+mod random;
+mod summary;
+mod support;
+mod tags;
+mod transactions;
+mod transfers;
+mod web;

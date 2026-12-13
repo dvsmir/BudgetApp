@@ -1,0 +1,25 @@
+//! Household budget service: one process that serves the API and the web app.
+
+pub mod accounts;
+pub mod api;
+pub mod auth;
+pub mod backup;
+pub mod categories;
+pub mod config;
+pub mod date;
+pub mod db;
+pub mod entries;
+pub mod error;
+pub mod extract;
+pub mod ledger;
+pub mod money;
+pub mod summary;
+pub mod tags;
+pub mod text;
+pub mod tls;
+pub mod transactions;
+pub mod transfers;
+pub mod web;
+
+#[cfg(test)]
+mod constraints;

@@ -1,0 +1,52 @@
+import createClient from "openapi-fetch";
+import type { components, paths } from "./api.gen";
+
+type Schemas = components["schemas"];
+export type Account = Schemas["Account"];
+export type AccountType = Schemas["AccountType"];
+export type Category = Schemas["Category"];
+export type CategoryType = Schemas["CategoryType"];
+export type Currency = Schemas["Currency"];
+export type Entry = Schemas["Entry"];
+export type Line = Schemas["Line"];
+export type LineType = Schemas["LineType"];
+export type Tag = Schemas["Tag"];
+export type Total = Schemas["Total"];
+export type TransactionInput = Schemas["TransactionInput"];
+export type Transfer = Schemas["Transfer"];
+export type TransferInput = Schemas["TransferInput"];
+export type User = Schemas["User"];
+
+export const client = createClient<paths>({
+  baseUrl: window.location.origin,
+  // The service expects this type for every change, also without a body.
+  headers: { "Content-Type": "application/json" },
+  fetch: (request) => globalThis.fetch(request),
+});
+
+export class ApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly field?: string | null,
+  ) {
+    super(message);
+  }
+}
+
+type Result<T> = { data?: T; error?: Schemas["ErrorBody"]; response: Response };
+
+/** Returns the data of a request, or throws an `ApiError` that can be shown to the user. */
+export async function call<T>(request: Promise<Result<T>>): Promise<T> {
+  let result: Result<T>;
+  try {
+    result = await request;
+  } catch {
+    throw new ApiError("offline", "The server cannot be reached. Check that you are at home.");
+  }
+  if (result.response.ok) {
+    return result.data as T;
+  }
+  const { code, message, field } = result.error ?? {};
+  throw new ApiError(code ?? "unknown", message ?? "Something went wrong.", field);
+}

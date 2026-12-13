@@ -1,0 +1,162 @@
+//! The SQLite database: one connection for writing and a small pool for reading.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use sqlx::migrate::Migrator;
+use sqlx::sqlite::{
+    SqliteConnectOptions, SqliteConnection, SqliteJournalMode, SqlitePool, SqlitePoolOptions,
+};
+use sqlx::{Connection, Sqlite, Transaction};
+use time::OffsetDateTime;
+
+use crate::backup;
+
+static MIGRATIONS: Migrator = sqlx::migrate!();
+
+#[derive(Clone)]
+pub struct Db {
+    writer: SqlitePool,
+    reader: SqlitePool,
+    data_dir: PathBuf,
+}
+
+impl Db {
+    /// Opens the database in the data folder. Creates or migrates it when needed.
+    pub async fn open(data_dir: &Path) -> Result<Self> {
+        Self::open_with(data_dir, &MIGRATIONS).await
+    }
+
+    async fn open_with(data_dir: &Path, migrations: &Migrator) -> Result<Self> {
+        std::fs::create_dir_all(data_dir)
+            .with_context(|| format!("cannot create the data folder {}", data_dir.display()))?;
+        let file = file(data_dir);
+
+        if file.exists() && has_pending(&file, migrations).await? {
+            let copy = backup::make(data_dir, OffsetDateTime::now_utc())
+                .await
+                .context("cannot make a backup before the database upgrade")?;
+            tracing::info!("backup before the database upgrade: {}", copy.display());
+        }
+
+        let options = options(&file);
+        let writer = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(options.clone().create_if_missing(true))
+            .await
+            .with_context(|| format!("cannot open the database {}", file.display()))?;
+        migrations
+            .run(&writer)
+            .await
+            .context("cannot upgrade the database")?;
+        let reader = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(options.read_only(true))
+            .await?;
+
+        Ok(Self {
+            writer,
+            reader,
+            data_dir: data_dir.to_owned(),
+        })
+    }
+
+    pub fn reader(&self) -> &SqlitePool {
+        &self.reader
+    }
+
+    pub fn data_dir(&self) -> &Path {
+        &self.data_dir
+    }
+
+    /// Starts a write. Nothing is saved until the transaction is committed.
+    pub async fn write(&self) -> sqlx::Result<Transaction<'static, Sqlite>> {
+        self.writer.begin_with("BEGIN IMMEDIATE").await
+    }
+
+    pub async fn close(&self) {
+        self.reader.close().await;
+        self.writer.close().await;
+    }
+}
+
+pub fn file(data_dir: &Path) -> PathBuf {
+    data_dir.join("budget.sqlite")
+}
+
+pub fn options(file: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(file)
+        .journal_mode(SqliteJournalMode::Wal)
+        .foreign_keys(true)
+        .busy_timeout(Duration::from_secs(10))
+}
+
+async fn has_pending(file: &Path, migrations: &Migrator) -> Result<bool> {
+    let mut conn = SqliteConnection::connect_with(&options(file))
+        .await
+        .with_context(|| format!("cannot open the database {}", file.display()))?;
+    let tracked: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE name = '_sqlx_migrations')",
+    )
+    .fetch_one(&mut conn)
+    .await?;
+    let applied: Vec<i64> = if tracked {
+        sqlx::query_scalar("SELECT version FROM _sqlx_migrations WHERE success")
+            .fetch_all(&mut conn)
+            .await?
+    } else {
+        vec![]
+    };
+    conn.close().await?;
+    // An empty file has nothing worth a backup.
+    Ok(!applied.is_empty() && migrations.iter().any(|m| !applied.contains(&m.version)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn new_data_folder_gets_a_migrated_database() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("new");
+        let db = Db::open(&data).await.unwrap();
+
+        let mode: String = sqlx::query_scalar("PRAGMA journal_mode")
+            .fetch_one(db.reader())
+            .await
+            .unwrap();
+        assert_eq!(mode, "wal");
+        let applied: i64 = sqlx::query_scalar("SELECT count(*) FROM _sqlx_migrations")
+            .fetch_one(db.reader())
+            .await
+            .unwrap();
+        assert_eq!(applied, MIGRATIONS.iter().count() as i64);
+        assert!(applied > 0);
+    }
+
+    #[tokio::test]
+    async fn readers_cannot_write() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(dir.path()).await.unwrap();
+        let result = sqlx::query("DELETE FROM users").execute(db.reader()).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn an_upgrade_makes_a_backup_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = Migrator::with_migrations(MIGRATIONS.iter().take(1).cloned().collect());
+        Db::open_with(dir.path(), &old).await.unwrap().close().await;
+        assert!(backup::copies(dir.path()).unwrap().is_empty());
+
+        Db::open(dir.path()).await.unwrap().close().await;
+        assert_eq!(backup::copies(dir.path()).unwrap().len(), 1);
+
+        // No upgrade, no extra backup.
+        Db::open(dir.path()).await.unwrap().close().await;
+        assert_eq!(backup::copies(dir.path()).unwrap().len(), 1);
+    }
+}

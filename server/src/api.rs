@@ -1,0 +1,95 @@
+//! The API under `/api/v1` and its OpenAPI description.
+
+use axum::Router;
+use axum::middleware;
+use axum::routing::any;
+use utoipa::OpenApi;
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+
+use crate::db::Db;
+use crate::error::{ApiError, ErrorBody};
+use crate::{accounts, auth, categories, entries, summary, tags, transactions, transfers};
+
+const ROOT: &str = "/api/v1";
+
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Household budget",
+        description = "Amounts are decimal text, such as \"1234.56\"."
+    ),
+    components(schemas(ErrorBody))
+)]
+struct Description;
+
+/// Paths that work without a session.
+fn open() -> OpenApiRouter<Db> {
+    OpenApiRouter::new().routes(routes!(auth::login))
+}
+
+/// Paths that need a session.
+fn protected() -> OpenApiRouter<Db> {
+    OpenApiRouter::new()
+        .routes(routes!(auth::me))
+        .routes(routes!(auth::logout))
+        .routes(routes!(accounts::list_accounts, accounts::add_account))
+        .routes(routes!(accounts::change_account, accounts::delete_account))
+        .routes(routes!(accounts::add_value_update))
+        .routes(routes!(accounts::delete_value_update))
+        .routes(routes!(
+            categories::list_categories,
+            categories::add_category
+        ))
+        .routes(routes!(
+            categories::change_category,
+            categories::delete_category
+        ))
+        .routes(routes!(tags::list_tags, tags::add_tag))
+        .routes(routes!(tags::change_tag, tags::delete_tag))
+        .routes(routes!(
+            entries::list_entries,
+            transactions::add_transaction
+        ))
+        .routes(routes!(
+            entries::get_entry,
+            transactions::change_transaction,
+            transactions::delete_transaction
+        ))
+        .routes(routes!(transfers::add_transfer))
+        .routes(routes!(
+            transfers::get_transfer,
+            transfers::change_transfer,
+            transfers::delete_transfer
+        ))
+        .routes(routes!(summary::get_summary))
+}
+
+pub fn router(db: Db) -> Router {
+    let session = middleware::from_fn_with_state(db.clone(), auth::require_session);
+    let api = open().merge(protected().route_layer(session));
+    let (router, _) = OpenApiRouter::new().nest(ROOT, api).split_for_parts();
+    router
+        .route("/api", any(not_found))
+        .route("/api/{*path}", any(not_found))
+        .method_not_allowed_fallback(async || ApiError::MethodNotAllowed)
+        .with_state(db)
+}
+
+async fn not_found() -> ApiError {
+    ApiError::NotFound
+}
+
+pub fn openapi() -> utoipa::openapi::OpenApi {
+    OpenApiRouter::with_openapi(Description::openapi())
+        .nest(ROOT, open().merge(protected()))
+        .into_openapi()
+}
+
+/// The description as committed in `api/openapi.json`.
+pub fn openapi_file() -> String {
+    openapi()
+        .to_pretty_json()
+        .expect("the description is valid JSON")
+        + "\n"
+}
