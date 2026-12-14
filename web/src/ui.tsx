@@ -88,19 +88,22 @@ export function ErrorNote(props: { error: Error | null; onReload?: () => void })
   );
 }
 
-/** Asks once more before something is deleted. */
+/** Asks once more before something is deleted, or before another large change. */
 export function ConfirmButton(props: {
   label: string;
   question: string;
   onConfirm: () => void;
   disabled?: boolean;
+  /** For a change that deletes nothing. */
+  harmless?: boolean;
 }) {
+  const tone = props.harmless ? "" : "danger";
   const [asking, setAsking] = useState(false);
   if (!asking) {
     return (
       <button
         type="button"
-        className="quiet danger"
+        className={`quiet ${tone}`}
         disabled={props.disabled}
         onClick={() => setAsking(true)}
       >
@@ -113,7 +116,7 @@ export function ConfirmButton(props: {
       <span>{props.question}</span>
       <button
         type="button"
-        className="danger"
+        className={tone}
         disabled={props.disabled}
         onClick={() => {
           setAsking(false);

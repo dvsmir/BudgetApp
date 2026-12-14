@@ -18,7 +18,7 @@ afterEach(() => {
 test("shows navigation and the user", async () => {
   open("/", server);
   expect(await screen.findByText("Anna")).toBeTruthy();
-  for (const name of ["Entries", "Accounts", "Add", "Categories", "Tags"]) {
+  for (const name of ["Budget", "Entries", "Accounts", "Add", "Categories", "Tags", "More"]) {
     expect(screen.getByRole("link", { name })).toBeTruthy();
   }
 });

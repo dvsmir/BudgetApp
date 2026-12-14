@@ -1,21 +1,33 @@
 //! Many random operations, compared with a simple model of what must come out.
 
+use std::collections::HashMap;
+
 use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use serde_json::{Value, json};
 
+use crate::budget::view;
 use crate::support::{App, id};
 
 const CURRENCIES: [&str; 3] = ["EUR", "USD", "RUB"];
+/// Budgeting starts in June 2026.
+const FIRST: u32 = 6;
 
-/// What a record must add to balances, income and spending, in hundredths.
+/// What a record must add to balances, income, spending and the budget, in hundredths.
 #[derive(Clone, Default)]
 struct Effect {
     balances: Vec<(usize, i64)>,
     currency: usize,
     income: i64,
     spending: i64,
+    /// Changes of on-budget money without a category, or from before the budget, by currency.
+    loose: Vec<(usize, i64)>,
+    /// Changes of a category's money, by category, currency and month.
+    used: Vec<(Place, i64)>,
 }
+
+/// Index of an expense category, index of a currency, and month of 2026.
+type Place = (usize, usize, u32);
 
 struct Saved {
     path: String,
@@ -30,6 +42,10 @@ struct Model {
     accounts: Vec<i64>,
     balances: Vec<i64>,
     saved: Vec<Saved>,
+    expense: [i64; 2],
+    /// On-budget opening balances by currency.
+    opened: [i64; 3],
+    assigned: HashMap<Place, i64>,
 }
 
 #[tokio::test]
@@ -46,32 +62,44 @@ async fn run(seed: u64) {
         accounts: vec![],
         balances: vec![],
         saved: vec![],
+        expense: [0; 2],
+        opened: [0; 3],
+        assigned: HashMap::new(),
     };
-    for currency in CURRENCIES {
+    for (index, currency) in CURRENCIES.into_iter().enumerate() {
         for kind in ["onBudget", "onBudget", "tracking"] {
             let opening = m.random.random_range(-100_000..1_000_000);
             let name = format!("Account {}", m.accounts.len());
             let account = m.app.account(&name, currency, kind, &text(opening)).await;
             m.accounts.push(account);
             m.balances.push(opening);
+            if kind == "onBudget" {
+                m.opened[index] += opening;
+            }
         }
     }
     let income = [
         m.app.category("income", "Salary").await,
         m.app.category("income", "Rent").await,
     ];
-    let expense = [
+    m.expense = [
         m.app.category("expense", "Food").await,
         m.app.category("expense", "Pets").await,
     ];
     let tags = [m.app.tag("Trip").await, m.app.tag("House").await];
 
-    for step in 0..150 {
-        match m.random.random_range(0..10) {
+    let start = json!({ "month": month(FIRST), "expected": null });
+    m.app.ok("PUT", "/budget/first-month", start).await;
+
+    for step in 0..200 {
+        match m.random.random_range(0..14) {
             0..=1 => m.delete().await,
             2 => m.state_value().await,
             3..=5 => m.transfer().await,
-            _ => m.transaction(income, expense, tags).await,
+            6..=8 => m.transaction(income, tags).await,
+            9..=10 => m.assign().await,
+            11..=12 => m.move_money().await,
+            _ => m.copy().await,
         }
         if step % 10 == 9 {
             m.compare().await;
@@ -118,18 +146,37 @@ impl Model {
             self.random.random_range(1..500_000)
         };
         let (left, arrived) = (self.date(), self.date());
-        let body = json!({
-            "from": { "accountId": self.accounts[from], "amount": text(sent), "date": left },
-            "to": { "accountId": self.accounts[to], "amount": text(received), "date": arrived },
-        });
-        let effect = Effect {
+        // Tracking accounts are outside the budget, and a currency has its own budget.
+        let on_budget = [from, to].into_iter().filter(|account| account % 3 < 2);
+        let changes_purpose = match on_budget.count() {
+            0 => false,
+            1 => true,
+            _ => from / 3 != to / 3,
+        };
+        let category = match self.random.random_range(0..4) {
+            pick @ 0..2 if changes_purpose => Some(pick),
+            _ => None,
+        };
+        let mut effect = Effect {
             balances: vec![(from, -sent), (to, received)],
             ..Effect::default()
         };
+        for (account, date, amount) in [(from, &left, -sent), (to, &arrived, received)] {
+            // Every third account is a tracking account.
+            if account % 3 < 2 {
+                effect.budget(category, account / 3, date, amount);
+            }
+        }
+        let body = json!({
+            "from": { "accountId": self.accounts[from], "amount": text(sent), "date": left },
+            "to": { "accountId": self.accounts[to], "amount": text(received), "date": arrived },
+            "categoryId": category.map(|index| self.expense[index]),
+        });
         self.save("/transfers", body, effect).await;
     }
 
-    async fn transaction(&mut self, income: [i64; 2], expense: [i64; 2], tags: [i64; 2]) {
+    async fn transaction(&mut self, income: [i64; 2], tags: [i64; 2]) {
+        let (date, expense) = (self.date(), self.expense);
         let currency = self.random.random_range(0..3);
         let account = currency * 3 + self.random.random_range(0..2);
         let mut effect = Effect {
@@ -143,14 +190,17 @@ impl Model {
             let (kind, category) = match self.random.random_range(0..4) {
                 0 => {
                     effect.income += amount;
+                    effect.budget(None, currency, &date, amount);
                     ("income", income[pick])
                 }
                 1 => {
                     effect.spending -= amount;
+                    effect.budget(Some(pick), currency, &date, amount);
                     ("refund", expense[pick])
                 }
                 _ => {
                     effect.spending += amount;
+                    effect.budget(Some(pick), currency, &date, -amount);
                     ("expense", expense[pick])
                 }
             };
@@ -166,10 +216,104 @@ impl Model {
         let total = effect.income - effect.spending;
         effect.balances = vec![(account, total)];
         let body = json!({
-            "accountId": self.accounts[account], "date": self.date(),
+            "accountId": self.accounts[account], "date": date,
             "amount": text(total), "lines": lines,
         });
         self.save("/transactions", body, effect).await;
+    }
+
+    fn place(&mut self) -> Place {
+        (
+            self.random.random_range(0..2),
+            self.random.random_range(0..3),
+            self.random.random_range(FIRST..=12),
+        )
+    }
+
+    async fn assign(&mut self) {
+        let place = self.place();
+        let amount = match self.random.random_range(0..5) {
+            0 => 0,
+            _ => self.random.random_range(-50_000..200_000),
+        };
+        let expected = self.assigned.insert(place, amount).unwrap_or(0);
+        let body = json!({
+            "categoryId": self.expense[place.0], "currency": CURRENCIES[place.1],
+            "month": month(place.2), "amount": text(amount), "expected": text(expected),
+        });
+        self.app.ok("PUT", "/budget/assignments", body).await;
+    }
+
+    /// Moves money, or tries to move more than there is.
+    async fn move_money(&mut self) {
+        let (category, currency, in_month) = self.place();
+        let (from, to) = match self.random.random_range(0..3) {
+            0 => (None, Some(category)),
+            1 => (Some(category), None),
+            _ => (Some(category), Some(1 - category)),
+        };
+        let has = match from {
+            Some(category) => self.available((category, currency, in_month)),
+            None => self.ready(currency),
+        };
+        let amount = self.random.random_range(1..100_000);
+        let id = |index: Option<usize>| index.map(|index| self.expense[index]);
+        let body = json!({
+            "month": month(in_month), "currency": CURRENCIES[currency],
+            "from": id(from), "to": id(to), "amount": text(amount),
+        });
+        if amount > has {
+            let refused = self.app.refused("POST", "/budget/moves", body).await;
+            assert_eq!(refused.2, "amount");
+            return;
+        }
+        self.app.post("/budget/moves", body).await;
+        for (category, change) in [(from, -amount), (to, amount)] {
+            if let Some(category) = category {
+                *self
+                    .assigned
+                    .entry((category, currency, in_month))
+                    .or_default() += change;
+            }
+        }
+    }
+
+    async fn copy(&mut self) {
+        let (_, currency, in_month) = self.place();
+        let mut total = 0;
+        for category in 0..2 {
+            let get = |m: u32| self.assigned.get(&(category, currency, m)).copied();
+            let before = get(in_month - 1).unwrap_or(0);
+            if before > 0 && get(in_month).unwrap_or(0) == 0 {
+                self.assigned.insert((category, currency, in_month), before);
+                total += before;
+            }
+        }
+        let body = json!({
+            "month": month(in_month), "currency": CURRENCIES[currency], "expected": text(total),
+        });
+        self.app.post("/budget/copies", body).await;
+    }
+
+    /// Money without a category, minus everything that is assigned.
+    fn ready(&self, currency: usize) -> i64 {
+        let loose = self.saved.iter().flat_map(|s| &s.effect.loose);
+        let loose: i64 = loose.filter(|l| l.0 == currency).map(|l| l.1).sum();
+        let assigned = self
+            .assigned
+            .iter()
+            .filter(|(place, _)| place.1 == currency);
+        self.opened[currency] + loose - assigned.map(|(_, amount)| amount).sum::<i64>()
+    }
+
+    fn available(&self, (category, currency, until): Place) -> i64 {
+        let used = self.saved.iter().flat_map(|s| &s.effect.used);
+        let all = used
+            .copied()
+            .chain(self.assigned.iter().map(|(p, a)| (*p, *a)));
+        all.filter(|(p, _)| (p.0, p.1) == (category, currency) && p.2 <= until)
+            .map(|(_, amount)| amount)
+            .sum()
     }
 
     /// Replaces an earlier record of the same kind in one of three cases, or adds a new one.
@@ -219,7 +363,36 @@ impl Model {
             })
             .collect();
         assert_eq!(self.app.totals("").await, expected);
+
+        for (currency, code) in CURRENCIES.into_iter().enumerate() {
+            for viewed in [FIRST, 9, 12] {
+                let budget = view(&self.app, &month(viewed), code).await;
+                assert_eq!(budget["readyToAssign"], text(self.ready(currency)));
+                let listed = budget["categories"].as_array().unwrap();
+                for (index, category) in self.expense.into_iter().enumerate() {
+                    let found = listed.iter().find(|c| c["categoryId"] == category);
+                    let shown = found.map_or("0.00", |c| c["available"].as_str().unwrap());
+                    assert_eq!(shown, text(self.available((index, currency, viewed))));
+                }
+            }
+        }
     }
+}
+
+impl Effect {
+    fn budget(&mut self, category: Option<usize>, currency: usize, date: &str, amount: i64) {
+        let month = date[5..7].parse().unwrap();
+        match category {
+            Some(category) if month >= FIRST => {
+                self.used.push(((category, currency, month), amount));
+            }
+            _ => self.loose.push((currency, amount)),
+        }
+    }
+}
+
+fn month(number: u32) -> String {
+    format!("2026-{number:02}")
 }
 
 fn text(minor: i64) -> String {

@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Entry, Line } from "../api";
 import { today } from "../dates";
-import { FakeServer, open } from "../testing";
+import { account, amounts, FakeServer, inCurrency, open } from "../testing";
 
 let server: FakeServer;
 const user = userEvent.setup();
@@ -186,4 +186,79 @@ test("a transaction with lines of different types can only be deleted here", asy
   await screen.findByRole("heading", { name: "Mixed transaction" });
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   expect(screen.getByRole("button", { name: "Delete" })).toBeTruthy();
+});
+
+test("an expense shows what its category has left", async () => {
+  server.accounts = [
+    account(1, "Main", "EUR", "onBudget"),
+    account(2, "Rubles", "RUB", "onBudget"),
+  ];
+  localStorage.setItem("lastAccount", "1");
+  server.budget = (month) => ({
+    firstMonth: "2026-12",
+    currencies:
+      month < "2026-12"
+        ? []
+        : [
+            inCurrency("EUR", "0.00", {
+              1: amounts({ available: month === "2026-12" ? "340.00" : "90.00" }),
+              2: amounts({ available: "-20.00" }),
+            }),
+            inCurrency("RUB", "0.00", {}),
+          ],
+  });
+  open("/transactions/new", server);
+  const date = await screen.findByLabelText("Date");
+  const change = async (value: string) => {
+    await user.clear(date);
+    await user.type(date, value);
+  };
+  await change("2026-12-10");
+  expect(screen.queryByText(/available in/)).toBeNull();
+  await user.selectOptions(screen.getByLabelText("Category"), "Food");
+  await screen.findByText("€340.00 available in December 2026");
+
+  // The currency of the account and the month of the expense count.
+  await user.selectOptions(screen.getByLabelText("Account"), "Rubles (RUB)");
+  await screen.findByText("₽0.00 available in December 2026");
+  await user.selectOptions(screen.getByLabelText("Account"), "Main (EUR)");
+  await change("2027-01-05");
+  await screen.findByText("€90.00 available in January 2027");
+  await change("2026-11-30");
+  await waitFor(() => expect(screen.queryByText(/available in/)).toBeNull());
+  await change("2026-12-10");
+
+  // Each line has its own.
+  await user.click(screen.getByRole("button", { name: "Split into categories" }));
+  const second = within(screen.getByRole("group", { name: "Line 2" }));
+  await user.selectOptions(second.getByLabelText("Category"), "Household");
+  await second.findByText("Overspent by €20.00 in December 2026");
+  expect(screen.getByText("€340.00 available in December 2026")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Remove line 2" }));
+
+  // Other types do not use this money.
+  await user.click(screen.getByRole("radio", { name: "Refund" }));
+  expect(screen.queryByText(/available in/)).toBeNull();
+  await user.click(screen.getByRole("radio", { name: "Expense" }));
+
+  // It is information and does not prevent saving.
+  await user.clear(screen.getByLabelText("Amount"));
+  await user.type(screen.getByLabelText("Amount"), "400");
+  await screen.findByText("€340.00 available in December 2026");
+  await user.click(save());
+  await waitFor(() => expect(server.received[0]?.body.amount).toBe("-400.00"));
+});
+
+test("categories are offered in their groups and order", async () => {
+  server.groups = [{ id: 7, name: "Home", version: 1 }];
+  server.categories = [
+    { ...server.categories[1]!, groupId: 7 },
+    server.categories[0]!,
+    server.categories[2]!,
+  ];
+  open("/transactions/new", server);
+  const category = await screen.findByLabelText("Category");
+  expect(options(category)).toEqual(["Choose…", "Household", "Food"]);
+  const home = within(category).getByRole("group", { name: "Home" });
+  expect(options(home)).toEqual(["Household"]);
 });

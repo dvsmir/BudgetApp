@@ -31,7 +31,7 @@ export function AccountScreen() {
         </span>
       </div>
       <p>
-        <Link to={`/?account=${account.id}`}>Show entries of this account</Link>
+        <Link to={`/entries?account=${account.id}`}>Show entries of this account</Link>
       </p>
       {account.type === "tracking" && !account.archived && <ValueForm account={account} />}
       <AccountForm key={`${id}.${copy}`} account={account} onReload={reload} />

@@ -3,15 +3,35 @@ export function today(now = new Date()): string {
   return isoDate(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
-/** First and last day of a month. An offset of -1 means last month. */
-export function month(offset: number, now = new Date()): { from: string; to: string } {
-  const [year, index] = [now.getFullYear(), now.getMonth() + offset];
-  return { from: isoDate(year, index, 1), to: isoDate(year, index + 1, 0) };
+/** The current month on this device, as `2026-12`. */
+export function currentMonth(now = new Date()): string {
+  return today(now).slice(0, 7);
+}
+
+/** An offset of -1 means the month before. */
+export function shiftMonth(month: string, offset: number): string {
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  return isoDate(year, number - 1 + offset, 1).slice(0, 7);
+}
+
+/** First and last day of a month. */
+export function daysOf(month: string): { from: string; to: string } {
+  const [year, number] = month.split("-").map(Number) as [number, number];
+  return { from: isoDate(year, number - 1, 1), to: isoDate(year, number, 0) };
 }
 
 function isoDate(year: number, monthIndex: number, day: number): string {
   // UTC avoids a shift to the day before or after.
   return new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
+}
+
+/** A month with its year, such as "December 2026", or only its name. */
+export function formatMonth(month: string, style: "full" | "name" = "full", locale?: string) {
+  return new Intl.DateTimeFormat(locale, {
+    month: "long",
+    year: style === "full" ? "numeric" : undefined,
+    timeZone: "UTC",
+  }).format(new Date(`${month}-01T00:00:00Z`));
 }
 
 export function formatDate(date: string, locale?: string): string {

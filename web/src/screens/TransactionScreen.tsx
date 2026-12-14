@@ -9,8 +9,8 @@ import {
   type LineType,
   type TransactionInput,
 } from "../api";
-import { choices, type Lists, useChange, useFreshCopy, useLists } from "../data";
-import { today } from "../dates";
+import { choices, type Lists, useBudget, useChange, useFreshCopy, useLists } from "../data";
+import { formatMonth, today } from "../dates";
 import { formatMoney, isNegative, isPositive, isZero, parseAmount, remaining } from "../money";
 import { CategoryPicker, KINDS, KindTabs, TagPicker } from "../pickers";
 import { AmountField, ConfirmButton, ErrorNote, Field, Loading } from "../ui";
@@ -106,6 +106,21 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
     lines.every((line) => line.categoryId !== null) &&
     (!split || (rest !== null && isZero(rest) && amounts.every(isPositive)));
 
+  // What the budget has for an expense, without the changes on this screen.
+  const month = date.slice(0, 7) || undefined;
+  const budget = useBudget(type === "expense" ? month : undefined);
+  const left = (categoryId: number | null) => {
+    const inCurrency = budget.data?.currencies.find((budget) => budget.currency === currency);
+    if (type !== "expense" || !month || !currency || !inCurrency || categoryId === null) {
+      return undefined;
+    }
+    const found = inCurrency.categories.find((category) => category.categoryId === categoryId);
+    const amount = found?.available ?? "0.00";
+    return isNegative(amount)
+      ? `Overspent by ${formatMoney(amount.slice(1), currency)} in ${formatMonth(month)}`
+      : `${formatMoney(amount, currency)} available in ${formatMonth(month)}`;
+  };
+
   const at = entry && { path: { id: entry.id }, query: { version: entry.version } };
   const save = useChange(
     (body: TransactionInput) =>
@@ -114,12 +129,12 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
         : call(client.POST("/api/v1/transactions", { body })),
     (saved) => {
       localStorage.setItem(LAST_ACCOUNT, String(saved.accountId));
-      navigate("/");
+      navigate("/entries");
     },
   );
   const remove = useChange(
     () => call(client.DELETE("/api/v1/transactions/{id}", { params: at! })),
-    () => navigate("/"),
+    () => navigate("/entries"),
   );
 
   if (entry && entry.lines.some((line) => line.type !== entry.lines[0]!.type)) {
@@ -180,7 +195,8 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
       key={categoryType}
       label="Category"
       type={categoryType}
-      categories={lists.categories}
+      lists={lists}
+      hint={left(line.categoryId)}
       value={line.categoryId}
       used={entry?.lines.find((saved) => saved.categoryId === line.categoryId)?.categoryId}
       onChange={(categoryId) => changeLine(line.key, { categoryId })}

@@ -47,11 +47,14 @@ pub async fn get_summary(
     let found: Vec<Total> = query.build_query_as().fetch_all(db.reader()).await?;
 
     // Currencies in use are listed even when nothing matches.
-    let used: Vec<Currency> =
-        sqlx::query_scalar("SELECT DISTINCT currency FROM accounts WHERE ?1 IS NULL OR id = ?1")
-            .bind(filter.account)
-            .fetch_all(db.reader())
-            .await?;
+    let used: Vec<Currency> = sqlx::query_scalar(
+        "SELECT DISTINCT currency FROM accounts
+             WHERE (?1 IS NULL OR id = ?1) AND (?2 IS NULL OR currency = ?2)",
+    )
+    .bind(filter.account)
+    .bind(filter.currency)
+    .fetch_all(db.reader())
+    .await?;
     let mut found: Vec<Option<Total>> = found.into_iter().map(Some).collect();
     let totals = Currency::ALL
         .into_iter()

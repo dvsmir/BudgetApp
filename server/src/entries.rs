@@ -82,7 +82,9 @@ pub struct EntryPage {
 #[into_params(parameter_in = Query)]
 pub struct Filter {
     pub account: Option<i64>,
-    /// Entries with a line in this category.
+    pub currency: Option<Currency>,
+    /// Entries with a line in this category, and the on-budget sides of transfers that moved its
+    /// money.
     pub category: Option<i64>,
     /// Entries with a line that has this tag. Together with a category, the same line has both.
     pub tag: Option<i64>,
@@ -98,6 +100,12 @@ impl Filter {
         if let Some(account) = self.account {
             query.push(" AND t.account_id = ").push_bind(account);
         }
+        if let Some(currency) = self.currency {
+            query
+                .push(" AND t.account_id IN (SELECT id FROM accounts WHERE currency = ")
+                .push_bind(currency)
+                .push(")");
+        }
         if let Some(from) = &self.from {
             query.push(" AND t.date >= ").push_bind(from.clone());
         }
@@ -106,10 +114,15 @@ impl Filter {
         }
     }
 
-    /// Adds conditions on the line `l`. Tags are not joined, so that a line counts once.
+    /// Adds conditions on the line `l` of the transaction `t`. Tags are not joined, so that a line counts once.
     pub fn push_line(&self, query: &mut QueryBuilder<Sqlite>) {
         if let Some(category) = self.category {
-            query.push(" AND l.category_id = ").push_bind(category);
+            query
+                .push(" AND (l.category_id = ")
+                .push_bind(category)
+                .push(" OR l.transfer_id IN (SELECT id FROM transfers WHERE category_id = ")
+                .push_bind(category)
+                .push(") AND t.account_id IN (SELECT id FROM accounts WHERE type = 'onBudget'))");
         }
         if let Some(tag) = self.tag {
             query

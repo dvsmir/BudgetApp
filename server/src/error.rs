@@ -6,6 +6,8 @@ use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use utoipa::ToSchema;
 
+use crate::money::Money;
+
 /// Body of every error response.
 #[derive(Debug, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -33,6 +35,8 @@ pub enum ApiError {
     NameTaken,
     /// The record is used and can only be archived.
     InUse(&'static str),
+    /// The category still has money in the budget, or is overspent.
+    HasMoney(Vec<Money>),
     PartOfTransfer(i64),
     /// The entry belongs to an account and is changed there.
     PartOfAccount,
@@ -102,8 +106,25 @@ impl IntoResponse for ApiError {
             Self::InUse(what) => (
                 StatusCode::CONFLICT,
                 "in_use",
-                format!("This {what} has entries and cannot be deleted. Archive it instead."),
+                format!("This {what} is used and cannot be deleted. Archive it instead."),
             ),
+            Self::HasMoney(left) => {
+                let step = |money: Money| {
+                    if money.amount.is_negative() {
+                        let missing = Money::new(money.amount.abs(), money.currency);
+                        format!("cover the missing {missing}")
+                    } else {
+                        format!("move the remaining {money}")
+                    }
+                };
+                let steps: Vec<String> = left.into_iter().map(step).collect();
+                let steps = steps.join(" and ");
+                (
+                    StatusCode::CONFLICT,
+                    "has_money",
+                    format!("Before archiving this category, {steps} in the budget."),
+                )
+            }
             Self::PartOfTransfer(id) => {
                 transfer_id = Some(id);
                 (

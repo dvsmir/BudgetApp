@@ -146,6 +146,33 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_upgrade_puts_existing_categories_in_alphabetical_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let v1 = Migrator::with_migrations(MIGRATIONS.iter().take(2).cloned().collect());
+        let db = Db::open_with(dir.path(), &v1).await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO categories (type, name, name_key) VALUES ('expense', 'Pets', 'pets'),
+                 ('income', 'Aid', 'aid'), ('expense', 'Еда', 'еда'), ('expense', 'Food', 'food')",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = Db::open(dir.path()).await.unwrap();
+        let names: Vec<String> = sqlx::query_scalar(
+            "SELECT name || position FROM categories
+             WHERE type = 'expense' AND group_id IS NULL ORDER BY position",
+        )
+        .fetch_all(db.reader())
+        .await
+        .unwrap();
+        assert_eq!(names, ["Food0", "Pets1", "Еда2"]);
+    }
+
+    #[tokio::test]
     async fn an_upgrade_makes_a_backup_first() {
         let dir = tempfile::tempdir().unwrap();
         let old = Migrator::with_migrations(MIGRATIONS.iter().take(1).cloned().collect());

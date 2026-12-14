@@ -2,9 +2,15 @@ import createClient from "openapi-fetch";
 import type { components, paths } from "./api.gen";
 
 type Schemas = components["schemas"];
+export type Budget = Schemas["Budget"];
+export type CurrencyBudget = Schemas["CurrencyBudget"];
+export type Amounts = Schemas["Amounts"];
+export type MoveInput = Schemas["MoveInput"];
 export type Account = Schemas["Account"];
 export type AccountType = Schemas["AccountType"];
 export type Category = Schemas["Category"];
+export type CategoryChange = Schemas["CategoryChange"];
+export type CategoryGroup = Schemas["CategoryGroup"];
 export type CategoryType = Schemas["CategoryType"];
 export type Currency = Schemas["Currency"];
 export type Entry = Schemas["Entry"];

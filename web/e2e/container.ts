@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { request as https } from "node:https";
 import type { Page } from "@playwright/test";
 
+// Not "budgetapp", which is the image of the real app on this computer.
+const IMAGE = "budgetapp:test";
 const NAME = "budgetapp-e2e";
 const VOLUME = "budgetapp-e2e-data";
 const PORT = 18443;
@@ -15,7 +17,7 @@ export function docker(args: string[], input?: string): string {
 
 /** Starts the service with the data folder that is there, or a new one. */
 export async function start() {
-  docker(["run", "-d", "--name", NAME, "-p", `${PORT}:8443`, "-v", `${VOLUME}:/data`, "budgetapp"]);
+  docker(["run", "-d", "--name", NAME, "-p", `${PORT}:8443`, "-v", `${VOLUME}:/data`, IMAGE]);
   for (let i = 0; i < 50; i++) {
     if (await certificate().catch(() => null)) {
       return;
@@ -65,17 +67,19 @@ export async function login(page: Page, name = "anna", password = PASSWORD) {
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Log in" }).click();
-  await page.getByRole("heading", { name: "Entries" }).waitFor();
+  await page.getByRole("heading", { name: /^Budget/ }).waitFor();
 }
 
 /** Sends a change with the session of the page, to prepare data that a test does not enter. */
-export async function post(page: Page, path: string, data: unknown): Promise<any> {
-  const response = await page.request.post(`${URL}/api/v1${path}`, { data });
+export async function send(page: Page, method: string, path: string, data: unknown): Promise<any> {
+  const response = await page.request.fetch(`${URL}/api/v1${path}`, { method, data });
   if (!response.ok()) {
     throw new Error(`${path}: ${response.status()} ${await response.text()}`);
   }
-  return response.json();
+  return response.status() === 204 ? undefined : response.json();
 }
+
+export const post = (page: Page, path: string, data: unknown) => send(page, "POST", path, data);
 
 export async function addAccount(
   page: Page,

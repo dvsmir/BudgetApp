@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { clean, login, post, startEmpty, URL } from "./container";
+import { clean, login, post, send, startEmpty, URL } from "./container";
 
 test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
 test.beforeAll(startEmpty);
@@ -82,9 +82,33 @@ test("no screen scrolls sideways, also with long names and large amounts", async
     note: long,
   });
 
+  const group = await post(page, "/category-groups", { name: long });
+  const grouped = await post(page, "/categories", {
+    type: "expense",
+    name: `${long} too`,
+    groupId: group.id,
+  });
+  // Without a first month, the budget asks for one.
+  await page.goto(URL);
+  await page.getByLabel("First month").waitFor();
+  await fits(page);
+  await send(page, "PUT", "/budget/first-month", { month: "2026-12", expected: null });
+  for (const [categoryId, currency, amount] of [
+    [category.id, "EUR", "98765432.10"],
+    [grouped.id, "EUR", "123456789012.34"],
+    [grouped.id, "RUB", "-123456789012.34"],
+  ]) {
+    const body = { categoryId, currency, month: "2026-12", amount, expected: "0" };
+    await send(page, "PUT", "/budget/assignments", body);
+  }
+
   for (const path of [
-    "/",
-    `/?account=${bank.id}&category=${category.id}&tag=${tag.id}`,
+    "/?month=2026-12",
+    "/?month=2027-01",
+    "/?month=2026-12&currency=RUB",
+    "/more",
+    "/entries",
+    `/entries?currency=EUR&account=${bank.id}&category=${category.id}&tag=${tag.id}`,
     "/transactions/new",
     `/transactions/${split.id}`,
     "/transfers/new",
@@ -101,14 +125,65 @@ test("no screen scrolls sideways, also with long names and large amounts", async
     await fits(page);
   }
   // Forms and questions that open inside a screen.
+  await page.goto(`${URL}/?month=2027-01&currency=RUB`);
+  await page.getByRole("button", { name: /^Assigned to/ }).first().tap();
+  await fits(page);
+  await page.getByRole("button", { name: /^Cover/ }).first().tap();
+  await page.getByLabel("Amount to move").waitFor();
+  await fits(page);
+  await page.goto(`${URL}/?month=2027-01`);
+  await page.getByRole("button", { name: /^Copy/ }).tap();
+  await fits(page);
+  await page.getByText(/^Budget start/).tap();
+  await fits(page);
+  await page.goto(`${URL}/categories`);
+  await page.getByRole("button", { name: /^Edit/ }).first().tap();
+  await fits(page);
   await page.goto(`${URL}/tags`);
   await page.getByRole("button", { name: "Delete" }).tap();
   await fits(page);
   await page.getByRole("button", { name: "Cancel" }).tap();
-  await page.getByRole("button", { name: /^Rename/ }).tap();
+  await page.getByRole("button", { name: /^Edit/ }).tap();
   await fits(page);
   await page.goto(`${URL}/transactions/new`);
   await page.getByRole("button", { name: "New category" }).tap();
   await page.getByRole("button", { name: "New tag" }).tap();
   await fits(page);
+});
+
+test("the navigation has room for five places", async ({ page }) => {
+  await login(page);
+  const places = page.getByRole("navigation").getByRole("link");
+  await expect(places).toHaveText(["Budget", "Entries", "Add", "Accounts", "More"]);
+  await places.getByText("More").tap();
+  await page.getByRole("main").getByRole("link", { name: "Tags" }).tap();
+  await expect(page.getByRole("heading", { name: "Tags" })).toBeVisible();
+  await page.setViewportSize({ width: 1024, height: 740 });
+  await expect(places.filter({ visible: true })).toHaveText([
+    "Budget",
+    "Entries",
+    "Add",
+    "Accounts",
+    "Categories",
+    "Tags",
+  ]);
+});
+
+test("a form in the budget opens completely above the navigation", async ({ page }) => {
+  await login(page);
+  await page.goto(`${URL}/?month=2026-12`);
+  // Away from the top, so that the last category is at the end of the screen.
+  const last = page.getByRole("button", { name: /^Available in/ }).last();
+  const { y } = (await last.boundingBox())!;
+  await page.evaluate((top) => window.scrollTo(0, top), y - 600);
+  await last.tap();
+  const button = page.getByRole("button", { name: "Move", exact: true });
+  await button.waitFor();
+  const bar = (await page.getByRole("navigation").boundingBox())!;
+  await expect
+    .poll(async () => {
+      const box = (await button.boundingBox())!;
+      return box.y + box.height <= bar.y;
+    })
+    .toBe(true);
 });

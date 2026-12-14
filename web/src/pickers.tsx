@@ -1,13 +1,36 @@
 import { type ReactNode, useState } from "react";
 import { call, type Category, type CategoryType, client, type Tag } from "./api";
-import { choices, useChange } from "./data";
+import { byGroup, choices, type Lists, useChange } from "./data";
 import { ErrorNote, Field } from "./ui";
+
+/** Options for expense categories, in the groups and order chosen by the users. */
+export function ExpenseOptions(props: {
+  lists: Lists;
+  include: (category: Category) => boolean;
+  text?: (category: Category) => string;
+}) {
+  return byGroup(props.lists).map(({ group, members }) => {
+    const options = members.filter(props.include).map((category) => (
+      <option key={category.id} value={category.id}>
+        {props.text?.(category) ?? category.name}
+      </option>
+    ));
+    if (group === null || options.length === 0) {
+      return options;
+    }
+    return (
+      <optgroup key={`group ${group.id}`} label={group.name}>
+        {options}
+      </optgroup>
+    );
+  });
+}
 
 /** Chooses a category of one type. A new one can be added without leaving the form. */
 export function CategoryPicker(props: {
   label: string;
   type: CategoryType;
-  categories: Category[];
+  lists: Lists;
   value: number | null;
   onChange: (id: number | null) => void;
   /** The category of the saved record, which stays available when it is archived. */
@@ -18,7 +41,7 @@ export function CategoryPicker(props: {
 }) {
   const [adding, setAdding] = useState(false);
   const options = choices(
-    props.categories.filter((category) => category.type === props.type),
+    props.lists.categories.filter((category) => category.type === props.type),
     [props.used],
   );
   if (adding) {
@@ -46,11 +69,18 @@ export function CategoryPicker(props: {
             onChange={(event) => props.onChange(Number(event.target.value) || null)}
           >
             <option value="">{props.none ?? "Choose…"}</option>
-            {options.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
+            {props.type === "expense" ? (
+              <ExpenseOptions
+                lists={props.lists}
+                include={(category) => options.includes(category)}
+              />
+            ) : (
+              options.map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))
+            )}
           </select>
           <button type="button" aria-label="New category" onClick={() => setAdding(true)}>
             New

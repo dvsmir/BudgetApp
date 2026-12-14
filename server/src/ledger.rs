@@ -103,6 +103,7 @@ pub struct TransferInput {
 pub enum Table {
     Accounts,
     Categories,
+    CategoryGroups,
     Tags,
     Transactions,
     Transfers,
@@ -123,6 +124,10 @@ pub async fn claim(
         Table::Categories => (
             "UPDATE categories SET version = version + 1 WHERE id = ? AND version = ?",
             "SELECT EXISTS (SELECT 1 FROM categories WHERE id = ?)",
+        ),
+        Table::CategoryGroups => (
+            "UPDATE category_groups SET version = version + 1 WHERE id = ? AND version = ?",
+            "SELECT EXISTS (SELECT 1 FROM category_groups WHERE id = ?)",
         ),
         Table::Tags => (
             "UPDATE tags SET version = version + 1 WHERE id = ? AND version = ?",
@@ -789,7 +794,7 @@ async fn delete_entry(conn: &mut SqliteConnection, id: i64) -> ApiResult<()> {
 
 /// Checks the rules over the whole database and describes every violation.
 pub async fn check(db: &Db) -> sqlx::Result<Vec<String>> {
-    const RULES: [(&str, &str); 8] = [
+    const RULES: [(&str, &str); 10] = [
         (
             "the lines of an entry add up to its amount",
             "SELECT id FROM transactions t WHERE amount IS NOT
@@ -842,6 +847,16 @@ pub async fn check(db: &Db) -> sqlx::Result<Vec<String>> {
                  (SELECT count(*) FROM transactions t JOIN transaction_lines l
                       ON l.transaction_id = t.id AND l.kind = 'opening'
                   WHERE t.account_id = a.id)",
+        ),
+        (
+            "money is assigned only to expense categories",
+            "SELECT category_id FROM budget_assignments b JOIN categories c ON c.id = b.category_id
+             WHERE c.type <> 'expense'",
+        ),
+        (
+            "no money is assigned before the first budget month",
+            "SELECT category_id FROM budget_assignments WHERE month <
+                 coalesce((SELECT first_month FROM budget_settings), '9999-99')",
         ),
     ];
     let mut violations = vec![];

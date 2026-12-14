@@ -2,14 +2,16 @@
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
+use sqlx::SqliteConnection;
 use utoipa::ToSchema;
 
+use crate::category_groups::place;
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody, name_taken};
 use crate::extract::{Json, Path, Query, Version};
 use crate::ledger::{Table, claim};
-use crate::text;
+use crate::{budget, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -20,35 +22,59 @@ pub enum CategoryType {
 }
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Category {
     id: i64,
     r#type: CategoryType,
     name: String,
     archived: bool,
-    /// Whether entries use it. Then it can be archived but not deleted.
+    /// Group of an expense category. Not set for none, and for income categories.
+    group_id: Option<i64>,
+    /// Whether entries or the budget use it. Then it can be archived but not deleted.
     used: bool,
     version: i64,
 }
 
 #[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewCategory {
     r#type: CategoryType,
     name: String,
+    /// Only for expense categories.
+    group_id: Option<i64>,
 }
 
 /// The fields to change. The type of a category is fixed.
 #[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CategoryChange {
     name: Option<String>,
     archived: Option<bool>,
+    /// Group of an expense category, or `null` for none. Without a position, the category goes
+    /// to the end of the group.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    group_id: Option<Option<i64>>,
+    /// New place of an expense category in its group, counted from 0. Archived ones count too.
+    #[schema(minimum = 0)]
+    position: Option<usize>,
 }
 
-const SELECT: &str = "SELECT id, type, name, archived, version,
+/// Tells `null` from a missing field.
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<i64>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
+/// Income categories by name, and expense categories in their groups and order. Those without a
+/// group come last.
+const SELECT: &str = "SELECT id, type, name, group_id, archived, version,
     EXISTS (SELECT 1 FROM transaction_lines WHERE category_id = c.id)
-        OR EXISTS (SELECT 1 FROM transfers WHERE category_id = c.id) AS used
-    FROM categories c WHERE ?1 IS NULL OR id = ?1 ORDER BY type DESC, name_key";
+        OR EXISTS (SELECT 1 FROM transfers WHERE category_id = c.id)
+        OR EXISTS (SELECT 1 FROM budget_assignments WHERE category_id = c.id) AS used
+    FROM categories c WHERE ?1 IS NULL OR id = ?1
+    ORDER BY type DESC,
+        (SELECT g.position FROM category_groups g WHERE g.id = c.group_id) NULLS LAST,
+        position, name_key";
 
 async fn find(db: &Db, id: i64) -> ApiResult<Category> {
     Ok(sqlx::query_as(SELECT)
@@ -89,6 +115,12 @@ pub async fn add_category(
     .fetch_one(&mut *tx)
     .await
     .map_err(name_taken)?;
+    if input.r#type == CategoryType::Expense {
+        existing_group(&mut tx, input.group_id).await?;
+        place(&mut tx, id, input.group_id, None).await?;
+    } else if input.group_id.is_some() {
+        return Err(only_expenses("groupId"));
+    }
     tx.commit().await?;
     Ok((StatusCode::CREATED, axum::Json(find(&db, id).await?)))
 }
@@ -108,6 +140,25 @@ pub async fn change_category(
     let (shown, key) = name.map(|n| (n.shown, n.key)).unzip();
     let mut tx = db.write().await?;
     claim(&mut tx, Table::Categories, id, version).await?;
+    let current: Category = sqlx::query_as(SELECT).bind(id).fetch_one(&mut *tx).await?;
+    if input.archived == Some(true) && !current.archived {
+        let left = budget::left(&mut tx, id).await?;
+        if !left.is_empty() {
+            return Err(ApiError::HasMoney(left));
+        }
+    }
+    if input.group_id.is_some() || input.position.is_some() {
+        if current.r#type == CategoryType::Income {
+            let field = match input.group_id {
+                Some(_) => "groupId",
+                None => "position",
+            };
+            return Err(only_expenses(field));
+        }
+        let group = input.group_id.unwrap_or(current.group_id);
+        existing_group(&mut tx, group).await?;
+        place(&mut tx, id, group, input.position).await?;
+    }
     sqlx::query(
         "UPDATE categories SET name = coalesce(?, name), name_key = coalesce(?, name_key),
              archived = coalesce(?, archived)
@@ -124,7 +175,24 @@ pub async fn change_category(
     Ok(axum::Json(find(&db, id).await?))
 }
 
-/// Delete a category that no entry uses.
+fn only_expenses(field: &str) -> ApiError {
+    ApiError::invalid(field, "Only expense categories have groups and an order.")
+}
+
+async fn existing_group(conn: &mut SqliteConnection, group: Option<i64>) -> ApiResult<()> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT ?1 IS NULL OR EXISTS (SELECT 1 FROM category_groups WHERE id = ?1)",
+    )
+    .bind(group)
+    .fetch_one(conn)
+    .await?;
+    match exists {
+        true => Ok(()),
+        false => Err(ApiError::invalid("groupId", "This group does not exist.")),
+    }
+}
+
+/// Delete a category that neither an entry nor the budget uses.
 #[utoipa::path(
     delete, path = "/categories/{id}", tag = "categories", params(("id" = i64, Path), Version),
     responses((status = 204), (status = "default", body = ErrorBody))

@@ -62,11 +62,12 @@ It passes API requests to `https://localhost:8443`.
 ## Browser tests
 
 They test the real image in Chrome, which must be installed. They create a container and a volume
-named `budgetapp-e2e` and `budgetapp-e2e-data`, use port 18443, and delete both at the end. Build
-the image first, then run the tests in `web/`:
+named `budgetapp-e2e` and `budgetapp-e2e-data`, use port 18443, and delete both at the end. The
+image is named `budgetapp:test`, so the image `budgetapp` of the app you use does not change. Build
+it first, then run the tests in `web/`:
 
 ```sh
-docker build -t budgetapp .
+docker build -t budgetapp:test .
 ```
 
 ```sh

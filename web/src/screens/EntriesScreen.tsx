@@ -1,13 +1,15 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
-import { call, client, type Entry, type Total } from "../api";
+import { call, client, type Currency, type Entry, type Total } from "../api";
 import { type Lists, nameOf, useChange, useLists } from "../data";
-import { formatDate, month } from "../dates";
-import { isNegative } from "../money";
+import { currentMonth, daysOf, formatDate, shiftMonth } from "../dates";
+import { CURRENCIES, isNegative } from "../money";
+import { ExpenseOptions } from "../pickers";
 import { ConfirmButton, ErrorNote, Field, Loading, Money } from "../ui";
 
 interface Filter {
+  currency?: Currency;
   account?: number;
   category?: number;
   tag?: number;
@@ -21,6 +23,7 @@ function useFilter(): [Filter, (change: Filter) => void] {
   const number = (name: string) => Number(search.get(name)) || undefined;
   const date = (name: string) => search.get(name) || undefined;
   const filter = {
+    currency: CURRENCIES.find((currency) => currency === search.get("currency")),
     account: number("account"),
     category: number("category"),
     tag: number("tag"),
@@ -94,7 +97,7 @@ function Filters(props: { lists: Lists; filter: Filter; onChange: (change: Filte
   const choice = (
     label: string,
     name: "account" | "category" | "tag",
-    items: { id: number; name: string; archived: boolean }[],
+    options: ReactNode,
   ) => (
     <Field label={label}>
       {(control) => (
@@ -104,27 +107,27 @@ function Filters(props: { lists: Lists; filter: Filter; onChange: (change: Filte
           onChange={(event) => onChange({ [name]: Number(event.target.value) || undefined })}
         >
           <option value="">All</option>
-          {items.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-              {item.archived && " (archived)"}
-            </option>
-          ))}
+          {options}
         </select>
       )}
     </Field>
   );
-  const ofType = (type: string) =>
-    lists.categories.filter((category) => category.type === type);
-  const expenses = ofType("expense");
+  const text = (item: { name: string; archived: boolean }) =>
+    item.archived ? `${item.name} (archived)` : item.name;
+  const option = (item: { id: number; name: string; archived: boolean }) => (
+    <option key={item.id} value={item.id}>
+      {text(item)}
+    </option>
+  );
+  const income = lists.categories.filter((category) => category.type === "income");
   return (
     <details className="filters" open={count > 0 || undefined}>
       <summary>Filter{count > 0 && ` (${count})`}</summary>
       <div className="presets">
-        <button type="button" onClick={() => onChange(month(0))}>
+        <button type="button" onClick={() => onChange(daysOf(currentMonth()))}>
           This month
         </button>
-        <button type="button" onClick={() => onChange(month(-1))}>
+        <button type="button" onClick={() => onChange(daysOf(shiftMonth(currentMonth(), -1)))}>
           Last month
         </button>
         <button
@@ -133,6 +136,7 @@ function Filters(props: { lists: Lists; filter: Filter; onChange: (change: Filte
           disabled={count === 0}
           onClick={() =>
             onChange({
+              currency: undefined,
               account: undefined,
               category: undefined,
               tag: undefined,
@@ -145,18 +149,32 @@ function Filters(props: { lists: Lists; filter: Filter; onChange: (change: Filte
         </button>
       </div>
       <div className="grid">
-        {choice("Account", "account", lists.accounts)}
-        {choice("Category", "category", [
-          ...expenses,
-          // The same name can be in both lists.
-          ...ofType("income").map((category) => ({
-            ...category,
-            name: expenses.some((other) => other.name === category.name)
-              ? `${category.name} (income)`
-              : category.name,
-          })),
-        ])}
-        {choice("Tag", "tag", lists.tags)}
+        {choice("Account", "account", lists.accounts.map(option))}
+        {choice(
+          "Category",
+          "category",
+          <>
+            <ExpenseOptions lists={lists} include={() => true} text={text} />
+            {income.length > 0 && <optgroup label="Income">{income.map(option)}</optgroup>}
+          </>,
+        )}
+        {choice("Tag", "tag", lists.tags.map(option))}
+        <Field label="Currency">
+          {(control) => (
+            <select
+              {...control}
+              value={filter.currency ?? ""}
+              onChange={(event) =>
+                onChange({ currency: (event.target.value || undefined) as Currency | undefined })
+              }
+            >
+              <option value="">All</option>
+              {CURRENCIES.map((currency) => (
+                <option key={currency}>{currency}</option>
+              ))}
+            </select>
+          )}
+        </Field>
         {(["from", "to"] as const).map((name) => (
           <Field key={name} label={name === "from" ? "From date" : "To date"}>
             {(control) => (

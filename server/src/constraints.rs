@@ -74,6 +74,36 @@ async fn the_database_refuses_wrong_lines() {
 }
 
 #[tokio::test]
+async fn the_database_refuses_wrong_budget_data() {
+    let (_dir, db) = database().await;
+    run(
+        &db,
+        "INSERT INTO category_groups (name, name_key, position) VALUES ('Home', 'home', 0);
+         UPDATE categories SET group_id = 1 WHERE type = 'expense';
+         INSERT INTO budget_settings VALUES (1, '2026-01');
+         INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-01', -100);",
+    )
+    .await
+    .unwrap();
+    for sql in [
+        "INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-02', 0)",
+        "INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-13', 100)",
+        "INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-2', 100)",
+        "INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-01', 100)",
+        "INSERT INTO budget_assignments VALUES (2, 'GBP', '2026-02', 100)",
+        "INSERT INTO budget_assignments VALUES (99, 'EUR', '2026-02', 100)",
+        "INSERT INTO budget_settings VALUES (2, '2026-01')",
+        "UPDATE budget_settings SET first_month = '2026-00'",
+        "UPDATE categories SET group_id = 1 WHERE type = 'income'",
+        "UPDATE categories SET group_id = 99 WHERE type = 'expense'",
+        "DELETE FROM category_groups",
+        "DELETE FROM categories WHERE id = 2",
+    ] {
+        assert!(run(&db, sql).await.is_err(), "{sql}");
+    }
+}
+
+#[tokio::test]
 async fn the_check_finds_every_kind_of_damage() {
     let (_dir, db) = database().await;
     assert_eq!(ledger::check(&db).await.unwrap(), Vec::<String>::new());
@@ -113,6 +143,20 @@ async fn the_check_finds_every_kind_of_damage() {
         ),
         ("INSERT INTO line_tags VALUES (1, 1)", "have tags"),
         ("DELETE FROM transactions WHERE id = 1", "opening balance"),
+        (
+            "INSERT INTO budget_settings VALUES (1, '2026-01');
+             INSERT INTO budget_assignments VALUES (1, 'EUR', '2026-01', 100)",
+            "only to expense categories",
+        ),
+        (
+            "INSERT INTO budget_settings VALUES (1, '2026-02');
+             INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-01', 100)",
+            "before the first budget month",
+        ),
+        (
+            "INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-01', 100)",
+            "before the first budget month",
+        ),
     ] {
         let (_dir, db) = database().await;
         run(&db, damage).await.unwrap();

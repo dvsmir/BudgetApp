@@ -83,11 +83,11 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
       at
         ? call(client.PUT("/api/v1/transfers/{id}", { params: at, body }))
         : call(client.POST("/api/v1/transfers", { body })),
-    () => navigate("/"),
+    () => navigate("/entries"),
   );
   const remove = useChange(
     () => call(client.DELETE("/api/v1/transfers/{id}", { params: at! })),
-    () => navigate("/"),
+    () => navigate("/entries"),
   );
 
   const ready =
@@ -213,7 +213,7 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
         <CategoryPicker
           label="Category of this money"
           type="expense"
-          categories={lists.categories}
+          lists={lists}
           value={categoryId}
           used={transfer?.categoryId}
           onChange={setCategoryId}

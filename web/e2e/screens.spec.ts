@@ -57,13 +57,13 @@ test("categories and tags: add, rename, archive, and the message for one in use"
   for (const list of ["Expenses", "Income", "Projects"]) {
     await page.goto(`${URL}/${list === "Projects" ? "tags" : "categories"}`);
     const region = page.getByRole("region", { name: list });
-    const add = region.getByRole("textbox", { name: /^New/ });
+    const add = region.getByRole("textbox", { name: /^New .*(category|tag)/ });
     await add.fill("Gifts");
     await add.press("Enter");
-    await region.getByRole("button", { name: "Rename Gifts" }).click();
+    await region.getByRole("button", { name: "Edit Gifts" }).click();
     await region.getByRole("textbox", { name: /^Name of/ }).fill("Presents");
     await region.getByRole("button", { name: "Save" }).click();
-    await expect(region.getByRole("button", { name: "Rename Presents" })).toBeVisible();
+    await expect(region.getByRole("button", { name: "Edit Presents" })).toBeVisible();
 
     await add.fill("presents");
     await add.press("Enter");
@@ -93,7 +93,7 @@ test("categories and tags: add, rename, archive, and the message for one in use"
     await region.getByRole("button", { name: "Delete" }).click();
     await region.getByRole("button", { name: "Delete" }).click();
     await expect(region.getByRole("alert")).toContainText(/archive/i);
-    await expect(region.getByRole("button", { name: "Rename Presents" })).toBeVisible();
+    await expect(region.getByRole("button", { name: "Edit Presents" })).toBeVisible();
   }
 });
 
@@ -135,7 +135,7 @@ test("transfers: one currency, with a category, and to a tracking account", asyn
   await expect(balance(page, "Dollars")).toContainText("$110.00");
   await expect(balance(page, "Car")).toContainText("€50.00");
 
-  await page.goto(URL);
+  await page.goto(`${URL}/entries`);
   await page.getByRole("link", { name: /Transfer from Daily/ }).first().click();
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete" }).click();
@@ -168,7 +168,7 @@ test("entries: filters, totals and loading more", async ({ page }) => {
       ],
     });
   }
-  await page.goto(URL);
+  await page.goto(`${URL}/entries`);
   await page.getByText("Filter", { exact: true }).click();
   await page.getByLabel("Account").selectOption({ label: "Busy" });
   const spending = page.getByRole("table", { name: "Totals" }).getByRole("row", { name: "EUR" });
@@ -217,7 +217,7 @@ test("the other person sees who added an entry", async ({ page, browser }) => {
     payee: "Bank interest",
     lines: [{ type: "income", amount: "7.00", categoryId: category.id }],
   });
-  await boris.goto(URL);
+  await boris.goto(`${URL}/entries`);
   await expect(boris.getByRole("link", { name: /Bank interest/ })).toContainText("Added by anna");
   await other.close();
 });

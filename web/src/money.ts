@@ -1,5 +1,7 @@
 import type { Currency } from "./api";
 
+export const CURRENCIES: Currency[] = ["EUR", "USD", "RUB"];
+
 /**
  * Reads an amount that a person typed. A comma or a point separates decimals, and spaces are
  * ignored. Returns the form that the API expects, or null when the text is not clear.

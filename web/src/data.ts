@@ -7,7 +7,16 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useState } from "react";
-import { type Account, ApiError, call, type Category, client, type Tag, type User } from "./api";
+import {
+  type Account,
+  ApiError,
+  call,
+  type Category,
+  type CategoryGroup,
+  client,
+  type Tag,
+  type User,
+} from "./api";
 
 export function createQueryClient(): QueryClient {
   // When the session has ended, the app shows the login screen in place.
@@ -77,10 +86,12 @@ export function useFreshCopy(): [number, () => Promise<void>] {
   return [copy, reload];
 }
 
-/** Accounts, categories and tags, which almost every screen needs. */
+/** Accounts, categories, groups and tags, which almost every screen needs. */
 export interface Lists {
   accounts: Account[];
+  /** Expense categories are in the order of their groups and then in their own order. */
   categories: Category[];
+  groups: CategoryGroup[];
   tags: Tag[];
 }
 
@@ -93,18 +104,46 @@ export function useLists(): { lists?: Lists; error: Error | null } {
     queryKey: ["categories"],
     queryFn: () => call(client.GET("/api/v1/categories")),
   });
+  const groups = useQuery({
+    queryKey: ["category-groups"],
+    queryFn: () => call(client.GET("/api/v1/category-groups")),
+  });
   const tags = useQuery({
     queryKey: ["tags"],
     queryFn: () => call(client.GET("/api/v1/tags")),
   });
-  const error = accounts.error ?? categories.error ?? tags.error;
-  if (!accounts.data || !categories.data || !tags.data) {
+  const error = accounts.error ?? categories.error ?? groups.error ?? tags.error;
+  if (!accounts.data || !categories.data || !groups.data || !tags.data) {
     return { error };
   }
   return {
-    lists: { accounts: accounts.data, categories: categories.data, tags: tags.data },
+    lists: {
+      accounts: accounts.data,
+      categories: categories.data,
+      groups: groups.data,
+      tags: tags.data,
+    },
     error: null,
   };
+}
+
+/** Expense categories in their groups. The last part has those without a group. */
+export function byGroup(lists: Lists): { group: CategoryGroup | null; members: Category[] }[] {
+  return [...lists.groups, null].map((group) => ({
+    group,
+    members: lists.categories.filter(
+      ({ type, groupId }) => type === "expense" && (groupId ?? null) === (group?.id ?? null),
+    ),
+  }));
+}
+
+/** The budget of a month in all currencies. */
+export function useBudget(month: string | undefined) {
+  return useQuery({
+    queryKey: ["budget", month],
+    queryFn: () => call(client.GET("/api/v1/budget", { params: { query: { month: month! } } })),
+    enabled: month !== undefined,
+  });
 }
 
 /** What can be chosen: everything that is not archived, and what the record already uses. */

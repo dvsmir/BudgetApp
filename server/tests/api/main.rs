@@ -2,7 +2,9 @@
 
 mod accounts;
 mod auth;
+mod budget;
 mod categories;
+mod category_groups;
 mod description;
 mod entries;
 mod random;

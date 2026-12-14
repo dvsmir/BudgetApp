@@ -81,6 +81,11 @@ impl Amount {
         self.0.abs() <= MAX
     }
 
+    /// For sums of stored amounts, which stay far from the limit of the number type.
+    pub fn plus(self, other: Self) -> Self {
+        Self(self.0 + other.0)
+    }
+
     pub fn minus(self, other: Self) -> Option<Self> {
         self.0.checked_sub(other.0).map(Self)
     }
@@ -119,6 +124,17 @@ impl<'de> Deserialize<'de> for Amount {
 pub struct Money {
     pub amount: Amount,
     pub currency: Currency,
+}
+
+impl fmt::Display for Money {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        let code = match self.currency {
+            Currency::Eur => "EUR",
+            Currency::Usd => "USD",
+            Currency::Rub => "RUB",
+        };
+        write!(f, "{} {code}", self.amount)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]

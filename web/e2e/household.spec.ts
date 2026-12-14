@@ -80,7 +80,7 @@ test("a first month of the household, kept when the container is replaced", asyn
   });
 
   const check = async () => {
-    await page.goto(URL);
+    await page.goto(`${URL}/entries`);
     await expect(page.getByRole("table", { name: "Totals" })).toBeVisible();
     // Neither the opening balance nor the exchange is income or spending.
     const rows = tidy(await totals(page));
@@ -96,7 +96,7 @@ test("a first month of the household, kept when the container is replaced", asyn
 
   await test.step("either side of the transfer opens the transfer", async () => {
     for (const side of [/Transfer to Rubles/, /Transfer from Bank/]) {
-      await page.goto(URL);
+      await page.goto(`${URL}/entries`);
       await page.getByRole("link", { name: side }).click();
       await expect(page.getByRole("heading", { name: "Change transfer" })).toBeVisible();
       await expect(page.getByLabel("Amount sent")).toHaveValue("1000.00");
@@ -105,7 +105,7 @@ test("a first month of the household, kept when the container is replaced", asyn
   });
 
   await test.step("a saved split can be changed", async () => {
-    await page.goto(URL);
+    await page.goto(`${URL}/entries`);
     await page.getByRole("link", { name: /Globus/ }).click();
     const second = page.getByRole("group", { name: "Line 2" });
     await expect(second.getByLabel("Renovation")).toBeChecked();

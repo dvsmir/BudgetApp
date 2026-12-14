@@ -2,7 +2,17 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { render } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
-import type { Account, Category, Entry, Tag } from "./api";
+import type {
+  Account,
+  Amounts,
+  Budget,
+  Category,
+  CategoryGroup,
+  Currency,
+  CurrencyBudget,
+  Entry,
+  Tag,
+} from "./api";
 import { App } from "./App";
 import { createQueryClient } from "./data";
 
@@ -15,6 +25,9 @@ export class FakeServer {
     { id: 2, type: "expense", name: "Household", archived: false, used: false, version: 1 },
     { id: 3, type: "income", name: "Salary", archived: false, used: false, version: 1 },
   ];
+  groups: CategoryGroup[] = [];
+  /** The budget of a month. */
+  budget: (month: string) => Budget = () => ({ firstMonth: null, currencies: [] });
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
   /** Changes that arrived, in order. */
@@ -33,6 +46,8 @@ export class FakeServer {
       if (path === "/me") return json(200, this.user);
       if (path === "/accounts") return json(200, this.accounts);
       if (path === "/categories") return json(200, this.categories);
+      if (path === "/category-groups") return json(200, this.groups);
+      if (path === "/budget") return json(200, this.budget(url.searchParams.get("month")!));
       if (path === "/tags") return json(200, this.tags);
       if (path === "/summary") return json(200, []);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
@@ -71,6 +86,32 @@ export function account(
 ): Account {
   const amounts = { openingBalance: "0.00", openingDate: "2026-01-01", balance: "0.00" };
   return { id, name, currency, type, ...amounts, archived: false, used: true, version: 1 };
+}
+
+/** Amounts of a category. Those that are not given are zero. */
+export function amounts(given: Partial<Amounts>): Amounts {
+  const zero = { before: "0.00", assigned: "0.00", spending: "0.00", moved: "0.00" };
+  return { ...zero, activity: given.spending ?? "0.00", available: "0.00", ...given };
+}
+
+/** The budget of a currency with the amounts of its categories by id. */
+export function inCurrency(
+  currency: Currency,
+  readyToAssign: string,
+  categories: Record<number, Amounts>,
+): CurrencyBudget {
+  return {
+    currency,
+    readyToAssign,
+    assignedLater: "0.00",
+    overspent: "0.00",
+    copyable: "0.00",
+    groups: [],
+    categories: Object.entries(categories).map(([id, found]) => ({
+      ...found,
+      categoryId: Number(id),
+    })),
+  };
 }
 
 /** Opens the app at a path, connected to the server. */
