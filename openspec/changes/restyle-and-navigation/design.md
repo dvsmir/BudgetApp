@@ -45,7 +45,9 @@ JetBrains Mono 400 and 500 and Inter come from the `@fontsource` packages, are b
 
 The menu is one line: the brand, the daily pages, and "settings" at the right. On narrow screens the brand is hidden so that four words fit in 360 pixels, which includes the dashboard that comes later. The bar at the bottom is removed.
 
-The settings menu is a button with a list of links below it. It closes on Escape, on a choice and on a click elsewhere. The `popover` attribute does this without code for clicks elsewhere and Escape.
+The settings menu is a button with a list of links below it. It closes on Escape, on a choice and on a click elsewhere. The `popover` attribute does this without code for clicks elsewhere and Escape. The browser of the component tests does not have it, so the browser tests check closing and the keyboard.
+
+Logging out is a page of its own, `/logout`, which logs out and leads to `/`. This way it asks like every other page when a form has typed text.
 
 *Alternative:* keep the bar at the bottom of a phone. Rejected because it has to hold different things than the top menu, and the Add button, its main reason, moves to the Transactions page.
 *Cost:* adding an expense from another page takes one more tap.
@@ -72,7 +74,7 @@ The list and the four form addresses share one parent route. The parent shows th
 
 A new form has two buttons: "Save and add another", which Enter uses, and "Save and close". After the first one the form is created again with the type, the account and the date of the saved transaction, and the amount has the focus. A line with `role="status"` confirms the saved amount. A form for an existing transaction has only "Save", which closes it.
 
-Changing the type to transfer and back takes the amount, date, account and note along. Today they are lost.
+Changing the type to transfer and back takes the amount, date, account and note along. Today they are lost. The fields that the other form does not have, such as the shop, travel with it unseen and are back when the type changes back.
 
 ### 6. Ask before typed text is dropped
 
@@ -98,7 +100,7 @@ A search reads all entries that match the other filters. A household adds a few 
 
 ### 8. Budget on a computer
 
-From 1024 pixels, the assigned amount is a text field in the row, and the category opens in the same panel layout as a transaction. Below that width, the existing forms below the row are used. Both use the same functions for saving, and both send the expected old amount, so conflicts are found as now.
+From 1024 pixels, the assigned amount is a text field in the row, and the category opens in the same panel layout as a transaction. Below that width, the existing forms below the row are used. Both use the same functions for saving, and both send the expected old amount, so conflicts are found as now. Up to 1280 pixels, the open category takes the place of the column "From" of the month before, which it shows itself.
 
 The width is read once with `matchMedia` and followed when it changes, because a field and a button are different elements and CSS alone cannot swap them without having both in the page.
 

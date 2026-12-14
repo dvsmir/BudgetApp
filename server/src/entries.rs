@@ -16,6 +16,7 @@ use crate::money::{Amount, Currency};
 
 const PAGE: i64 = 50;
 const MAX_PAGE: i64 = 200;
+const MAX_TEXT: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -77,6 +78,17 @@ pub struct EntryPage {
     next_cursor: Option<String>,
 }
 
+/// What a line can be filtered by. Opening balances and value updates have no type.
+#[derive(Debug, Clone, Copy, Deserialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(rename_all = "lowercase")]
+pub enum FilterType {
+    Expense,
+    Income,
+    Refund,
+    Transfer,
+}
+
 /// Conditions for entries and totals. All of them must be met.
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -92,11 +104,17 @@ pub struct Filter {
     pub from: Option<Day>,
     /// Last date to include.
     pub to: Option<Day>,
+    /// Entries with a line of this type. Together with a category or tag, the same line has all.
+    pub r#type: Option<FilterType>,
+    /// Entries with this text in the payee, in a note, or in the name of an account, category or
+    /// tag, in upper or lower case.
+    #[param(max_length = 100)]
+    pub text: Option<String>,
 }
 
 impl Filter {
     /// Adds conditions on the transaction `t`.
-    pub fn push_entry(&self, query: &mut QueryBuilder<Sqlite>) {
+    pub fn push_entry(&self, query: &mut QueryBuilder<Sqlite>) -> ApiResult<()> {
         if let Some(account) = self.account {
             query.push(" AND t.account_id = ").push_bind(account);
         }
@@ -112,6 +130,28 @@ impl Filter {
         if let Some(to) = &self.to {
             query.push(" AND t.date <= ").push_bind(to.clone());
         }
+        // Last, because it is the slowest condition.
+        self.push_text(query)
+    }
+
+    fn push_text(&self, query: &mut QueryBuilder<Sqlite>) -> ApiResult<()> {
+        let text = self.text.as_deref().unwrap_or_default().trim();
+        if text.is_empty() {
+            return Ok(());
+        }
+        if text.chars().count() > MAX_TEXT {
+            let message = format!("Search for at most {MAX_TEXT} characters.");
+            return Err(ApiError::invalid("text", message));
+        }
+        // Every character is searched as it is.
+        let pattern = format!("(?i){}", regex::escape(text));
+        for (index, part) in TEXT_CONDITION.split('?').enumerate() {
+            if index > 0 {
+                query.push_bind(pattern.clone());
+            }
+            query.push(part);
+        }
+        Ok(())
     }
 
     /// Adds conditions on the line `l` of the transaction `t`. Tags are not joined, so that a line counts once.
@@ -124,6 +164,9 @@ impl Filter {
                 .push_bind(category)
                 .push(") AND t.account_id IN (SELECT id FROM accounts WHERE type = 'onBudget'))");
         }
+        if let Some(r#type) = self.r#type {
+            query.push(" AND l.kind = ").push_bind(r#type);
+        }
         if let Some(tag) = self.tag {
             query
                 .push(
@@ -135,9 +178,33 @@ impl Filter {
     }
 
     fn has_line_condition(&self) -> bool {
-        self.category.is_some() || self.tag.is_some()
+        self.category.is_some() || self.tag.is_some() || self.r#type.is_some()
     }
 }
+
+/// Each question mark is the pattern. The lists of names are short and read once per query.
+const TEXT_CONDITION: &str = " AND (
+    t.payee REGEXP ?
+    OR t.note REGEXP ?
+    OR t.account_id IN (SELECT id FROM accounts WHERE name REGEXP ?)
+    OR EXISTS (
+        SELECT 1 FROM transaction_lines x LEFT JOIN transfers f ON f.id = x.transfer_id
+        WHERE x.transaction_id = t.id AND (
+            x.note REGEXP ?
+            OR f.note REGEXP ?
+            OR x.category_id IN (SELECT id FROM categories WHERE name REGEXP ?)
+            OR f.category_id IN (SELECT id FROM categories WHERE name REGEXP ?)
+            OR EXISTS (
+                SELECT 1 FROM line_tags g WHERE g.line_id = x.id
+                AND g.tag_id IN (SELECT id FROM tags WHERE name REGEXP ?)
+            )
+            OR EXISTS (
+                SELECT 1 FROM transaction_lines o JOIN transactions s ON s.id = o.transaction_id
+                WHERE o.transfer_id = x.transfer_id AND o.id <> x.id
+                AND s.account_id IN (SELECT id FROM accounts WHERE name REGEXP ?)
+            )
+        )
+    ))";
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -161,7 +228,7 @@ pub async fn list_entries(
     let limit = paging.limit.unwrap_or(PAGE).clamp(1, MAX_PAGE);
 
     let mut query = QueryBuilder::new("SELECT t.id, t.date FROM transactions t WHERE 1");
-    filter.push_entry(&mut query);
+    filter.push_entry(&mut query)?;
     if filter.has_line_condition() {
         query.push(" AND EXISTS (SELECT 1 FROM transaction_lines l WHERE l.transaction_id = t.id");
         filter.push_line(&mut query);

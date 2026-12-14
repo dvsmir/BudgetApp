@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { clean, login, post, startEmpty, URL } from "./container";
+import { clean, login, openAdd, post, save, side, startEmpty, URL } from "./container";
 
 test.beforeEach(startEmpty);
 test.afterAll(clean);
@@ -32,28 +32,30 @@ const category = async (page: Page, name: string, type = "expense"): Promise<num
 const summary = (page: Page, label: string) =>
   page.locator(".summary > div").filter({ hasText: label }).locator("dd");
 const ready = (page: Page) => summary(page, "Ready to assign");
-const assigned = (page: Page, name: string) =>
-  page.getByRole("button", { name: `Assigned to ${name}:` });
+const assigned = (page: Page, name: string) => page.getByLabel(`Assign to ${name} in`);
 const activity = (page: Page, name: string) =>
   page.getByRole("link", { name: `Activity of ${name}:` });
 const available = (page: Page, name: string) =>
   page.getByRole("button", { name: `Available in ${name}:` });
 
 async function assign(page: Page, name: string, amount: string) {
-  await assigned(page, name).click();
-  await page.getByLabel(`Assign to ${name}`).fill(amount);
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByLabel(`Assign to ${name}`)).toHaveCount(0);
+  await assigned(page, name).fill(amount);
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/budget/assignments")),
+    assigned(page, name).press("Enter"),
+  ]);
+  // It can be changed again when the new amounts are there.
+  await expect(assigned(page, name)).toBeEditable();
 }
 
 async function spend(page: Page, name: string, amount: string, left: string) {
-  await page.getByRole("link", { name: "Add", exact: true }).click();
-  await page.getByLabel("Amount").fill(amount);
-  await page.getByLabel("Account").selectOption({ label: "Bank (EUR)" });
-  await page.getByLabel("Category", { exact: true }).selectOption({ label: name });
+  await openAdd(page);
+  const form = side(page);
+  await form.getByLabel("Amount").fill(amount);
+  await form.getByLabel("Account").selectOption({ label: "Bank (EUR)" });
+  await form.getByLabel("Category", { exact: true }).selectOption({ label: name });
   await expect(page.getByText(`${left} available in ${current.full}`)).toBeVisible();
-  await page.getByRole("button", { name: "Save" }).click();
-  await page.getByRole("heading", { name: "Entries" }).waitFor();
+  await save(page);
   await page.getByRole("link", { name: "Budget" }).click();
 }
 
@@ -112,6 +114,9 @@ test("a household plans its money for two months", async ({ page, browser }) => 
     await expect(available(page, "Household")).toHaveText("€180.00");
     await expect(summary(page, "Overspent")).toHaveCount(0);
     await expect(ready(page)).toHaveText("€1,350.00");
+    // The category stays open with its new amounts.
+    await expect(side(page).getByRole("heading")).toHaveText("Going out");
+    await expect(side(page).locator(".left-over")).toContainText("€0.00");
   });
 
   await test.step("exchange savings, which stay savings", async () => {
@@ -121,8 +126,7 @@ test("a household plans its money for two months", async ({ page, browser }) => 
     await page.getByLabel("Amount sent").fill("1000");
     await page.getByLabel("Amount received").fill("95000");
     await page.getByLabel("Category of this money").selectOption({ label: "Savings" });
-    await page.getByRole("button", { name: "Save" }).click();
-    await page.getByRole("heading", { name: "Entries" }).waitFor();
+    await save(page);
 
     await page.goto(URL);
     await expect(available(page, "Savings")).toHaveText("€800.00");
@@ -136,7 +140,7 @@ test("a household plans its money for two months", async ({ page, browser }) => 
     await expect(ready(page)).toHaveText("€1,350.00");
   });
 
-  await test.step("see the entries behind an amount", async () => {
+  await test.step("see the transactions behind an amount", async () => {
     await activity(page, "Savings").click();
     await expect(page.locator("a.entry")).toHaveCount(1);
     await expect(page.locator("a.entry")).toContainText("Transfer to Rubles");
@@ -165,9 +169,9 @@ test("a household plans its money for two months", async ({ page, browser }) => 
     // Going out 70, Household 180 and Savings 1800.
     await expect(page.getByText(/Assign €2,050\.00 as in/)).toBeVisible();
     await page.getByRole("button", { name: `Copy ${current.name}` }).click();
-    await expect(assigned(page, "Savings")).toHaveText(/€1,800\.00$/);
-    await expect(assigned(page, "Household")).toHaveText(/€180\.00$/);
-    await expect(assigned(page, "Groceries")).toHaveText(/€450\.00$/);
+    await expect(assigned(page, "Savings")).toHaveValue("€1,800.00");
+    await expect(assigned(page, "Household")).toHaveValue("€180.00");
+    await expect(assigned(page, "Groceries")).toHaveValue("€450.00");
     await expect(ready(page)).toHaveText("-€1,150.00");
     await expect(page.getByText(/€1,150\.00 too much is assigned/)).toBeVisible();
 
@@ -195,10 +199,10 @@ test("a household plans its money for two months", async ({ page, browser }) => 
     await assigned(boris, "Groceries").click();
     await page.goto(URL);
     await assign(page, "Groceries", "410");
-    await boris.getByLabel("Assign to Groceries").fill("380");
-    await boris.getByRole("button", { name: "Save" }).click();
+    await assigned(boris, "Groceries").fill("380");
+    await assigned(boris, "Groceries").press("Enter");
     await boris.getByRole("button", { name: "Reload" }).click();
-    await expect(assigned(boris, "Groceries")).toHaveText(/€410\.00$/);
+    await expect(assigned(boris, "Groceries")).toHaveValue("€410.00");
     await other.close();
   });
 
@@ -254,7 +258,7 @@ test("groups and order are the same everywhere, also with the keyboard", async (
   await expect.poll(() => names(".rows .name")).toEqual(order);
 
   await page.goto(`${URL}/transactions/new`);
-  const picker = page.getByLabel("Category", { exact: true });
+  const picker = side(page).getByLabel("Category", { exact: true });
   await expect(picker.locator("optgroup")).toHaveCount(2);
   expect(await picker.locator("option").allTextContents()).toEqual(["Choose…", ...order]);
 
@@ -281,7 +285,7 @@ test("groups and order are the same everywhere, also with the keyboard", async (
   await expect(home).toHaveCount(0);
 });
 
-test("entries can be limited to a currency", async ({ page }) => {
+test("transactions can be limited to a currency", async ({ page }) => {
   await login(page);
   const bank = await account(page, "Bank", "EUR", "100.00");
   const rubles = await account(page, "Rubles", "RUB", "0.00");
@@ -297,7 +301,7 @@ test("entries can be limited to a currency", async ({ page }) => {
       lines: [{ type: "expense", amount, categoryId: food }],
     });
   }
-  await page.goto(`${URL}/entries`);
+  await page.goto(`${URL}/transactions`);
   await expect(page.locator("a.entry")).toHaveCount(4);
   await page.getByText("Filter", { exact: true }).click();
   await page.getByLabel("Currency").selectOption("RUB");

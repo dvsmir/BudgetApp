@@ -34,6 +34,16 @@ export function formatMonth(month: string, style: "full" | "name" = "full", loca
   }).format(new Date(`${month}-01T00:00:00Z`));
 }
 
+/** Short enough for a column, such as "13 Dec 2026". */
+export function formatShortDate(date: string, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
 export function formatDate(date: string, locale?: string): string {
   return new Intl.DateTimeFormat(locale, {
     weekday: "short",

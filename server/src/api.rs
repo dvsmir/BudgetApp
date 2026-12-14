@@ -22,7 +22,7 @@ const ROOT: &str = "/api/v1";
         title = "Household budget",
         description = "Amounts are decimal text, such as \"1234.56\"."
     ),
-    components(schemas(ErrorBody))
+    components(schemas(ErrorBody, crate::entries::FilterType))
 )]
 struct Description;
 

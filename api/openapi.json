@@ -918,6 +918,25 @@
             "schema": {
               "$ref": "#/components/schemas/Day"
             }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Entries with a line of this type. Together with a category or tag, the same line has all.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FilterType"
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "description": "Entries with this text in the payee, in a note, or in the name of an account, category or\ntag, in upper or lower case.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
           }
         ],
         "responses": {
@@ -1171,6 +1190,25 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/Day"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "description": "Entries with a line of this type. Together with a category or tag, the same line has all.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FilterType"
+            }
+          },
+          {
+            "name": "text",
+            "in": "query",
+            "description": "Entries with this text in the payee, in a note, or in the name of an account, category or\ntag, in upper or lower case.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 100
             }
           },
           {
@@ -2146,6 +2184,16 @@
             "description": "Transfer that the entry belongs to, with the code `part_of_transfer`."
           }
         }
+      },
+      "FilterType": {
+        "type": "string",
+        "description": "What a line can be filtered by. Opening balances and value updates have no type.",
+        "enum": [
+          "expense",
+          "income",
+          "refund",
+          "transfer"
+        ]
       },
       "FirstMonthInput": {
         "type": "object",

@@ -20,7 +20,7 @@ export function TagsScreen() {
       <h1>Tags</h1>
       <p className="hint">
         Tags attribute spending to a project, such as a trip. Archive a tag when the project is
-        done. You can still filter entries by it.
+        done. You can still filter transactions by it.
       </p>
       <NameList title="Projects" items={lists.tags} what="tag" store={tags} />
     </>

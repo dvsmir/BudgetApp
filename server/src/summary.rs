@@ -41,7 +41,7 @@ pub async fn get_summary(
          JOIN accounts a ON a.id = t.account_id
          WHERE l.kind IN ('income', 'expense', 'refund')",
     );
-    filter.push_entry(&mut query);
+    filter.push_entry(&mut query)?;
     filter.push_line(&mut query);
     query.push(" GROUP BY a.currency");
     let found: Vec<Total> = query.build_query_as().fetch_all(db.reader()).await?;

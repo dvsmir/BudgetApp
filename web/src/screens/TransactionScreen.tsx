@@ -9,85 +9,189 @@ import {
   type LineType,
   type TransactionInput,
 } from "../api";
-import { choices, type Lists, useBudget, useChange, useFreshCopy, useLists } from "../data";
-import { formatMonth, today } from "../dates";
+import {
+  choices,
+  type Lists,
+  nameOf,
+  useBudget,
+  useChange,
+  useFreshCopy,
+  useLists,
+} from "../data";
+import { formatMonth } from "../dates";
+import {
+  type Carried,
+  type DraftLine,
+  emptyLine,
+  emptyTransaction,
+  isTyped,
+  rememberAccount,
+  type Start,
+  toTransfer,
+  type TransactionDraft,
+  usualStart,
+  withType,
+} from "../drafts";
+import { useKeep } from "../keep";
 import { formatMoney, isNegative, isPositive, isZero, parseAmount, remaining } from "../money";
 import { CategoryPicker, KINDS, KindTabs, TagPicker } from "../pickers";
+import { Side, useList } from "../side";
 import { AmountField, ConfirmButton, ErrorNote, Field, Loading } from "../ui";
 
-const LAST_ACCOUNT = "lastAccount";
+const NAMES: Record<LineType, string> = { expense: "Expense", income: "Income", refund: "Refund" };
+
+/** Adds one transaction after the other. */
+export function NewTransactionScreen() {
+  const { lists, error } = useLists();
+  const carried = useLocation().state as Carried | null;
+  const [next, setNext] = useState<{ number: number; type: LineType; start: Start } | null>(null);
+  if (!lists) {
+    return (
+      <Side title="Add">
+        <Loading error={error} />
+      </Side>
+    );
+  }
+  if (!lists.accounts.some((account) => account.type === "onBudget" && !account.archived)) {
+    return (
+      <Side title="Add">
+        <p className="empty">
+          To add income or expenses, first <Link to="/accounts/new">add an on-budget account</Link>.
+        </p>
+      </Side>
+    );
+  }
+  const start = next?.start ?? carried?.start ?? usualStart(lists);
+  const empty = emptyTransaction(next?.type ?? "expense", start);
+  return (
+    <Side title="Add">
+      <TransactionForm
+        key={next?.number ?? 0}
+        lists={lists}
+        empty={empty}
+        draft={(next === null && carried?.transaction) || empty}
+        onNext={(type, start) => setNext({ number: (next?.number ?? 0) + 1, type, start })}
+      />
+    </Side>
+  );
+}
 
 export function TransactionScreen() {
   const id = useParams().id;
+  const { search } = useList();
   const { lists, error } = useLists();
   const [copy, reload] = useFreshCopy();
   const entry = useQuery({
     queryKey: ["transaction", id],
     queryFn: () =>
       call(client.GET("/api/v1/transactions/{id}", { params: { path: { id: Number(id) } } })),
-    enabled: id !== undefined,
     gcTime: 0,
   });
-  if (!lists || (id !== undefined && !entry.data)) {
-    return <Loading error={error ?? entry.error} />;
-  }
-  if (id === undefined) {
-    return lists.accounts.some((account) => account.type === "onBudget" && !account.archived) ? (
-      <TransactionForm key="new" lists={lists} />
-    ) : (
-      <p className="empty">
-        To add income or expenses, first <Link to="/accounts/new">add an on-budget account</Link>.
-      </p>
+  const saved = entry.data;
+  if (!lists || !saved) {
+    return (
+      <Side title="Transaction">
+        <Loading error={error ?? entry.error} />
+      </Side>
     );
   }
-  const saved = entry.data!;
   if (saved.transfer) {
-    return <Navigate to={`/transfers/${saved.transfer.id}`} replace />;
+    return <Navigate to={{ pathname: `/transfers/${saved.transfer.id}`, search }} replace />;
   }
   if (saved.kind !== "transaction") {
     return <Navigate to={`/accounts/${saved.accountId}`} replace />;
   }
-  return <TransactionForm key={`${id}.${copy}`} lists={lists} entry={saved} onReload={reload} />;
+  if (saved.lines.some((line) => line.type !== saved.lines[0]!.type)) {
+    return (
+      <Side title="Mixed transaction">
+        <MixedTransaction entry={saved} onReload={reload} />
+      </Side>
+    );
+  }
+  const draft: TransactionDraft = {
+    type: saved.lines[0]!.type,
+    total: saved.amount.replace("-", ""),
+    accountId: saved.accountId,
+    date: saved.date,
+    payee: saved.payee ?? "",
+    note: saved.note ?? "",
+    lines: saved.lines.map(({ amount, categoryId, tagIds, note }, key) => ({
+      key,
+      amount,
+      categoryId,
+      tagIds,
+      note: note ?? "",
+    })),
+  };
+  return (
+    <Side title="Change transaction">
+      <TransactionForm
+        key={`${id}.${copy}`}
+        lists={lists}
+        entry={saved}
+        draft={draft}
+        empty={draft}
+        onReload={reload}
+      />
+    </Side>
+  );
 }
 
-/** A line as it is being typed. */
-interface Draft {
-  key: number;
-  amount: string;
-  categoryId: number | null;
-  tagIds: number[];
-  note: string;
+const versionOf = (entry: Entry) => ({
+  path: { id: entry.id },
+  query: { version: entry.version },
+});
+
+function MixedTransaction({ entry, onReload }: { entry: Entry; onReload: () => void }) {
+  const { close } = useList();
+  const remove = useChange(
+    () => call(client.DELETE("/api/v1/transactions/{id}", { params: versionOf(entry) })),
+    close,
+  );
+  return (
+    <>
+      <p>
+        This transaction of {formatMoney(entry.amount, entry.currency)} has lines of different
+        types, so it cannot be changed on this screen.
+      </p>
+      <ErrorNote error={remove.error} onReload={onReload} />
+      <ConfirmButton
+        label="Delete"
+        question="Delete this transaction?"
+        onConfirm={() => remove.mutate(undefined)}
+      />
+    </>
+  );
 }
 
-function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => void }) {
+function TransactionForm(props: {
+  lists: Lists;
+  /** The saved transaction when it is changed. */
+  entry?: Entry;
+  /** What the form starts with. */
+  draft: TransactionDraft;
+  /** The same without anything that a user typed. */
+  empty: TransactionDraft;
+  onReload?: () => void;
+  /** Starts again for the next one, with the same type, account and date. */
+  onNext?: (type: LineType, start: Start) => void;
+}) {
   const { lists, onReload } = props;
   const navigate = useNavigate();
+  const carried = useLocation().state as Carried | null;
+  const { search, tell, close } = useList();
   // The copy that the changes are based on, also when a newer one is loaded in the background.
-  const [entry] = useState(props.entry);
+  const [{ entry, empty }] = useState(props);
   const accounts = choices(
     lists.accounts.filter((account) => account.type === "onBudget"),
     [entry?.accountId],
   );
 
-  // The transfer screen passes the type that was chosen there.
-  const chosen = (useLocation().state as { type?: LineType } | null)?.type;
-  const [type, setType] = useState<LineType>(entry?.lines[0]?.type ?? chosen ?? "expense");
-  const [total, setTotal] = useState(entry?.amount.replace("-", "") ?? "");
-  const [accountId, setAccountId] = useState<number | null>(() => {
-    if (entry) return entry.accountId;
-    const last = Number(localStorage.getItem(LAST_ACCOUNT));
-    const usual = accounts.length === 1 ? accounts[0] : accounts.find(({ id }) => id === last);
-    return usual?.id ?? null;
-  });
-  const [date, setDate] = useState(entry?.date ?? today());
-  const [payee, setPayee] = useState(entry?.payee ?? "");
-  const [note, setNote] = useState(entry?.note ?? "");
-  const [lines, setLines] = useState<Draft[]>(
-    () =>
-      entry?.lines.map((line, key) => ({ ...line, key, note: line.note ?? "" })) ?? [
-        emptyLine(0),
-      ],
-  );
+  const [draft, setDraft] = useState(props.draft);
+  const { type, total, accountId, date, payee, note, lines } = draft;
+  const change = (change: Partial<TransactionDraft>) =>
+    setDraft((draft) => ({ ...draft, ...change }));
+  const { question, release } = useKeep(isTyped(draft, empty, !entry));
 
   const currency = accounts.find((account) => account.id === accountId)?.currency;
   const categoryType: CategoryType = type === "income" ? "income" : "expense";
@@ -121,60 +225,60 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
       : `${formatMoney(amount, currency)} available in ${formatMonth(month)}`;
   };
 
-  const at = entry && { path: { id: entry.id }, query: { version: entry.version } };
   const save = useChange(
-    (body: TransactionInput) =>
-      at
-        ? call(client.PUT("/api/v1/transactions/{id}", { params: at, body }))
+    async ({ body }: { body: TransactionInput; another: boolean }) =>
+      entry
+        ? call(client.PUT("/api/v1/transactions/{id}", { params: versionOf(entry), body }))
         : call(client.POST("/api/v1/transactions", { body })),
-    (saved) => {
-      localStorage.setItem(LAST_ACCOUNT, String(saved.accountId));
-      navigate("/entries");
+    (saved, { another }) => {
+      rememberAccount(saved.accountId);
+      const amount = formatMoney(saved.amount.replace("-", ""), currency!);
+      tell(`${NAMES[type]} of ${amount} in ${nameOf(lists.accounts, saved.accountId)} saved.`);
+      release();
+      if (another) {
+        // What was carried from the form for transfers is saved now.
+        void navigate({ search }, { replace: true });
+        props.onNext!(type, { accountId: saved.accountId, date: saved.date });
+      } else {
+        close();
+      }
     },
   );
   const remove = useChange(
-    () => call(client.DELETE("/api/v1/transactions/{id}", { params: at! })),
-    () => navigate("/entries"),
+    () => call(client.DELETE("/api/v1/transactions/{id}", { params: versionOf(entry!) })),
+    () => {
+      release();
+      close();
+    },
   );
 
-  if (entry && entry.lines.some((line) => line.type !== entry.lines[0]!.type)) {
-    return (
-      <>
-        <h1>Mixed transaction</h1>
-        <p>
-          This transaction of {formatMoney(entry.amount, entry.currency)} has lines of different
-          types, so it cannot be changed on this screen.
-        </p>
-        <ErrorNote error={remove.error} onReload={onReload} />
-        <ConfirmButton
-          label="Delete"
-          question="Delete this transaction?"
-          onConfirm={() => remove.mutate(undefined)}
-        />
-      </>
-    );
-  }
-
-  const changeType = (next: LineType) => {
-    const list = next === "income" ? "income" : "expense";
-    setType(next);
-    if (list !== categoryType) {
-      setLines(lines.map((line) => ({ ...line, categoryId: null, tagIds: [] })));
-    }
-  };
-  const changeLine = (key: number, change: Partial<Draft>) =>
-    setLines((lines) => lines.map((line) => (line.key === key ? { ...line, ...change } : line)));
+  const changeLine = (key: number, change: Partial<DraftLine>) =>
+    setDraft((draft) => ({
+      ...draft,
+      lines: draft.lines.map((line) => (line.key === key ? { ...line, ...change } : line)),
+    }));
   const addLine = () =>
-    setLines([
-      ...(split ? lines : lines.map((line) => ({ ...line, amount: "" }))),
-      emptyLine(Math.max(...lines.map((line) => line.key)) + 1),
-    ]);
+    change({
+      lines: [
+        ...(split ? lines : lines.map((line) => ({ ...line, amount: "" }))),
+        emptyLine(Math.max(...lines.map((line) => line.key)) + 1),
+      ],
+    });
+  const changeToTransfer = () => {
+    release();
+    const state: Carried = {
+      start: { accountId: empty.accountId, date: empty.date },
+      transaction: draft,
+      transfer: toTransfer(draft, carried?.transfer),
+    };
+    void navigate({ pathname: "/transfers/new", search }, { replace: true, state });
+  };
 
-  const submit = () => {
+  const submit = (another: boolean) => {
     if (!ready || save.isPending) {
       return;
     }
-    save.mutate({
+    const body = {
       accountId,
       date,
       amount: type === "expense" ? `-${parsedTotal}` : parsedTotal,
@@ -187,10 +291,11 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
         tagIds: line.tagIds,
         note: line.note,
       })),
-    });
+    };
+    save.mutate({ body, another });
   };
 
-  const category = (line: Draft) => (
+  const category = (line: DraftLine) => (
     <CategoryPicker
       key={categoryType}
       label="Category"
@@ -202,7 +307,7 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
       onChange={(categoryId) => changeLine(line.key, { categoryId })}
     />
   );
-  const tags = (line: Draft) =>
+  const tags = (line: DraftLine) =>
     type !== "income" && (
       <TagPicker
         tags={lists.tags}
@@ -216,23 +321,23 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
+        submit(!entry);
       }}
     >
-      <h1>{entry ? "Change transaction" : "Add"}</h1>
+      {question}
       <KindTabs
         value={type}
         options={entry ? KINDS : [...KINDS, { value: "transfer", label: "Transfer" }]}
         onChange={(kind) =>
           kind === "transfer"
-            ? navigate("/transfers/new", { replace: true })
-            : changeType(kind as LineType)
+            ? changeToTransfer()
+            : setDraft((draft) => withType(draft, kind as LineType))
         }
       />
       <AmountField
         label={split ? "Total" : "Amount"}
         value={total}
-        onChange={setTotal}
+        onChange={(total) => change({ total })}
         parsed={parsedTotal}
         currency={currency}
         large
@@ -243,7 +348,7 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
           <select
             {...control}
             value={accountId ?? ""}
-            onChange={(event) => setAccountId(Number(event.target.value) || null)}
+            onChange={(event) => change({ accountId: Number(event.target.value) || null })}
           >
             <option value="">Choose…</option>
             {accounts.map((account) => (
@@ -291,7 +396,7 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
               <button
                 type="button"
                 className="quiet danger"
-                onClick={() => setLines(lines.filter((other) => other.key !== line.key))}
+                onClick={() => change({ lines: lines.filter((other) => other.key !== line.key) })}
               >
                 Remove line {index + 1}
               </button>
@@ -319,7 +424,7 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
             <input
               {...control}
               value={payee}
-              onChange={(event) => setPayee(event.target.value)}
+              onChange={(event) => change({ payee: event.target.value })}
             />
           )}
         </Field>
@@ -330,22 +435,35 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
               type="date"
               required
               value={date}
-              onChange={(event) => setDate(event.target.value)}
+              onChange={(event) => change({ date: event.target.value })}
             />
           )}
         </Field>
       </div>
       <Field label={split ? "Note for the whole transaction" : "Note"}>
         {(control) => (
-          <input {...control} value={note} onChange={(event) => setNote(event.target.value)} />
+          <input
+            {...control}
+            value={note}
+            onChange={(event) => change({ note: event.target.value })}
+          />
         )}
       </Field>
 
       <ErrorNote error={save.error ?? remove.error} onReload={onReload} />
       <div className="actions">
         <button type="submit" className="primary" disabled={!ready || save.isPending}>
-          Save
+          {entry ? "Save" : "Save and add another"}
         </button>
+        {!entry && (
+          <button
+            type="button"
+            disabled={!ready || save.isPending}
+            onClick={() => submit(false)}
+          >
+            Save and close
+          </button>
+        )}
         {entry && (
           <ConfirmButton
             label="Delete"
@@ -357,8 +475,4 @@ function TransactionForm(props: { lists: Lists; entry?: Entry; onReload?: () => 
       </div>
     </form>
   );
-}
-
-function emptyLine(key: number): Draft {
-  return { key, amount: "", categoryId: null, tagIds: [], note: "" };
 }

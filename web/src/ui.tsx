@@ -1,6 +1,20 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 import { ApiError, type Currency } from "./api";
 import { formatMoney, isNegative } from "./money";
+
+const WIDE = "(min-width: 64rem)";
+
+/** Whether the screen has room for a list and a form. The same width is used in styles.css. */
+export function useWide(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = window.matchMedia?.(WIDE);
+      query?.addEventListener("change", onChange);
+      return () => query?.removeEventListener("change", onChange);
+    },
+    () => window.matchMedia?.(WIDE).matches ?? false,
+  );
+}
 
 /** A label with one control. The control gets the id and the description of its error. */
 export function Field(props: {

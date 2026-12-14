@@ -91,6 +91,8 @@ pub fn options(file: &Path) -> SqliteConnectOptions {
         .journal_mode(SqliteJournalMode::Wal)
         .foreign_keys(true)
         .busy_timeout(Duration::from_secs(10))
+        // For searching text, see `Filter`. LIKE ignores the case of English letters only.
+        .with_regexp()
 }
 
 async fn has_pending(file: &Path, migrations: &Migrator) -> Result<bool> {

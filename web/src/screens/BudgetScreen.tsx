@@ -13,7 +13,7 @@ import { byGroup, type Lists, useBudget, useChange, useFreshCopy, useLists } fro
 import { currentMonth, daysOf, formatMonth, shiftMonth } from "../dates";
 import { formatMoney, isNegative, isPositive, isZero, parseAmount } from "../money";
 import { ExpenseOptions } from "../pickers";
-import { AmountField, ConfirmButton, ErrorNote, Field, Loading, Money } from "../ui";
+import { AmountField, ConfirmButton, ErrorNote, Field, Loading, Money, useWide } from "../ui";
 
 const HIDE_UNUSED = "hideUnused";
 const NOTHING: Amounts = {
@@ -27,7 +27,7 @@ const NOTHING: Amounts = {
 
 /** Month and currency are part of the address, so going back returns to the same budget. */
 const address = (month: string, currency?: string | null) =>
-  `/?month=${month}${currency ? `&currency=${currency}` : ""}`;
+  `/budget?month=${month}${currency ? `&currency=${currency}` : ""}`;
 
 export function BudgetScreen() {
   const [search] = useSearchParams();
@@ -37,6 +37,17 @@ export function BudgetScreen() {
   const budget = useBudget(month);
   if (!lists || !budget.data) {
     return <Loading error={error ?? budget.error} />;
+  }
+  if (lists.accounts.length === 0) {
+    return (
+      <>
+        <h1>Budget</h1>
+        <p className="empty">
+          Start by <Link to="/accounts/new">adding an account</Link>. Then you can give its money a
+          job.
+        </p>
+      </>
+    );
   }
   const { firstMonth, currencies } = budget.data;
   if (!firstMonth) {
@@ -158,7 +169,7 @@ function FirstMonth({ first }: { first: string | null }) {
   );
 }
 
-/** The form that is open below a category. */
+/** The category that is open: below its row on a narrow screen, beside the table on a wide one. */
 interface Open {
   id: number;
   form: "assign" | "move";
@@ -169,6 +180,7 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
   const { currency } = budget;
   const [hiding, setHiding] = useState(() => localStorage.getItem(HIDE_UNUSED) === "yes");
   const [open, setOpen] = useState<Open | null>(null);
+  const wide = useWide();
   const before = shiftMonth(month, -1);
   const amounts = new Map(budget.categories.map((found) => [found.categoryId, found]));
   const copy = useChange(() =>
@@ -186,8 +198,9 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
     .filter(({ members }) => members.length > 0);
   const total = (groupId: number | null) =>
     budget.groups.find((group) => (group.groupId ?? null) === groupId) ?? NOTHING;
+  const beside = wide && lists.categories.find((category) => category.id === open?.id);
 
-  return (
+  const table = (
     <>
       <Summary budget={budget} />
       <div className="budget">
@@ -208,7 +221,9 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
             aria-label={group?.name ?? (lists.groups.length > 0 ? "Without a group" : "Categories")}
           >
             <div className="cells total">
-              <h2>{group?.name ?? (lists.groups.length > 0 ? "Without a group" : "Categories")}</h2>
+              <h2 className={group ? "own" : undefined}>
+                {group?.name ?? (lists.groups.length > 0 ? "Without a group" : "Categories")}
+              </h2>
               <Others amounts={total(group?.id ?? null)} currency={currency} before={before} />
               <span className="available">
                 <Money amount={total(group?.id ?? null).available} currency={currency} />
@@ -222,6 +237,7 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
                   amounts={amounts.get(category.id)}
                   currency={currency}
                   month={month}
+                  wide={wide}
                   open={open?.id === category.id ? open.form : null}
                   onOpen={(form) => setOpen(form && { id: category.id, form })}
                   moveForm={(close) => (
@@ -274,6 +290,93 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
       </div>
       <ErrorNote error={copy.error} onReload={reload} />
     </>
+  );
+  return (
+    <div className="beside">
+      <div className="list stack">{table}</div>
+      {beside && (
+        <CategoryPanel
+          key={beside.id}
+          lists={lists}
+          month={month}
+          budget={budget}
+          category={beside}
+          onClose={() => {
+            setOpen(null);
+            document.getElementById(nameId(beside))?.focus();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+const nameId = (category: Category) => `category-${category.id}`;
+
+/** The address of everything that changed a category in a month. */
+const entriesOf = (category: Category, currency: Currency, month: string) =>
+  `/transactions?${new URLSearchParams({
+    category: String(category.id),
+    currency,
+    ...daysOf(month),
+  })}`;
+
+/** A category beside the table: what its money is made of, and moving it. */
+function CategoryPanel(props: {
+  lists: Lists;
+  month: string;
+  budget: CurrencyBudget;
+  category: Category;
+  onClose: () => void;
+}) {
+  const { month, budget, category, onClose } = props;
+  const { currency } = budget;
+  const amounts = budget.categories.find((found) => found.categoryId === category.id) ?? NOTHING;
+  const [first] = useState(amounts.available);
+  const overspent = isNegative(amounts.available);
+  useEffect(() => {
+    // Moving money starts the form again, and then the keyboard has no place.
+    if (document.activeElement === document.body) {
+      document.getElementById(nameId(category))?.focus();
+    }
+  }, [amounts.available]);
+  const part = (label: string, amount: string) => (
+    <div>
+      <dt>{label}</dt>
+      <dd>
+        <Money amount={amount} currency={currency} />
+      </dd>
+    </div>
+  );
+  return (
+    <section className="side" aria-label={category.name}>
+      <div className="title">
+        <h2 className="own">{category.name}</h2>
+        <button type="button" className="quiet" onClick={onClose}>
+          Close
+        </button>
+      </div>
+      <p className={overspent ? "left-over alarm" : "left-over"}>
+        <Money amount={amounts.available} currency={currency} />
+        {overspent ? "Overspent" : "Available"}
+      </p>
+      <dl className="parts">
+        {part(`From ${formatMonth(shiftMonth(month, -1), "name")}`, amounts.before)}
+        {part("Assigned", amounts.assigned)}
+        {part("Spending", amounts.spending)}
+        {!isZero(amounts.moved) && part("Moved by transfers", amounts.moved)}
+      </dl>
+      <Link to={entriesOf(category, currency, month)}>Show its transactions</Link>
+      {!category.archived && (
+        <MoveForm
+          // The suggested amount and direction depend on what is available now.
+          key={amounts.available}
+          {...props}
+          autoFocus={amounts.available === first}
+          staysOpen
+        />
+      )}
+    </section>
   );
 }
 
@@ -352,11 +455,12 @@ function CategoryRow(props: {
   amounts: Amounts | undefined;
   currency: Currency;
   month: string;
+  wide: boolean;
   open: Open["form"] | null;
   onOpen: (form: Open["form"] | null) => void;
   moveForm: (onClose: () => void) => ReactNode;
 }) {
-  const { category, currency, month, open, onOpen } = props;
+  const { category, currency, month, wide, open, onOpen } = props;
   const { name, archived } = category;
   const amounts = props.amounts ?? NOTHING;
   const overspent = isNegative(amounts.available);
@@ -369,16 +473,23 @@ function CategoryRow(props: {
     }
   };
   const money = (amount: string) => formatMoney(amount, currency);
-  const entries = new URLSearchParams({
-    category: String(category.id),
-    currency,
-    ...daysOf(month),
-  });
   return (
     <li className={open ? "open" : undefined}>
       <div className="cells">
         <span className="name">
-          {name}
+          {wide ? (
+            <button
+              type="button"
+              id={nameId(category)}
+              className="bare"
+              aria-expanded={open !== null}
+              onClick={() => onOpen(open ? null : "move")}
+            >
+              {name}
+            </button>
+          ) : (
+            name
+          )}
           {archived && " (archived)"}
         </span>
         <Others
@@ -386,7 +497,15 @@ function CategoryRow(props: {
           currency={currency}
           before={shiftMonth(month, -1)}
           assigned={
-            !archived && (
+            !archived &&
+            (wide ? (
+              <AssignedField
+                category={category}
+                currency={currency}
+                month={month}
+                assigned={amounts.assigned}
+              />
+            ) : (
               <button
                 type="button"
                 id={buttonId("assign")}
@@ -398,12 +517,12 @@ function CategoryRow(props: {
                 <span className="label">assigned </span>
                 <Money amount={amounts.assigned} currency={currency} />
               </button>
-            )
+            ))
           }
           activity={
             props.amounts && (
               <Link
-                to={`/entries?${entries}`}
+                to={entriesOf(category, currency, month)}
                 className="amount"
                 aria-label={`Activity of ${name}: ${money(amounts.activity)}`}
               >
@@ -440,7 +559,7 @@ function CategoryRow(props: {
           </span>
         )}
       </div>
-      {open === "assign" && (
+      {!wide && open === "assign" && (
         <AssignForm
           category={category}
           currency={currency}
@@ -449,8 +568,116 @@ function CategoryRow(props: {
           onClose={close}
         />
       )}
-      {open === "move" && props.moveForm(close)}
+      {!wide && open === "move" && props.moveForm(close)}
     </li>
+  );
+}
+
+const saveAssigned = (category: Category, currency: Currency, month: string) =>
+  ({ amount, expected }: { amount: string; expected: string }) =>
+    call(
+      client.PUT("/api/v1/budget/assignments", {
+        body: { categoryId: category.id, currency, month, amount, expected },
+      }),
+    );
+
+/**
+ * An assigned amount that is typed in the table. Enter or leaving the field saves it, and Escape
+ * brings the saved amount back.
+ */
+function AssignedField(props: {
+  category: Category;
+  currency: Currency;
+  month: string;
+  assigned: string;
+}) {
+  const { category, currency, month, assigned } = props;
+  const field = useRef<HTMLInputElement>(null);
+  // What is being typed, and the amount that was visible before.
+  const [typed, setTyped] = useState<{ text: string; expected: string } | null>(null);
+  const [wrong, setWrong] = useState(false);
+  const [, reload] = useFreshCopy();
+  const save = useChange(saveAssigned(category, currency, month));
+  const focused = () => document.activeElement === field.current;
+  /** Shows the saved amount, ready for typing while the keyboard is in the field. */
+  const show = (saved: string) => {
+    setTyped(focused() ? { text: isZero(saved) ? "" : saved, expected: saved } : null);
+    setWrong(false);
+    save.reset();
+  };
+  const editing = typed !== null;
+  useEffect(() => {
+    if (editing && focused()) {
+      field.current?.select();
+    }
+  }, [editing]);
+
+  const amount = typed?.text.trim() ? parseAmount(typed.text, true) : "0.00";
+  const submit = () => {
+    if (!typed || save.isPending) {
+      return;
+    }
+    if (amount === null) {
+      setWrong(true);
+    } else if (amount === typed.expected) {
+      show(assigned);
+    } else {
+      // The typed amount stays until the new data is there.
+      save.mutate({ amount, expected: typed.expected }, { onSuccess: () => show(amount) });
+    }
+  };
+  return (
+    <>
+      <input
+        ref={field}
+        className="assigned"
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        aria-label={`Assign to ${category.name} in ${formatMonth(month)}`}
+        aria-invalid={wrong || undefined}
+        placeholder={formatMoney("0.00", currency)}
+        readOnly={save.isPending}
+        value={typed?.text ?? (isZero(assigned) ? "" : formatMoney(assigned, currency))}
+        onFocus={() => typed ?? show(assigned)}
+        onChange={(event) => {
+          const text = event.target.value;
+          setWrong(false);
+          setTyped((typed) => ({ text, expected: typed?.expected ?? assigned }));
+        }}
+        onBlur={submit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            event.preventDefault();
+            const fields = [...document.querySelectorAll<HTMLInputElement>("input.assigned")];
+            const next = fields[fields.indexOf(event.currentTarget) + 1];
+            // Leaving the field saves it. An amount that is not clear keeps the keyboard here.
+            if (amount === null) {
+              submit();
+            } else if (next) {
+              next.focus();
+            } else {
+              event.currentTarget.blur();
+            }
+          } else if (event.key === "Escape") {
+            show(assigned);
+          }
+        }}
+      />
+      {wrong && (
+        <span className="alarm" role="alert">
+          Enter an amount such as 12.50.
+        </span>
+      )}
+      <ErrorNote
+        error={save.error}
+        onReload={() => {
+          setTyped(null);
+          save.reset();
+          void reload();
+        }}
+      />
+    </>
   );
 }
 
@@ -467,20 +694,12 @@ function AssignForm(props: {
   const [text, setText] = useState(isZero(expected) ? "" : expected);
   const amount = text.trim() === "" ? "0.00" : parseAmount(text, true);
   const [, reload] = useFreshCopy();
-  const save = useChange(
-    (amount: string) =>
-      call(
-        client.PUT("/api/v1/budget/assignments", {
-          body: { categoryId: category.id, currency, month, amount, expected },
-        }),
-      ),
-    props.onClose,
-  );
+  const save = useChange(saveAssigned(category, currency, month), props.onClose);
   return (
     <FormInside
       label="Assign money"
       onClose={props.onClose}
-      onSubmit={() => amount !== null && !save.isPending && save.mutate(amount)}
+      onSubmit={() => amount !== null && !save.isPending && save.mutate({ amount, expected })}
     >
       <AmountField
         label={`Assign to ${category.name} in ${formatMonth(month)}`}
@@ -511,8 +730,11 @@ function MoveForm(props: {
   budget: CurrencyBudget;
   category: Category;
   onClose: () => void;
+  /** Whether the form can be used again after moving. */
+  staysOpen?: boolean;
+  autoFocus?: boolean;
 }) {
-  const { lists, month, budget, category } = props;
+  const { lists, month, budget, category, staysOpen, autoFocus = true } = props;
   const { currency } = budget;
   const availableIn = (id: number) =>
     budget.categories.find(({ categoryId }) => categoryId === id)?.available ?? "0.00";
@@ -524,7 +746,7 @@ function MoveForm(props: {
   const [, reload] = useFreshCopy();
   const move = useChange(
     (body: MoveInput) => call(client.POST("/api/v1/budget/moves", { body })),
-    props.onClose,
+    staysOpen ? undefined : props.onClose,
   );
   const ready = from !== "" && to !== "" && isPositive(amount) && !move.isPending;
   const id = (place: string) => (place === READY ? null : Number(place));
@@ -540,7 +762,7 @@ function MoveForm(props: {
         <select
           {...control}
           value={value}
-          autoFocus={value === ""}
+          autoFocus={autoFocus && value === ""}
           onChange={(event) => onChange(event.target.value)}
         >
           <option value="">Choose…</option>

@@ -212,6 +212,7 @@ export function KindTabs(props: {
   );
 }
 
+/** The types in the form for transactions. Transfers have a form of their own. */
 export const KINDS = [
   { value: "expense", label: "Expense" },
   { value: "income", label: "Income" },

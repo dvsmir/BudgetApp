@@ -1,12 +1,45 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { type Account, call, client, type Transfer, type TransferInput } from "../api";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+import {
+  type Account,
+  call,
+  client,
+  type LineType,
+  type Transfer,
+  type TransferInput,
+} from "../api";
 import { choices, type Lists, useChange, useFreshCopy, useLists } from "../data";
-import { today } from "../dates";
-import { isPositive, parseAmount } from "../money";
+import {
+  type Carried,
+  emptyTransfer,
+  toTransaction,
+  type TransferDraft,
+  usualStart,
+} from "../drafts";
+import { useKeep } from "../keep";
+import { formatMoney, isPositive, parseAmount } from "../money";
 import { CategoryPicker, KINDS, KindTabs } from "../pickers";
+import { Side, useList } from "../side";
 import { AmountField, ConfirmButton, ErrorNote, Field, Loading } from "../ui";
+
+export function NewTransferScreen() {
+  const { lists, error } = useLists();
+  const carried = useLocation().state as Carried | null;
+  if (!lists) {
+    return (
+      <Side title="Add">
+        <Loading error={error} />
+      </Side>
+    );
+  }
+  const draft = carried?.transfer ?? emptyTransfer(usualStart(lists).date);
+  return (
+    <Side title="Add">
+      <TransferForm lists={lists} draft={draft} />
+    </Side>
+  );
+}
 
 export function TransferScreen() {
   const id = useParams().id;
@@ -16,26 +49,36 @@ export function TransferScreen() {
     queryKey: ["transfer", id],
     queryFn: () =>
       call(client.GET("/api/v1/transfers/{id}", { params: { path: { id: Number(id) } } })),
-    enabled: id !== undefined,
     gcTime: 0,
   });
-  if (!lists || (id !== undefined && !transfer.data)) {
-    return <Loading error={error ?? transfer.error} />;
-  }
-  if (id === undefined && choices(lists.accounts).length < 2) {
+  const saved = transfer.data;
+  if (!lists || !saved) {
     return (
-      <p className="empty">
-        A transfer needs two accounts. <Link to="/accounts/new">Add an account</Link> first.
-      </p>
+      <Side title="Transfer">
+        <Loading error={error ?? transfer.error} />
+      </Side>
     );
   }
+  const draft: TransferDraft = {
+    fromId: saved.from.accountId,
+    toId: saved.to.accountId,
+    sent: saved.from.amount,
+    received: saved.to.amount,
+    left: saved.from.date,
+    arrived: saved.to.date,
+    categoryId: saved.categoryId ?? null,
+    note: saved.note ?? "",
+  };
   return (
-    <TransferForm
-      key={`${id}.${copy}`}
-      lists={lists}
-      transfer={transfer.data}
-      onReload={reload}
-    />
+    <Side title="Change transfer">
+      <TransferForm
+        key={`${id}.${copy}`}
+        lists={lists}
+        transfer={saved}
+        draft={draft}
+        onReload={reload}
+      />
+    </Side>
   );
 }
 
@@ -49,21 +92,39 @@ function allowsCategory(from?: Account, to?: Account): boolean {
     : true;
 }
 
-function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () => void }) {
+function TransferForm(props: {
+  lists: Lists;
+  /** The saved transfer when it is changed. */
+  transfer?: Transfer;
+  /** What the form starts with. */
+  draft: TransferDraft;
+  onReload?: () => void;
+}) {
   const { lists, onReload } = props;
   const navigate = useNavigate();
+  const carried = useLocation().state as Carried | null;
+  const { search, tell, close } = useList();
   // The copy that the changes are based on, also when a newer one is loaded in the background.
   const [transfer] = useState(props.transfer);
   const accounts = choices(lists.accounts, [transfer?.from.accountId, transfer?.to.accountId]);
 
-  const [fromId, setFromId] = useState(transfer?.from.accountId ?? null);
-  const [toId, setToId] = useState(transfer?.to.accountId ?? null);
-  const [sent, setSent] = useState(transfer?.from.amount ?? "");
-  const [received, setReceived] = useState(transfer?.to.amount ?? "");
-  const [left, setLeft] = useState(transfer?.from.date ?? today());
-  const [arrived, setArrived] = useState(transfer?.to.date ?? today());
-  const [categoryId, setCategoryId] = useState(transfer?.categoryId ?? null);
-  const [note, setNote] = useState(transfer?.note ?? "");
+  const [draft, setDraft] = useState(props.draft);
+  const { fromId, toId, sent, received, left, arrived, categoryId, note } = draft;
+  const change = (change: Partial<TransferDraft>) => setDraft((draft) => ({ ...draft, ...change }));
+  // Without anything typed, a new transfer can have the account and date of the other form.
+  const [start] = useState(() => carried?.start ?? usualStart(lists));
+  const [saved] = useState(props.draft);
+  const typed = transfer
+    ? JSON.stringify(draft) !== JSON.stringify(saved)
+    : sent !== "" ||
+      received !== "" ||
+      note !== "" ||
+      categoryId !== null ||
+      left !== start.date ||
+      arrived !== start.date ||
+      [fromId, toId].some((id) => id !== null && id !== start.accountId) ||
+      hasMore(carried);
+  const { question, release } = useKeep(typed);
 
   const from = accounts.find((account) => account.id === fromId);
   const to = accounts.find((account) => account.id === toId);
@@ -83,12 +144,28 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
       at
         ? call(client.PUT("/api/v1/transfers/{id}", { params: at, body }))
         : call(client.POST("/api/v1/transfers", { body })),
-    () => navigate("/entries"),
+    (saved) => {
+      tell(`Transfer of ${formatMoney(saved.from.amount, from!.currency)} saved.`);
+      release();
+      close();
+    },
   );
   const remove = useChange(
     () => call(client.DELETE("/api/v1/transfers/{id}", { params: at! })),
-    () => navigate("/entries"),
+    () => {
+      release();
+      close();
+    },
   );
+  const changeType = (type: LineType) => {
+    release();
+    const state: Carried = {
+      start,
+      transfer: draft,
+      transaction: toTransaction(draft, type, { start, ...carried }, lists),
+    };
+    void navigate({ pathname: "/transactions/new", search }, { replace: true, state });
+  };
 
   const ready =
     from !== undefined &&
@@ -143,23 +220,28 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
         submit();
       }}
     >
-      <h1>{transfer ? "Change transfer" : "Add"}</h1>
+      {question}
       {!transfer && (
         <KindTabs
           value="transfer"
           options={[...KINDS, { value: "transfer", label: "Transfer" }]}
-          onChange={(type) => navigate("/transactions/new", { replace: true, state: { type } })}
+          onChange={(type) => changeType(type as LineType)}
         />
       )}
+      {!transfer && accounts.length < 2 && (
+        <p className="empty">
+          A transfer needs two accounts. <Link to="/accounts/new">Add an account</Link> first.
+        </p>
+      )}
       <div className="pair">
-        {account("From account", fromId, setFromId, toId)}
-        {account("To account", toId, setToId, fromId)}
+        {account("From account", fromId, (fromId) => change({ fromId }), toId)}
+        {account("To account", toId, (toId) => change({ toId }), fromId)}
       </div>
       <div className="pair">
         <AmountField
           label={exchange ? "Amount sent" : "Amount"}
           value={sent}
-          onChange={setSent}
+          onChange={(sent) => change({ sent })}
           parsed={parsedSent}
           currency={from?.currency}
         />
@@ -167,7 +249,7 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
           <AmountField
             label="Amount received"
             value={received}
-            onChange={setReceived}
+            onChange={(received) => change({ received })}
             parsed={parsedReceived}
             currency={to.currency}
           />
@@ -190,9 +272,9 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
               required
               value={left}
               onChange={(event) => {
+                const date = event.target.value;
                 // The arrival follows until it is set to another date.
-                if (arrived === left) setArrived(event.target.value);
-                setLeft(event.target.value);
+                change(arrived === left ? { left: date, arrived: date } : { left: date });
               }}
             />
           )}
@@ -204,7 +286,7 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
               type="date"
               required
               value={arrived}
-              onChange={(event) => setArrived(event.target.value)}
+              onChange={(event) => change({ arrived: event.target.value })}
             />
           )}
         </Field>
@@ -216,14 +298,18 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
           lists={lists}
           value={categoryId}
           used={transfer?.categoryId}
-          onChange={setCategoryId}
+          onChange={(categoryId) => change({ categoryId })}
           none="Not assigned to a category"
           hint="Optional. Choose whose money is moved, for example Savings."
         />
       )}
       <Field label="Note">
         {(control) => (
-          <input {...control} value={note} onChange={(event) => setNote(event.target.value)} />
+          <input
+            {...control}
+            value={note}
+            onChange={(event) => change({ note: event.target.value })}
+          />
         )}
       </Field>
       <ErrorNote error={save.error ?? remove.error} onReload={onReload} />
@@ -241,5 +327,17 @@ function TransferForm(props: { lists: Lists; transfer?: Transfer; onReload: () =
         )}
       </div>
     </form>
+  );
+}
+
+/** Whether the form for transactions has something that this form does not show. */
+function hasMore(carried: Carried | null): boolean {
+  const draft = carried?.transaction;
+  return (
+    draft !== undefined &&
+    (draft.payee !== "" ||
+      draft.lines.some(
+        ({ amount, categoryId, tagIds, note }) => amount || categoryId || tagIds.length || note,
+      ))
   );
 }

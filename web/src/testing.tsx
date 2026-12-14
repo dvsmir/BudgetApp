@@ -1,6 +1,6 @@
 import { QueryClientProvider } from "@tanstack/react-query";
-import { render } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { render, waitFor, within } from "@testing-library/react";
+import { createMemoryRouter, RouterProvider } from "react-router";
 import { vi } from "vitest";
 import type {
   Account,
@@ -30,6 +30,8 @@ export class FakeServer {
   budget: (month: string) => Budget = () => ({ firstMonth: null, currencies: [] });
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
+  /** Addresses of what was read, in order. */
+  read: string[] = [];
   /** Changes that arrived, in order. */
   received: { method: string; path: string; body: any }[] = [];
   /** Answers to the next changes, instead of saving them. */
@@ -43,6 +45,7 @@ export class FakeServer {
       return json(401, { code: "unauthenticated", message: "Please log in." });
     }
     if (method === "GET") {
+      this.read.push(path + url.search);
       if (path === "/me") return json(200, this.user);
       if (path === "/accounts") return json(200, this.accounts);
       if (path === "/categories") return json(200, this.categories);
@@ -114,14 +117,34 @@ export function inCurrency(
   };
 }
 
-/** Opens the app at a path, connected to the server. */
+/** Opens the app at a path, connected to the server. The router tells the current address. */
 export function open(path: string, server: FakeServer) {
+  const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [path] });
+  // Missing in jsdom. The tests in a real browser check both.
+  vi.stubGlobal("scrollTo", () => {});
+  HTMLElement.prototype.hidePopover ??= () => {};
   vi.stubGlobal("fetch", (request: Request) => server.handle(request));
-  return render(
+  const page = render(
     <QueryClientProvider client={createQueryClient()}>
-      <MemoryRouter initialEntries={[path]}>
-        <App />
-      </MemoryRouter>
+      <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  const address = () => router.state.location.pathname + router.state.location.search;
+  return { ...page, router, address };
+}
+
+/** The form beside the list, or the category beside the budget. */
+export const side = () => within(document.querySelector<HTMLElement>(".side")!);
+
+/** Opens the app at the address of a form and waits for it. */
+export async function openForm(path: string, server: FakeServer) {
+  const page = open(path, server);
+  await waitFor(() => side().getByRole("radio", { name: "Expense" }));
+  return page;
+}
+
+/** Makes the screen as wide as the one of a computer. */
+export function wideScreen() {
+  const query = { matches: true, addEventListener: () => {}, removeEventListener: () => {} };
+  vi.stubGlobal("matchMedia", () => query);
 }

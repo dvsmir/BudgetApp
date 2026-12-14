@@ -93,3 +93,25 @@ export async function addAccount(
   await page.getByRole("button", { name: "Add account" }).click();
   await page.getByRole("link", { name: account.name }).waitFor();
 }
+
+/** The form beside the list, or the category beside the budget. */
+export const side = (page: Page) => page.locator(".side");
+
+/** Goes to the list if needed and opens the form for a new transaction. */
+export async function openAdd(page: Page) {
+  await page.getByRole("link", { name: "Transactions", exact: true }).click();
+  await page.getByRole("link", { name: "Add", exact: true }).click();
+  await side(page).getByLabel("Amount").waitFor();
+}
+
+/** Saves a new transaction or a changed one, and waits until the form is closed. */
+export async function save(page: Page) {
+  await side(page).getByRole("button", { name: /^Save( and close)?$/ }).click();
+  await side(page).waitFor({ state: "detached" });
+}
+
+/** Opens the settings menu and chooses something in it. */
+export async function settings(page: Page, name: string) {
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.locator("#settings").getByRole("link", { name }).click();
+}

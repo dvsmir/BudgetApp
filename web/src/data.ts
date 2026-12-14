@@ -58,14 +58,14 @@ export function useMe() {
 /** Sends a change. All shown data is loaded again afterwards, so nothing is calculated here. */
 export function useChange<Input, Output>(
   send: (input: Input) => Promise<Output>,
-  onDone?: (output: Output) => void,
+  onDone?: (output: Output, input: Input) => void,
 ) {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: send,
-    onSuccess: async (output) => {
+    onSuccess: async (output, input) => {
       const reload = queries.invalidateQueries({ predicate: (q) => q.queryKey[0] !== "me" });
-      onDone?.(output);
+      onDone?.(output, input);
       await reload;
     },
   });

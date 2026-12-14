@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { addAccount, clean, login, post, startEmpty, URL } from "./container";
+import { addAccount, clean, login, post, save, side, startEmpty, URL } from "./container";
 
 test.beforeAll(startEmpty);
 test.afterAll(clean);
@@ -24,7 +24,7 @@ test("accounts: add, change, update the value and archive", async ({ page }) => 
   await expect(page.getByLabel("Currency")).toBeDisabled();
   await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Show entries" }).click();
+  await page.getByRole("link", { name: "Show its transactions" }).click();
   await expect(page.getByRole("link", { name: /Value update/ })).toContainText("+€13,999.50");
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete" }).click();
@@ -108,24 +108,24 @@ test("transfers: one currency, with a category, and to a tracking account", asyn
   await page.goto(`${URL}/transfers/new`);
   await page.getByLabel("From account").selectOption({ label: "Daily (EUR)" });
   await page.getByLabel("To account").selectOption({ label: "Savings (EUR)" });
-  await page.getByLabel("Amount").fill("100");
+  await side(page).getByLabel("Amount").fill("100");
   await expect(category).toHaveCount(0);
-  await page.getByRole("button", { name: "Save" }).click();
+  await save(page);
   await page.getByRole("link", { name: /Transfer to Savings/ }).waitFor();
 
   await page.goto(`${URL}/transfers/new`);
   await page.getByLabel("From account").selectOption({ label: "Daily (EUR)" });
   await page.getByLabel("To account").selectOption({ label: "Car (EUR)" });
-  await page.getByLabel("Amount").fill("50");
+  await side(page).getByLabel("Amount").fill("50");
   await category.selectOption(String(id));
-  await page.getByRole("button", { name: "Save" }).click();
+  await save(page);
   await expect(page.getByRole("link", { name: /Transfer to Car/ })).toContainText("Reserve");
 
   // The second account changes, and with it the currency and the amounts.
   await page.getByRole("link", { name: /Transfer to Savings/ }).click();
   await page.getByLabel("To account").selectOption({ label: "Dollars (USD)" });
   await page.getByLabel("Amount received").fill("110");
-  await page.getByRole("button", { name: "Save" }).click();
+  await save(page);
   await page.getByRole("link", { name: /Transfer to Dollars/ }).click();
   await expect(page.getByText(/^Rate: 1\.10* USD per EUR$/)).toBeVisible();
 
@@ -135,14 +135,14 @@ test("transfers: one currency, with a category, and to a tracking account", asyn
   await expect(balance(page, "Dollars")).toContainText("$110.00");
   await expect(balance(page, "Car")).toContainText("€50.00");
 
-  await page.goto(`${URL}/entries`);
+  await page.goto(`${URL}/transactions`);
   await page.getByRole("link", { name: /Transfer from Daily/ }).first().click();
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete" }).click();
-  await page.getByRole("heading", { name: "Entries" }).waitFor();
+  await side(page).waitFor({ state: "detached" });
 });
 
-test("entries: filters, totals and loading more", async ({ page }) => {
+test("transactions: filters, totals and loading more", async ({ page }) => {
   const account = await post(page, "/accounts", {
     name: "Busy",
     currency: "EUR",
@@ -168,9 +168,9 @@ test("entries: filters, totals and loading more", async ({ page }) => {
       ],
     });
   }
-  await page.goto(`${URL}/entries`);
+  await page.goto(`${URL}/transactions`);
   await page.getByText("Filter", { exact: true }).click();
-  await page.getByLabel("Account").selectOption({ label: "Busy" });
+  await page.locator(".filters").getByLabel("Account").selectOption({ label: "Busy" });
   const spending = page.getByRole("table", { name: "Totals" }).getByRole("row", { name: "EUR" });
   await expect(spending).toContainText("€130.00");
 
@@ -189,7 +189,7 @@ test("entries: filters, totals and loading more", async ({ page }) => {
   await expect(spending).toContainText("€60.00");
   await expect(page.getByText("Filter (3)")).toBeVisible();
 
-  // The filter is still there after looking at an entry.
+  // The filter is still there after looking at a transaction.
   await shops.first().click();
   await page.getByRole("heading", { name: "Change transaction" }).waitFor();
   await page.goBack();
@@ -198,7 +198,7 @@ test("entries: filters, totals and loading more", async ({ page }) => {
   await expect(spending).not.toContainText("€60.00");
 });
 
-test("the other person sees who added an entry", async ({ page, browser }) => {
+test("the other person sees who added a transaction", async ({ page, browser }) => {
   const other = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-GB" });
   const boris = await other.newPage();
   await login(boris, "boris");
@@ -217,7 +217,7 @@ test("the other person sees who added an entry", async ({ page, browser }) => {
     payee: "Bank interest",
     lines: [{ type: "income", amount: "7.00", categoryId: category.id }],
   });
-  await boris.goto(`${URL}/entries`);
+  await boris.goto(`${URL}/transactions`);
   await expect(boris.getByRole("link", { name: /Bank interest/ })).toContainText("Added by anna");
   await other.close();
 });

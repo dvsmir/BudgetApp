@@ -14,6 +14,7 @@ export type CategoryGroup = Schemas["CategoryGroup"];
 export type CategoryType = Schemas["CategoryType"];
 export type Currency = Schemas["Currency"];
 export type Entry = Schemas["Entry"];
+export type FilterType = Schemas["FilterType"];
 export type Line = Schemas["Line"];
 export type LineType = Schemas["LineType"];
 export type Tag = Schemas["Tag"];

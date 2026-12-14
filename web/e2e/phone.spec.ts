@@ -1,12 +1,12 @@
 import { expect, type Page, test } from "@playwright/test";
-import { clean, login, post, send, startEmpty, URL } from "./container";
+import { clean, login, post, save, send, side, startEmpty, URL } from "./container";
 
 test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
 test.beforeAll(startEmpty);
 test.afterAll(clean);
 
 /** Everything stays inside the width of the screen. */
-async function fits(page: Page) {
+async function fits(page: Page, screen = 360) {
   const { wide, width } = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const wide = [...document.querySelectorAll("body *")]
@@ -14,8 +14,8 @@ async function fits(page: Page) {
       .map((element) => `${element.tagName} ${element.className} ${element.textContent}`);
     return { wide: wide.slice(0, 5), width: document.documentElement.scrollWidth };
   });
-  expect(wide, page.url()).toEqual([]);
-  expect(width, page.url()).toBe(360);
+  expect(wide, `${page.url()} at ${screen}`).toEqual([]);
+  expect(width, `${page.url()} at ${screen}`).toBe(screen);
 }
 
 test("an expense in a shop needs an amount, an account and a category", async ({ page }) => {
@@ -31,12 +31,14 @@ test("an expense in a shop needs an amount, an account and a category", async ({
   }
   await post(page, "/categories", { type: "expense", name: "Food" });
   await page.goto(URL);
+  await page.getByRole("link", { name: "Transactions", exact: true }).tap();
   await page.getByRole("link", { name: "Add", exact: true }).tap();
-  await page.getByLabel("Amount").fill("12,50");
-  await page.getByLabel("Account").selectOption({ label: "Cash (EUR)" });
-  await page.getByLabel("Category", { exact: true }).selectOption({ label: "Food" });
+  const form = side(page);
+  await form.getByLabel("Amount").fill("12,50");
+  await form.getByLabel("Account").selectOption({ label: "Cash (EUR)" });
+  await form.getByLabel("Category", { exact: true }).selectOption({ label: "Food" });
   await fits(page);
-  await page.getByRole("button", { name: "Save" }).tap();
+  await save(page);
   const now = new Date();
   const today = now.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
   const day = page.getByRole("region", { name: today });
@@ -102,13 +104,12 @@ test("no screen scrolls sideways, also with long names and large amounts", async
     await send(page, "PUT", "/budget/assignments", body);
   }
 
-  for (const path of [
-    "/?month=2026-12",
-    "/?month=2027-01",
-    "/?month=2026-12&currency=RUB",
-    "/more",
-    "/entries",
-    `/entries?currency=EUR&account=${bank.id}&category=${category.id}&tag=${tag.id}`,
+  const pages = [
+    "/budget?month=2026-12",
+    "/budget?month=2027-01",
+    "/budget?month=2026-12&currency=RUB",
+    "/transactions",
+    `/transactions?currency=EUR&account=${bank.id}&category=${category.id}&tag=${tag.id}`,
     "/transactions/new",
     `/transactions/${split.id}`,
     "/transfers/new",
@@ -119,19 +120,30 @@ test("no screen scrolls sideways, also with long names and large amounts", async
     `/accounts/${asset.id}`,
     "/categories",
     "/tags",
-  ]) {
-    await page.goto(URL + path);
-    await page.locator("main h1").waitFor();
-    await fits(page);
+  ];
+  for (const screen of [1440, 1024, 360]) {
+    await page.setViewportSize({ width: screen, height: 740 });
+    for (const path of pages) {
+      await page.goto(URL + path);
+      await page.locator("main :is(h1, .side form)").filter({ visible: true }).first().waitFor();
+      await fits(page, screen);
+    }
+    if (screen > 360) {
+      // A category beside the table.
+      await page.goto(`${URL}/budget?month=2026-12`);
+      await page.locator(".budget .name button").first().click();
+      await page.locator(".side form").waitFor();
+      await fits(page, screen);
+    }
   }
   // Forms and questions that open inside a screen.
-  await page.goto(`${URL}/?month=2027-01&currency=RUB`);
+  await page.goto(`${URL}/budget?month=2027-01&currency=RUB`);
   await page.getByRole("button", { name: /^Assigned to/ }).first().tap();
   await fits(page);
   await page.getByRole("button", { name: /^Cover/ }).first().tap();
   await page.getByLabel("Amount to move").waitFor();
   await fits(page);
-  await page.goto(`${URL}/?month=2027-01`);
+  await page.goto(`${URL}/budget?month=2027-01`);
   await page.getByRole("button", { name: /^Copy/ }).tap();
   await fits(page);
   await page.getByText(/^Budget start/).tap();
@@ -151,39 +163,66 @@ test("no screen scrolls sideways, also with long names and large amounts", async
   await fits(page);
 });
 
-test("the navigation has room for five places", async ({ page }) => {
+test("the menu is on one line", async ({ page }) => {
   await login(page);
-  const places = page.getByRole("navigation").getByRole("link");
-  await expect(places).toHaveText(["Budget", "Entries", "Add", "Accounts", "More"]);
-  await places.getByText("More").tap();
-  await page.getByRole("main").getByRole("link", { name: "Tags" }).tap();
-  await expect(page.getByRole("heading", { name: "Tags" })).toBeVisible();
-  await page.setViewportSize({ width: 1024, height: 740 });
-  await expect(places.filter({ visible: true })).toHaveText([
-    "Budget",
-    "Entries",
-    "Add",
-    "Accounts",
-    "Categories",
-    "Tags",
-  ]);
+  const places = page.getByRole("navigation").locator(".place");
+  await expect(places).toHaveText(["Budget", "Transactions", "Settings"]);
+  const boxes = await places.evaluateAll((all) => all.map((place) => place.getBoundingClientRect()));
+  expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
+  // The dashboard, which is as long as "Transactions" at most, has to fit too.
+  const free = boxes[2]!.left - boxes[1]!.right;
+  expect(free).toBeGreaterThan(boxes[1]!.width);
 });
 
-test("a form in the budget opens completely above the navigation", async ({ page }) => {
+test("a list returns to its place when the form over it closes", async ({ page }) => {
   await login(page);
-  await page.goto(`${URL}/?month=2026-12`);
-  // Away from the top, so that the last category is at the end of the screen.
-  const last = page.getByRole("button", { name: /^Available in/ }).last();
-  const { y } = (await last.boundingBox())!;
-  await page.evaluate((top) => window.scrollTo(0, top), y - 600);
-  await last.tap();
-  const button = page.getByRole("button", { name: "Move", exact: true });
-  await button.waitFor();
-  const bar = (await page.getByRole("navigation").boundingBox())!;
-  await expect
-    .poll(async () => {
-      const box = (await button.boundingBox())!;
-      return box.y + box.height <= bar.y;
-    })
-    .toBe(true);
+  const account = await post(page, "/accounts", {
+    name: "Long",
+    currency: "EUR",
+    type: "onBudget",
+    openingBalance: "0.00",
+    openingDate: "2025-01-01",
+  });
+  const { id } = await post(page, "/categories", { type: "expense", name: "Parking" });
+  for (let i = 1; i <= 30; i++) {
+    await post(page, "/transactions", {
+      accountId: account.id,
+      date: "2025-02-03",
+      amount: "-1.00",
+      payee: `Garage ${i}`,
+      lines: [{ type: "expense", amount: "1.00", categoryId: id }],
+    });
+  }
+  await page.goto(`${URL}/transactions?category=${id}`);
+  const entry = page.getByRole("link", { name: /Garage 4 / });
+  await entry.scrollIntoViewIfNeeded();
+  const before = await page.evaluate(() => scrollY);
+  expect(before).toBeGreaterThan(500);
+  for (const leave of ["Close", "back"]) {
+    await entry.tap();
+    await side(page).getByLabel("Amount").waitFor();
+    await expect(entry).toBeHidden();
+    expect(await page.evaluate(() => scrollY)).toBe(0);
+    if (leave === "back") {
+      await page.goBack();
+    } else {
+      await side(page).getByRole("link", { name: "Close" }).tap();
+    }
+    await expect(entry).toBeInViewport();
+    expect(await page.evaluate(() => scrollY)).toBe(before);
+    expect(page.url()).toContain(`/transactions?category=${id}`);
+  }
+});
+
+test("text fields are large enough that an iPhone does not zoom in", async ({ page }) => {
+  await login(page);
+  for (const path of ["/transactions/new", "/transfers/new", "/accounts/new", "/tags"]) {
+    await page.goto(URL + path);
+    const fields = page.locator("main").locator("input:not([type=radio], [type=checkbox]), select");
+    await fields.filter({ visible: true }).first().waitFor();
+    const sizes = await fields.evaluateAll((all) =>
+      all.map((field) => parseFloat(getComputedStyle(field).fontSize)),
+    );
+    expect(Math.min(...sizes), path).toBeGreaterThanOrEqual(16);
+  }
 });

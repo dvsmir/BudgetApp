@@ -8,6 +8,7 @@ mod category_groups;
 mod description;
 mod entries;
 mod random;
+mod search;
 mod summary;
 mod support;
 mod tags;
