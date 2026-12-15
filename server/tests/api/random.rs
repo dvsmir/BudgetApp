@@ -92,8 +92,9 @@ async fn run(seed: u64) {
     m.app.ok("PUT", "/budget/first-month", start).await;
 
     for step in 0..200 {
-        match m.random.random_range(0..14) {
+        match m.random.random_range(0..16) {
             0..=1 => m.delete().await,
+            14..=15 => m.import(step).await,
             2 => m.state_value().await,
             3..=5 => m.transfer().await,
             6..=8 => m.transaction(income, tags).await,
@@ -123,6 +124,9 @@ impl Model {
         let path = format!("{}?version={}", record.path, record.version);
         self.app.ok("DELETE", &path, Value::Null).await;
         self.apply(&record.effect, -1);
+        if record.path.starts_with("/imports") {
+            self.compare().await;
+        }
     }
 
     async fn state_value(&mut self) {
@@ -220,6 +224,99 @@ impl Model {
             "amount": text(total), "lines": lines,
         });
         self.save("/transactions", body, effect).await;
+    }
+
+    /// Imports a file of a few transactions and transfers in one currency. Deleting the record
+    /// undoes the import.
+    async fn import(&mut self, step: usize) {
+        const INCOME: [&str; 2] = ["Salary", "Rent"];
+        const EXPENSE: [&str; 2] = ["Food", "Pets"];
+        let currency = self.random.random_range(0..3);
+        let mut effect = Effect {
+            currency,
+            ..Effect::default()
+        };
+        let mut rows = vec![];
+        for unit in 0..self.random.random_range(1..=4) {
+            let date = self.date();
+            let side = self.random.random_range(0..2);
+            let account = currency * 3 + side;
+            if self.random.random_range(0..4) == 0 {
+                let amount = self.random.random_range(1..100_000);
+                let other = currency * 3 + 1 - side;
+                for (at, signed) in [(account, -amount), (other, amount)] {
+                    rows.push(format!(
+                        "{date},Account {at},{},transfer,,,,,T{unit}",
+                        text(signed)
+                    ));
+                    effect.balances.push((at, signed));
+                }
+                continue;
+            }
+            let count = self.random.random_range(1..=3);
+            let group = if count > 1 {
+                format!("S{unit}")
+            } else {
+                String::new()
+            };
+            let mut total = 0;
+            for line in 0..count {
+                let amount = self.random.random_range(1..100_000);
+                let pick = self.random.random_range(0..2);
+                let (kind, signed, category) = match self.random.random_range(0..4) {
+                    0 => {
+                        effect.income += amount;
+                        effect.budget(None, currency, &date, amount);
+                        ("income", amount, INCOME[pick])
+                    }
+                    1 => {
+                        effect.spending -= amount;
+                        effect.budget(Some(pick), currency, &date, amount);
+                        ("refund", amount, EXPENSE[pick])
+                    }
+                    _ => {
+                        effect.spending += amount;
+                        effect.budget(Some(pick), currency, &date, -amount);
+                        ("expense", -amount, EXPENSE[pick])
+                    }
+                };
+                let tags = match kind {
+                    "income" => "",
+                    _ => ["", "Trip", "Trip;House"][self.random.random_range(0..3)],
+                };
+                // Only the first row of a split names the payee.
+                let payee = if line == 0 {
+                    format!("Shop {step}-{unit}")
+                } else {
+                    String::new()
+                };
+                rows.push(format!(
+                    "{date},Account {account},{},{kind},{category},{payee},,{tags},{group}",
+                    text(signed)
+                ));
+                total += signed;
+            }
+            effect.balances.push((account, total));
+        }
+        let content = format!(
+            "Date,Account,Amount,Type,Category,Payee,Note,Tags,Group\n{}\n",
+            rows.join("\n")
+        );
+        // Whatever the check takes for a duplicate is imported too, so that the model holds.
+        let include: Vec<usize> = (2..rows.len() + 2).collect();
+        let file = json!({ "fileName": "random.csv", "content": content, "include": include });
+        let checked = self.app.post("/imports/check", file.clone()).await;
+        assert_eq!(checked["errors"], 0, "{checked:#}");
+        let mut file = file;
+        file["fingerprint"] = checked["fingerprint"].clone();
+        let imported = self.app.post("/imports", file).await;
+        self.apply(&effect, 1);
+        self.saved.push(Saved {
+            path: format!("/imports/{}", id(&imported)),
+            version: 1,
+            effect,
+        });
+        self.compare().await;
     }
 
     fn place(&mut self) -> Place {

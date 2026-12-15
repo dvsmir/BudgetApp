@@ -11,9 +11,10 @@ use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody, name_taken};
 use crate::extract::{Json, Path, Query, Version};
 use crate::ledger::{Table, claim};
+use crate::text::Name;
 use crate::{budget, text};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
 #[sqlx(rename_all = "lowercase")]
 pub enum CategoryType {
@@ -106,23 +107,37 @@ pub async fn add_category(
 ) -> ApiResult<(StatusCode, axum::Json<Category>)> {
     let name = text::name(&input.name)?;
     let mut tx = db.write().await?;
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO categories (type, name, name_key) VALUES (?, ?, ?) RETURNING id",
-    )
-    .bind(input.r#type)
-    .bind(name.shown)
-    .bind(name.key)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(name_taken)?;
-    if input.r#type == CategoryType::Expense {
-        existing_group(&mut tx, input.group_id).await?;
-        place(&mut tx, id, input.group_id, None).await?;
-    } else if input.group_id.is_some() {
-        return Err(only_expenses("groupId"));
-    }
+    let id = insert(&mut tx, input.r#type, name, input.group_id, None).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, axum::Json(find(&db, id).await?)))
+}
+
+/// Adds a category at the end of its group, or of the categories without a group.
+pub async fn insert(
+    conn: &mut SqliteConnection,
+    r#type: CategoryType,
+    name: Name,
+    group: Option<i64>,
+    import: Option<i64>,
+) -> ApiResult<i64> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO categories (type, name, name_key, import_id) VALUES (?, ?, ?, ?)
+         RETURNING id",
+    )
+    .bind(r#type)
+    .bind(name.shown)
+    .bind(name.key)
+    .bind(import)
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(name_taken)?;
+    if r#type == CategoryType::Expense {
+        existing_group(conn, group).await?;
+        place(conn, id, group, None).await?;
+    } else if group.is_some() {
+        return Err(only_expenses("groupId"));
+    }
+    Ok(id)
 }
 
 #[utoipa::path(

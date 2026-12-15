@@ -17,6 +17,7 @@ import { AccountsScreen } from "./screens/AccountsScreen";
 import { BudgetScreen } from "./screens/BudgetScreen";
 import { CategoriesScreen } from "./screens/CategoriesScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
+import { ImportScreen } from "./screens/ImportScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { TagsScreen } from "./screens/TagsScreen";
 import { NewTransactionScreen, TransactionScreen } from "./screens/TransactionScreen";
@@ -65,6 +66,7 @@ function Pages({ user }: { user: User }) {
             <Route path="/transfers/new" element={<NewTransferScreen />} />
             <Route path="/transfers/:id" element={<TransferScreen />} />
           </Route>
+          <Route path="/import" element={<ImportScreen />} />
           <Route path="/accounts" element={<AccountsScreen />} />
           <Route path="/accounts/new" element={<AccountScreen />} />
           <Route path="/accounts/:id" element={<AccountScreen />} />
@@ -89,8 +91,9 @@ function MovedTo({ path }: { path: string }) {
   return <Navigate to={{ pathname: path, search: useLocation().search }} replace />;
 }
 
-/** The first part of an address. Transfers belong to the transactions. */
-const sectionOf = (path: string) => `/${path.split("/")[1]}`.replace("/transfers", "/transactions");
+/** The first part of an address. Transfers and the import belong to the transactions. */
+const sectionOf = (path: string) =>
+  `/${path.split("/")[1]}`.replace(/^\/(transfers|import)$/, "/transactions");
 
 function Menu({ user }: { user: User }) {
   const section = sectionOf(useLocation().pathname);
@@ -110,12 +113,7 @@ function Menu({ user }: { user: User }) {
         household<span>/</span>
       </Link>
       {PLACES.map(([to, name]) => (
-        <Link
-          key={to}
-          to={to}
-          className="place"
-          aria-current={section === to ? "page" : undefined}
-        >
+        <Link key={to} to={to} className="place" aria-current={section === to ? "page" : undefined}>
           {name}
         </Link>
       ))}
@@ -130,12 +128,7 @@ function Menu({ user }: { user: User }) {
       </button>
       <div id="settings" ref={menu} className="menu" popover="auto">
         {SETTINGS.map(([to, name]) => (
-          <Link
-            key={to}
-            to={to}
-            aria-current={section === to ? "page" : undefined}
-            onClick={close}
-          >
+          <Link key={to} to={to} aria-current={section === to ? "page" : undefined} onClick={close}>
             {name}
           </Link>
         ))}
@@ -163,5 +156,9 @@ function LogoutScreen() {
   });
   const { mutate } = logout;
   useEffect(() => mutate(), [mutate]);
-  return logout.error ? <ErrorNote error={logout.error} /> : <p className="loading">Logging out…</p>;
+  return logout.error ? (
+    <ErrorNote error={logout.error} />
+  ) : (
+    <p className="loading">Logging out…</p>
+  );
 }

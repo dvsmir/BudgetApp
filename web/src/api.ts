@@ -19,6 +19,10 @@ export type CategoryGroup = Schemas["CategoryGroup"];
 export type CategoryType = Schemas["CategoryType"];
 export type Currency = Schemas["Currency"];
 export type Entry = Schemas["Entry"];
+export type Import = Schemas["Import"];
+export type ImportCheck = Schemas["ImportCheck"];
+export type ImportFile = Schemas["ImportFile"];
+export type ImportResult = Schemas["ImportResult"];
 export type FilterType = Schemas["FilterType"];
 export type Line = Schemas["Line"];
 export type LineType = Schemas["LineType"];
@@ -46,7 +50,7 @@ export class ApiError extends Error {
   }
 }
 
-type Result<T> = { data?: T; error?: Schemas["ErrorBody"]; response: Response };
+export type Result<T> = { data?: T; error?: Schemas["ErrorBody"]; response: Response };
 
 /** Returns the data of a request, or throws an `ApiError` that can be shown to the user. */
 export async function call<T>(request: Promise<Result<T>>): Promise<T> {

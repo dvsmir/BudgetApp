@@ -7,7 +7,7 @@ import { currentMonth, daysOf, formatDate, formatShortDate, shiftMonth } from ".
 import { CURRENCIES, isNegative } from "../money";
 import { ExpenseOptions } from "../pickers";
 import type { ListContext } from "../side";
-import { ConfirmButton, ErrorNote, Field, Loading, Money, useWide } from "../ui";
+import { ConfirmButton, ErrorNote, Field, Loading, LoadMore, Money, useWide } from "../ui";
 
 interface Filter {
   text?: string;
@@ -93,9 +93,14 @@ export function TransactionsScreen() {
         <div className="list stack" onClickCapture={remember}>
           <div className="title">
             <h1>Transactions</h1>
-            <Link to={{ pathname: "/transactions/new", search }} className="button primary">
-              Add
-            </Link>
+            <div className="actions">
+              <Link to={{ pathname: "/import", search }} className="button">
+                Import
+              </Link>
+              <Link to={{ pathname: "/transactions/new", search }} className="button primary">
+                Add
+              </Link>
+            </div>
           </div>
           <Search filter={filter} onChange={setFilter} />
           <Filters lists={lists} filter={filter} onChange={setFilter} />
@@ -234,11 +239,7 @@ function Filters(props: { lists: Lists; filter: Filter; onChange: (change: Filte
   // The text and the type are always visible above.
   const { text: search, type, ...others } = filter;
   const count = Object.values(others).filter(Boolean).length;
-  const choice = (
-    label: string,
-    name: "account" | "category" | "tag",
-    options: ReactNode,
-  ) => (
+  const choice = (label: string, name: "account" | "category" | "tag", options: ReactNode) => (
     <Field label={label}>
       {(control) => (
         <select
@@ -491,39 +492,5 @@ function DeleteValueUpdate({ entry }: { entry: Entry }) {
       />
       <ErrorNote error={remove.error} />
     </div>
-  );
-}
-
-/** Loads the next part when it comes into view. The button is for keyboards. */
-function LoadMore(props: { busy: boolean; error: Error | null; onLoad: () => void }) {
-  const button = useRef<HTMLButtonElement>(null);
-  const load = useRef(props.onLoad);
-  useEffect(() => {
-    load.current = props.onLoad;
-  });
-  useEffect(() => {
-    if (props.busy || props.error || !("IntersectionObserver" in window)) {
-      return;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => entry?.isIntersecting && load.current(),
-      { rootMargin: "400px" },
-    );
-    observer.observe(button.current!);
-    return () => observer.disconnect();
-  }, [props.busy, props.error]);
-  return (
-    <>
-      <ErrorNote error={props.error} />
-      <button
-        ref={button}
-        type="button"
-        className="load-more"
-        disabled={props.busy}
-        onClick={props.onLoad}
-      >
-        {props.busy ? "Loading…" : "Load more"}
-      </button>
-    </>
   );
 }

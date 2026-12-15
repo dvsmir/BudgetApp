@@ -13,6 +13,7 @@ import type {
   CurrencyYear,
   Dashboard,
   Entry,
+  Import,
   Source,
   Tag,
 } from "./api";
@@ -41,6 +42,9 @@ export class FakeServer {
   });
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
+  imports: Import[] = [];
+  /** Answers to changes at these paths, by method and path, such as `POST /imports`. */
+  answers: Record<string, (body: any) => [number, unknown]> = {};
   /** Addresses of what was read, in order. */
   read: string[] = [];
   /** Changes that arrived, in order. */
@@ -68,6 +72,7 @@ export class FakeServer {
         return json(200, this.dashboard(year, url.searchParams.get("month")!));
       }
       if (path === "/summary") return json(200, []);
+      if (path === "/imports") return json(200, this.imports);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
       const entry = this.entries.find((entry) => path === `/transactions/${entry.id}`);
       if (entry) return json(200, entry);
@@ -79,6 +84,11 @@ export class FakeServer {
     const refusal = this.refusals.shift();
     if (refusal) {
       return json(refusal.status, refusal);
+    }
+    const answer = this.answers[`${method} ${path}`];
+    if (answer) {
+      const [status, reply] = answer(body);
+      return status === 204 ? new Response(null, { status }) : json(status, reply);
     }
     if (path === "/categories") {
       const category = { id: 9, archived: false, used: false, version: 1, ...body };
@@ -172,9 +182,9 @@ export function currencyYear(
   const total = { income: 0, costs: 0, balance: 0, exchange: 0, opened: 0, change: 0 };
   const months = Array.from({ length: 12 }, (_, index) => {
     const flows = given.months?.[index + 1] ?? {};
-    const [income, costs, exchange, opened] = (["income", "costs", "exchange", "opened"] as const).map(
-      (name) => cents(flows[name] ?? "0.00"),
-    ) as [number, number, number, number];
+    const [income, costs, exchange, opened] = (
+      ["income", "costs", "exchange", "opened"] as const
+    ).map((name) => cents(flows[name] ?? "0.00")) as [number, number, number, number];
     const balance = income - costs;
     const change = balance + exchange + opened;
     funds += change;
@@ -203,10 +213,9 @@ export function currencyYear(
     start: given.start ?? "0.00",
     months,
     total: {
-      ...(Object.fromEntries(Object.entries(total).map(([name, value]) => [name, text(value)])) as Omit<
-        CurrencyYear["total"],
-        "funds"
-      >),
+      ...(Object.fromEntries(
+        Object.entries(total).map(([name, value]) => [name, text(value)]),
+      ) as Omit<CurrencyYear["total"], "funds">),
       funds: text(funds),
     },
     income: given.income ?? [],

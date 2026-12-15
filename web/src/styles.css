@@ -1750,3 +1750,165 @@ summary {
     align-items: stretch;
   }
 }
+
+/* Import */
+
+/* The rows of a file need the whole width of the screen. */
+main:has(> .import) {
+  max-width: none;
+}
+
+.choose {
+  display: grid;
+  gap: 0.4rem;
+  max-width: 34rem;
+}
+
+.choose input {
+  padding: 0.5rem 0;
+  border: 0;
+  background: none;
+}
+
+.import .done {
+  padding: 0.6rem 0.8rem;
+  background: var(--wash);
+  border-radius: var(--radius);
+}
+
+/* A table wider than the screen scrolls sideways, and the page does not. */
+.wide-table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.import table {
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+}
+
+.import caption {
+  position: absolute;
+  clip-path: inset(50%);
+}
+
+.import th,
+.import td {
+  padding: 0.35rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--rule);
+}
+
+.import thead th {
+  color: var(--ink-2);
+  font-weight: 500;
+  white-space: nowrap;
+  border-bottom-color: var(--edge);
+}
+
+.import-summary td {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.import-rows tbody th {
+  color: var(--ink-2);
+  font: 400 0.8125rem var(--mono);
+}
+
+.import-rows td {
+  max-width: 18rem;
+  overflow-wrap: anywhere;
+}
+
+.import-rows td:nth-child(4) {
+  font-family: var(--mono);
+  text-align: right;
+}
+
+/* Names and texts keep a readable width. The table scrolls sideways instead. */
+.import-rows td:is(:nth-child(3), :nth-child(6), :nth-child(7), :nth-child(8), :nth-child(9)) {
+  min-width: 9rem;
+}
+
+/* Date, amount and type stay on one line. Their errors wrap below them. */
+.import-rows td:is(:nth-child(2), :nth-child(4), :nth-child(5)) .value {
+  white-space: nowrap;
+}
+
+.import-rows td[data-bad] {
+  box-shadow: inset 2px 0 var(--bad);
+}
+
+.import-rows .problem,
+.import-rows .recorded {
+  display: block;
+  min-width: 10rem;
+  font-family: var(--sans);
+  text-align: left;
+  white-space: normal;
+}
+
+.import-rows .problem {
+  color: var(--bad);
+}
+
+.import-rows .recorded {
+  color: var(--ink-2);
+}
+
+.import-rows tr[data-status="duplicate"] .value {
+  color: var(--ink-2);
+}
+
+.import-rows .check {
+  min-height: 0;
+  white-space: nowrap;
+}
+
+.import .filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.import .filters select {
+  width: auto;
+}
+
+.new-names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem 3rem;
+}
+
+.new-names .names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  list-style: none;
+}
+
+.new-names li {
+  padding: 0.15rem 0.6rem;
+  background: var(--band);
+  border-radius: var(--radius);
+}
+
+.new-names small,
+.import .row small {
+  margin-left: 0.4rem;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.missing .rows li > .row {
+  min-height: 3rem;
+}
+
+.new-account {
+  max-width: 34rem;
+  padding: 0 0.9rem 0.9rem;
+}

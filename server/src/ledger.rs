@@ -17,8 +17,8 @@ use crate::money::{Amount, Currency, Money};
 use crate::text;
 
 const MAX_LINES: usize = 100;
-const MAX_PAYEE: usize = 200;
-const MAX_NOTE: usize = 2000;
+pub const MAX_PAYEE: usize = 200;
+pub const MAX_NOTE: usize = 2000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, sqlx::Type, ToSchema)]
 #[serde(rename_all = "lowercase")]
@@ -574,10 +574,17 @@ async fn check_transfer(
     Ok(())
 }
 
-/// Only these transfers move money out of a category or between currencies.
 fn allows_category(from: &Account, to: &Account) -> bool {
-    match (from.r#type, to.r#type) {
-        (AccountType::OnBudget, AccountType::OnBudget) => from.currency != to.currency,
+    transfer_allows_category((from.r#type, from.currency), (to.r#type, to.currency))
+}
+
+/// Only these transfers move money out of a category or between currencies.
+pub fn transfer_allows_category(
+    from: (AccountType, Currency),
+    to: (AccountType, Currency),
+) -> bool {
+    match (from.0, to.0) {
+        (AccountType::OnBudget, AccountType::OnBudget) => from.1 != to.1,
         (AccountType::Tracking, AccountType::Tracking) => false,
         _ => true,
     }
@@ -794,7 +801,13 @@ async fn delete_entry(conn: &mut SqliteConnection, id: i64) -> ApiResult<()> {
 
 /// Checks the rules over the whole database and describes every violation.
 pub async fn check(db: &Db) -> sqlx::Result<Vec<String>> {
-    const RULES: [(&str, &str); 10] = [
+    let mut conn = db.reader().acquire().await?;
+    check_on(&mut conn).await
+}
+
+/// The same check within a transaction, such as before an import is committed.
+pub async fn check_on(conn: &mut SqliteConnection) -> sqlx::Result<Vec<String>> {
+    const RULES: [(&str, &str); 11] = [
         (
             "the lines of an entry add up to its amount",
             "SELECT id FROM transactions t WHERE amount IS NOT
@@ -826,6 +839,14 @@ pub async fn check(db: &Db) -> sqlx::Result<Vec<String>> {
              GROUP BY f.id
              HAVING count(l.id) <> 2 OR sum(l.amount < 0) <> 1
                  OR count(DISTINCT t.account_id) <> 2",
+        ),
+        (
+            "both sides of a transfer come from the same import, or neither does",
+            "SELECT l.transfer_id FROM transaction_lines l
+                 JOIN transactions t ON t.id = l.transaction_id
+             WHERE l.transfer_id IS NOT NULL
+             GROUP BY l.transfer_id
+             HAVING count(DISTINCT coalesce(t.import_id, 0)) > 1",
         ),
         (
             "both sides of a transfer in one currency are equal",
@@ -861,7 +882,7 @@ pub async fn check(db: &Db) -> sqlx::Result<Vec<String>> {
     ];
     let mut violations = vec![];
     for (rule, query) in RULES {
-        let ids: Vec<i64> = sqlx::query_scalar(query).fetch_all(db.reader()).await?;
+        let ids: Vec<i64> = sqlx::query_scalar(query).fetch_all(&mut *conn).await?;
         violations.extend(ids.iter().map(|id| format!("{rule}: violated by {id}")));
     }
     Ok(violations)

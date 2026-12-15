@@ -4,6 +4,7 @@ use crate::error::{ApiError, ApiResult};
 
 /// A name as shown, and the form that decides whether two names are the same.
 /// SQLite ignores letter case only for English letters, so the key is made here.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Name {
     pub shown: String,
     pub key: String,

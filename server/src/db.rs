@@ -175,6 +175,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn existing_entries_are_not_part_of_an_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let v4 = Migrator::with_migrations(MIGRATIONS.iter().take(3).cloned().collect());
+        let db = Db::open_with(dir.path(), &v4).await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO users (name, name_key, password_hash) VALUES ('A', 'a', '');
+             INSERT INTO accounts (name, name_key, currency, type)
+                 VALUES ('Main', 'main', 'EUR', 'onBudget');
+             INSERT INTO categories (type, name, name_key) VALUES ('expense', 'Food', 'food');
+             INSERT INTO tags (name, name_key) VALUES ('Trip', 'trip');
+             INSERT INTO transactions (account_id, date, amount, created_by)
+                 VALUES (1, '2026-01-01', 0, 1);",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = Db::open(dir.path()).await.unwrap();
+        assert_eq!(backup::copies(dir.path()).unwrap().len(), 1);
+        let imported: i64 = sqlx::query_scalar(
+            "SELECT (SELECT count(import_id) FROM transactions)
+                  + (SELECT count(import_id) FROM categories)
+                  + (SELECT count(import_id) FROM tags)
+                  + (SELECT count(*) FROM imports)",
+        )
+        .fetch_one(db.reader())
+        .await
+        .unwrap();
+        assert_eq!(imported, 0);
+    }
+
+    #[tokio::test]
     async fn an_upgrade_makes_a_backup_first() {
         let dir = tempfile::tempdir().unwrap();
         let old = Migrator::with_migrations(MIGRATIONS.iter().take(1).cloned().collect());

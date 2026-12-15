@@ -36,7 +36,9 @@ impl Currency {
 }
 
 /// A number of hundredths of a currency unit. Decimal text such as `"1234.56"` in the API.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, sqlx::Type, ToSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, sqlx::Type, ToSchema,
+)]
 #[sqlx(transparent)]
 #[schema(value_type = String, pattern = r"^-?\d{1,12}(\.\d{1,2})?$", example = "1234.56")]
 pub struct Amount(i64);

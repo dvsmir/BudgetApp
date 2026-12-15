@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { ApiError, type Currency } from "./api";
 import { formatMoney, isNegative } from "./money";
 
@@ -148,4 +148,38 @@ export function ConfirmButton(props: {
 
 export function Loading(props: { error: Error | null }) {
   return props.error ? <ErrorNote error={props.error} /> : <p className="loading">Loading…</p>;
+}
+
+/** Loads the next part when it comes into view. The button is for keyboards. */
+export function LoadMore(props: { busy: boolean; error: Error | null; onLoad: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const load = useRef(props.onLoad);
+  useEffect(() => {
+    load.current = props.onLoad;
+  });
+  useEffect(() => {
+    if (props.busy || props.error || !("IntersectionObserver" in window)) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => entry?.isIntersecting && load.current(),
+      { rootMargin: "400px" },
+    );
+    observer.observe(button.current!);
+    return () => observer.disconnect();
+  }, [props.busy, props.error]);
+  return (
+    <>
+      <ErrorNote error={props.error} />
+      <button
+        ref={button}
+        type="button"
+        className="load-more"
+        disabled={props.busy}
+        onClick={props.onLoad}
+      >
+        {props.busy ? "Loading…" : "Load more"}
+      </button>
+    </>
+  );
 }

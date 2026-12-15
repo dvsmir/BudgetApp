@@ -8,6 +8,7 @@ mod category_groups;
 mod dashboard;
 mod description;
 mod entries;
+mod imports;
 mod random;
 mod search;
 mod summary;

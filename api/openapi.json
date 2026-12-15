@@ -819,6 +819,155 @@
         }
       }
     },
+    "/api/v1/imports": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Imports that were not undone, newest first.",
+        "operationId": "list_imports",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Import"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Import a checked file at once. When the data changed since the check, imports nothing and\nanswers 409 with the new check.",
+        "operationId": "add_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportResult"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCheck"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imports/check": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Check a file without saving anything.",
+        "operationId": "check_file",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCheck"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/imports/{id}": {
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Undo an import: delete its transactions, transfers and value updates, also when they were\nchanged later, and the categories and tags it created that nothing uses any more.",
+        "operationId": "delete_import",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/login": {
       "post": {
         "tags": [
@@ -1764,6 +1913,63 @@
         },
         "additionalProperties": false
       },
+      "AccountSummary": {
+        "type": "object",
+        "required": [
+          "accountId",
+          "name",
+          "currency",
+          "transactions",
+          "income",
+          "expenses",
+          "refunds",
+          "transfers",
+          "values",
+          "balanceNow",
+          "balanceAfter"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "balanceAfter": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "balanceNow": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "expenses": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Below zero."
+          },
+          "income": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "name": {
+            "type": "string"
+          },
+          "refunds": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "transactions": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Transactions, sides of transfers and value updates that the import adds.",
+            "minimum": 0
+          },
+          "transfers": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Transfers in and out together."
+          },
+          "values": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        }
+      },
       "AccountType": {
         "type": "string",
         "enum": [
@@ -2014,6 +2220,84 @@
           "income",
           "expense"
         ]
+      },
+      "CellError": {
+        "type": "object",
+        "required": [
+          "column",
+          "message"
+        ],
+        "properties": {
+          "column": {
+            "type": "string",
+            "description": "Name of the column, such as `Amount`."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "CheckedRow": {
+        "type": "object",
+        "required": [
+          "line",
+          "values",
+          "errors",
+          "duplicate",
+          "included",
+          "newNames"
+        ],
+        "properties": {
+          "accountId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "duplicate": {
+            "type": "boolean",
+            "description": "Part of a possible duplicate of an existing transaction or transfer."
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CellError"
+            }
+          },
+          "included": {
+            "type": "boolean",
+            "description": "A possible duplicate that the user chose to import."
+          },
+          "line": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Line in the file where the row starts.",
+            "minimum": 0
+          },
+          "newNames": {
+            "type": "boolean",
+            "description": "Names a category or tag that the import creates."
+          },
+          "recorded": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "For a value row: the difference recorded as a value update. Zero records nothing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Date, Account, Amount, Type, Category, Payee, Note, Tags and Group, as written."
+          }
+        }
       },
       "Columns": {
         "type": "object",
@@ -2423,6 +2707,180 @@
           }
         ]
       },
+      "Import": {
+        "type": "object",
+        "required": [
+          "id",
+          "fileName",
+          "createdBy",
+          "createdAt",
+          "transactions",
+          "changed"
+        ],
+        "properties": {
+          "changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of them were changed after the import."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "UTC, such as `2026-12-15T18:46:19Z`."
+          },
+          "createdBy": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "transactions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Transactions, transfers and value updates of the import that still exist."
+          }
+        }
+      },
+      "ImportCheck": {
+        "type": "object",
+        "description": "What importing a file would do. Nothing is saved by a check.",
+        "required": [
+          "fileName",
+          "accounts",
+          "newCategories",
+          "newTags",
+          "missingAccounts",
+          "errors",
+          "duplicates",
+          "transactions",
+          "rows",
+          "fingerprint"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountSummary"
+            }
+          },
+          "duplicates": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Rows with at least one error. The file cannot be imported while there are any.",
+            "minimum": 0
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "firstDate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Day"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastDate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Day"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "missingAccounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingAccount"
+            },
+            "description": "Accounts that the file names but that do not exist. Archived accounts are not missing."
+          },
+          "newCategories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewCategory"
+            }
+          },
+          "newTags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckedRow"
+            }
+          },
+          "transactions": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Transactions, transfers and value updates that the import adds.",
+            "minimum": 0
+          }
+        }
+      },
+      "ImportFile": {
+        "type": "object",
+        "description": "A file to check.",
+        "required": [
+          "fileName",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The text of the file."
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "description": "Lines of possible duplicates to import anyway."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportResult": {
+        "type": "object",
+        "required": [
+          "id",
+          "transactions"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "transactions": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "Line": {
         "type": "object",
         "required": [
@@ -2518,6 +2976,35 @@
           }
         },
         "additionalProperties": false
+      },
+      "MissingAccount": {
+        "type": "object",
+        "description": "An account that rows name but that does not exist. The user can create it and check again.",
+        "required": [
+          "name",
+          "rows"
+        ],
+        "properties": {
+          "firstDate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Day"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "As first written in the file."
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
       },
       "Month": {
         "type": "string",
@@ -2650,6 +3137,36 @@
         "properties": {
           "name": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewImport": {
+        "type": "object",
+        "description": "A checked file to import.",
+        "required": [
+          "fileName",
+          "content",
+          "fingerprint"
+        ],
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "fileName": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "From the check the user saw. When the file would now be imported differently, nothing\nis imported and the new check is returned."
+          },
+          "include": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
           }
         },
         "additionalProperties": false

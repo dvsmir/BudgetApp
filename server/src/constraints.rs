@@ -142,6 +142,11 @@ async fn the_check_finds_every_kind_of_damage() {
             "in one currency",
         ),
         ("INSERT INTO line_tags VALUES (1, 1)", "have tags"),
+        (
+            "INSERT INTO imports (file_name, created_by) VALUES ('a.csv', 1);
+             UPDATE transactions SET import_id = 1 WHERE id = 3",
+            "same import",
+        ),
         ("DELETE FROM transactions WHERE id = 1", "opening balance"),
         (
             "INSERT INTO budget_settings VALUES (1, '2026-01');

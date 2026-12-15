@@ -3,13 +3,14 @@
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 use utoipa::ToSchema;
 
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody, name_taken};
 use crate::extract::{Json, Path, Query, Version};
 use crate::ledger::{Table, claim};
-use crate::text;
+use crate::text::{self, Name};
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
 pub struct Tag {
@@ -69,15 +70,24 @@ pub async fn add_tag(
 ) -> ApiResult<(StatusCode, axum::Json<Tag>)> {
     let name = text::name(&input.name)?;
     let mut tx = db.write().await?;
-    let id: i64 =
-        sqlx::query_scalar("INSERT INTO tags (name, name_key) VALUES (?, ?) RETURNING id")
-            .bind(name.shown)
-            .bind(name.key)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(name_taken)?;
+    let id = insert(&mut tx, name, None).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, axum::Json(find(&db, id).await?)))
+}
+
+/// Adds a tag within a larger change.
+pub async fn insert(
+    conn: &mut SqliteConnection,
+    name: Name,
+    import: Option<i64>,
+) -> ApiResult<i64> {
+    sqlx::query_scalar("INSERT INTO tags (name, name_key, import_id) VALUES (?, ?, ?) RETURNING id")
+        .bind(name.shown)
+        .bind(name.key)
+        .bind(import)
+        .fetch_one(conn)
+        .await
+        .map_err(name_taken)
 }
 
 #[utoipa::path(

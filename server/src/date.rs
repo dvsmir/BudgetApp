@@ -8,7 +8,7 @@ use time::macros::format_description;
 use utoipa::ToSchema;
 
 /// A date in the form `2026-12-13`. Text order is date order.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, sqlx::Type, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, sqlx::Type, ToSchema)]
 #[serde(transparent)]
 #[sqlx(transparent)]
 #[schema(value_type = String, format = Date, example = "2026-12-13")]
@@ -36,7 +36,7 @@ impl<'de> Deserialize<'de> for Day {
 }
 
 /// A month in the form `2026-12`. Text order is time order.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, sqlx::Type, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, sqlx::Type, ToSchema)]
 #[serde(transparent)]
 #[sqlx(transparent)]
 #[schema(value_type = String, pattern = r"^\d{4}-\d{2}$", example = "2026-12")]

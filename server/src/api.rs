@@ -1,6 +1,7 @@
 //! The API under `/api/v1` and its OpenAPI description.
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::middleware;
 use axum::routing::any;
 use utoipa::OpenApi;
@@ -10,7 +11,7 @@ use utoipa_axum::routes;
 use crate::db::Db;
 use crate::error::{ApiError, ErrorBody};
 use crate::{
-    accounts, auth, budget, categories, category_groups, dashboard, entries, summary, tags,
+    accounts, auth, budget, categories, category_groups, dashboard, entries, import, summary, tags,
     transactions, transfers,
 };
 
@@ -80,6 +81,17 @@ fn protected() -> OpenApiRouter<Db> {
         .routes(routes!(budget::move_money))
         .routes(routes!(budget::copy_previous_month))
         .routes(routes!(dashboard::get_dashboard))
+        .routes(routes!(import::list_imports))
+        .routes(routes!(import::delete_import))
+        .merge(files())
+}
+
+/// Requests that carry a whole file.
+fn files() -> OpenApiRouter<Db> {
+    OpenApiRouter::new()
+        .routes(routes!(import::check_file))
+        .routes(routes!(import::add_import))
+        .layer(DefaultBodyLimit::max(import::MAX_BODY))
 }
 
 pub fn router(db: Db) -> Router {

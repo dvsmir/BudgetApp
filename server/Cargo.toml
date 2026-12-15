@@ -9,6 +9,7 @@ anyhow = "1.0.105"
 argon2 = "0.6.0"
 axum = "0.8.9"
 axum-server = { version = "0.9.2", default-features = false, features = ["tls-rustls-no-provider"] }
+csv = "1.4.0"
 rand = "0.10.5"
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "1.12"
