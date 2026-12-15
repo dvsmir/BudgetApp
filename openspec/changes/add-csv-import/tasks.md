@@ -2,7 +2,7 @@
 
 ## 1. Data
 
-- [ ] 1.1 Add the migration with the table `imports` and `import_id` on transactions, categories and tags, extend the database check with the new references, and verify that an existing database migrates with a backup first and that the check finds a reference to a missing import
+- [ ] 1.1 Add the migration with the table `imports` and `import_id` on transactions, categories and tags, extend the database check so that both sides of a transfer come from the same import, and verify that an existing database migrates with a backup first, that its entries belong to no import, and that the check finds a transfer split between imports
 
 ## 2. Check in the service
 
@@ -13,12 +13,13 @@
 - [ ] 2.5 Find possible duplicates, and verify with tests for each scenario in "Possible duplicates" and for a transfer whose sides have different dates
 - [ ] 2.6 Turn value rows into differences and add up the summary per account, and verify with tests for each scenario in "Value update in a file" and "Summary per account", including a value row after other rows of the same file on the same date
 - [ ] 2.7 Add `POST /imports/check` with the fingerprint and a body limit of 16 MB for the import requests, and verify that a check saves nothing, that the same file on the same data gives the same fingerprint, and that a 25000-row file is checked in less than 2 seconds
+- [ ] 2.8 List the missing accounts in the check, each name once with the number of its rows and its first date, without archived accounts, and verify with a test for each scenario in "Accounts missing from the app"
 
 ## 3. Import and undo in the service
 
-- [ ] 3.1 Let the ledger functions that the import needs work on an open connection, without changing their behavior, and verify that all existing tests still pass
-- [ ] 3.2 Add `POST /imports`, which checks again, compares the fingerprint, and saves everything in one transaction through the ledger's checks, and verify with tests for each scenario in "Import all at once", "Skip or include duplicates", "Errors block the import" and "Imported transactions are ordinary", and that a 25000-row file is imported in less than 5 seconds
-- [ ] 3.3 Verify with a test that every error case of the import's check is also rejected by the ledger, so the two cannot disagree
+- [ ] 3.1 Let the ledger's database check run on an open transaction and share the rule for categories of transfers, without changing their behavior, and verify that all existing tests still pass
+- [ ] 3.2 Add `POST /imports`, which checks again, compares the fingerprint, and saves everything in one transaction in batches, with the database check before the commit, and verify with tests for each scenario in "Import all at once", "Skip or include duplicates", "Errors block the import" and "Imported transactions are ordinary", and that a 25000-row file is imported in less than 5 seconds
+- [ ] 3.3 Verify with a test that every error case of the ledger's forms is also reported by the import's check, so the two cannot disagree
 - [ ] 3.4 Add `GET /imports` and `DELETE /imports/{id}`, and verify with tests for each scenario in "List of imports" and "Undo an import", and for a category that got a budget assignment after the import
 - [ ] 3.5 Add imports and undos to the randomised test, and verify after every step that the balances equal the sum of all entries and that the database check finds nothing
 - [ ] 3.6 Generate the API description and the web app's types
@@ -30,9 +31,12 @@
 - [ ] 4.3 Let the user include possible duplicates, import, see the result and the new check after a 409, and verify with component tests for each case
 - [ ] 4.4 Show the list of imports with undo and its confirmation, and verify with component tests for the number of changed transactions and for the list after an undo
 
+- [ ] 4.5 Offer to create each missing account on the Import page and check the file again after it is created, and verify with component tests for each scenario in "Create a missing account" and for an archived account, which is not offered
+
 ## 5. Integration check
 
 - [ ] 5.1 Add a browser test against the built container that imports a made-up file with a split, a transfer between currencies, a refund with tags, a value row, a duplicate and new categories, checks the balances and the dashboard, imports it again without changes, and undoes it
 - [ ] 5.2 Check the page at 360, 1024 and 1440 pixels with a 2000-row file, long names and an error in the last line, and look at the pictures
 - [ ] 5.3 Write `docs/import.md` with every column, every rule and a made-up example file that is also a test fixture, and verify that the example passes the check
 - [ ] 5.4 Convert one year of the household's spreadsheet into the format outside the app, import it into a copy of the real data, and verify the balances and a month the household knows
+- [ ] 5.5 Describe missing accounts in `docs/import.md`, and add creating a missing account to the browser test

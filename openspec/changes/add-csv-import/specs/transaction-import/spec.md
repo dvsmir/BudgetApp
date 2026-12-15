@@ -166,6 +166,24 @@ The system SHALL NOT import a file while any row or the file has an error. The p
 - **WHEN** one of 2000 rows has an error
 - **THEN** the page offers no way to import, and says that the file must be corrected first
 
+### Requirement: Accounts missing from the app
+The import SHALL NOT create accounts by itself. When rows name an account that does not exist, the check SHALL list each such name once, with the number of its rows and its first date. An archived account is not missing.
+
+#### Scenario: Missing account not created
+- **WHEN** a file names an account that does not exist and the user does not create it
+- **THEN** no account is created, and the rows of that account keep their error in the column Account
+
+#### Scenario: Archived account named in a file
+- **WHEN** a file names an archived account
+- **THEN** the check does not list it as missing, and its rows have an error saying that the account is archived
+
+### Requirement: Create a missing account
+The Import page SHALL offer to create each missing account, with the name from the file and the currency, type and opening balance that the user chooses. The opening date SHALL start as the first date of its rows. After the account is created, the page SHALL check the file again without the user choosing it again.
+
+#### Scenario: Create a missing account
+- **WHEN** 187 rows of a file name the account "ABN", no account has that name, and the user creates it from the Import page as an on-budget EUR account with an opening balance of 0.00
+- **THEN** the account "ABN" exists, the file is checked again, and its 187 rows have no error in the column Account
+
 ### Requirement: New categories and tags
 When a row names a category that does not exist, the import SHALL create it as an income category for income rows, or as an expense category without a group for expense, refund and transfer rows. When a row names a tag that does not exist, the import SHALL create it. Names SHALL be matched ignoring letter case. The check SHALL list every category and tag that will be created. A row that names an archived category or tag SHALL have an error.
 

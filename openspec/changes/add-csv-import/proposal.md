@@ -12,6 +12,7 @@ Years of the household's history are in a spreadsheet and in bank statements, an
 - Block the import while the file has errors. The file is corrected outside the app and chosen again. The page does not edit rows.
 - Skip possible duplicates of existing transactions by default, with the choice to include each one.
 - Save everything at once or nothing. Create missing categories and tags after the user has seen them in the preview.
+- List the accounts that the file names but that do not exist, and offer to create each one on the Import page, with the currency, type and opening balance that the user chooses.
 - Keep each import as a batch that either person can undo as a whole.
 - Describe the format in a document that can be given to a person or an AI who converts other files.
 
@@ -19,7 +20,7 @@ Years of the household's history are in a spreadsheet and in bank statements, an
 
 - Reading bank formats or the spreadsheet directly, such as bunq CSV, ABN AMRO Excel or MT940 files. They are converted to the app's format first.
 - Guessing types, categories or payees, and connectors to banks.
-- Creating accounts or opening balances from a file.
+- Creating accounts by themselves, or opening balances from a file. The file does not say an account's currency, type or opening balance, so the user gives them.
 - Editing rows on the Import page.
 - Exporting transactions in the same format.
 - Matching imported rows to transactions that were typed by hand, beyond showing possible duplicates.
