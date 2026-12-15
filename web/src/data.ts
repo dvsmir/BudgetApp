@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   MutationCache,
   QueryCache,
   QueryClient,
@@ -156,4 +157,13 @@ export function choices<T extends { id: number; archived: boolean }>(
 
 export function nameOf(all: { id: number; name: string }[], id: number | null | undefined) {
   return all.find((item) => item.id === id)?.name ?? "Unknown";
+}
+
+/** The dashboard of a year, seen in the current month of this device. */
+export function useDashboard(year: number, month: string) {
+  return useQuery({
+    queryKey: ["dashboard", year, month],
+    queryFn: () => call(client.GET("/api/v1/dashboard", { params: { query: { year, month } } })),
+    placeholderData: keepPreviousData,
+  });
 }

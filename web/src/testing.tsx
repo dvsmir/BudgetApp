@@ -10,7 +10,10 @@ import type {
   CategoryGroup,
   Currency,
   CurrencyBudget,
+  CurrencyYear,
+  Dashboard,
   Entry,
+  Source,
   Tag,
 } from "./api";
 import { App } from "./App";
@@ -28,6 +31,14 @@ export class FakeServer {
   groups: CategoryGroup[] = [];
   /** The budget of a month. */
   budget: (month: string) => Budget = () => ({ firstMonth: null, currencies: [] });
+  /** The dashboard of a year, seen in a current month. */
+  dashboard: (year: number, month: string) => Dashboard = (year) => ({
+    year,
+    firstYear: year,
+    lastYear: year,
+    now: [],
+    currencies: [],
+  });
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
   /** Addresses of what was read, in order. */
@@ -52,6 +63,10 @@ export class FakeServer {
       if (path === "/category-groups") return json(200, this.groups);
       if (path === "/budget") return json(200, this.budget(url.searchParams.get("month")!));
       if (path === "/tags") return json(200, this.tags);
+      if (path === "/dashboard") {
+        const year = Number(url.searchParams.get("year"));
+        return json(200, this.dashboard(year, url.searchParams.get("month")!));
+      }
       if (path === "/summary") return json(200, []);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
       const entry = this.entries.find((entry) => path === `/transactions/${entry.id}`);
@@ -86,9 +101,11 @@ export function account(
   name: string,
   currency: Account["currency"],
   type: Account["type"],
+  balance = "0.00",
+  archived = false,
 ): Account {
-  const amounts = { openingBalance: "0.00", openingDate: "2026-01-01", balance: "0.00" };
-  return { id, name, currency, type, ...amounts, archived: false, used: true, version: 1 };
+  const amounts = { openingBalance: "0.00", openingDate: "2026-01-01", balance };
+  return { id, name, currency, type, ...amounts, archived, used: true, version: 1 };
 }
 
 /** Amounts of a category. Those that are not given are zero. */
@@ -114,6 +131,88 @@ export function inCurrency(
       ...found,
       categoryId: Number(id),
     })),
+  };
+}
+
+const cents = (amount: string) => Math.round(Number(amount) * 100);
+const text = (cents: number) => (cents / 100).toFixed(2);
+
+/** Income or costs of a category or an account, by month from 1 to 12. */
+export function source(
+  from: { categoryId?: number; accountId?: number },
+  months: Record<number, string>,
+  average = "0.00",
+): Source {
+  const all = Array.from({ length: 12 }, (_, index) => months[index + 1] ?? "0.00");
+  const total = text(all.reduce((sum, amount) => sum + cents(amount), 0));
+  return { ...from, months: all, total, average };
+}
+
+type Flows = Partial<Record<"income" | "costs" | "exchange" | "opened", string>>;
+
+/**
+ * A currency in a year. The service calculates balance, change and funds, and the sums of the
+ * lists. Here they are calculated from the given amounts by month from 1 to 12.
+ */
+export function currencyYear(
+  currency: Currency,
+  given: {
+    year?: number;
+    start?: string;
+    /** Months that have started. All by default. */
+    started?: number;
+    months?: Record<number, Flows>;
+    income?: Source[];
+    costs?: Source[];
+  },
+): CurrencyYear {
+  const year = given.year ?? 2026;
+  const started = given.started ?? 12;
+  let funds = cents(given.start ?? "0.00");
+  const total = { income: 0, costs: 0, balance: 0, exchange: 0, opened: 0, change: 0 };
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const flows = given.months?.[index + 1] ?? {};
+    const [income, costs, exchange, opened] = (["income", "costs", "exchange", "opened"] as const).map(
+      (name) => cents(flows[name] ?? "0.00"),
+    ) as [number, number, number, number];
+    const balance = income - costs;
+    const change = balance + exchange + opened;
+    funds += change;
+    const amounts = { income, costs, balance, exchange, opened, change };
+    for (const [name, value] of Object.entries(amounts)) {
+      total[name as keyof typeof total] += value;
+    }
+    return {
+      month: `${year}-${String(index + 1).padStart(2, "0")}`,
+      started: index < started,
+      inUse: index < started && (Object.keys(flows).length > 0 || funds !== 0),
+      ...Object.fromEntries(Object.entries(amounts).map(([name, value]) => [name, text(value)])),
+      funds: text(funds),
+    } as CurrencyYear["months"][number];
+  });
+  const sum = (sources: Source[]) => {
+    const months = Array.from({ length: 12 }, (_, index) =>
+      text(sources.reduce((sum, source) => sum + cents(source.months[index]!), 0)),
+    );
+    const all = text(sources.reduce((sum, source) => sum + cents(source.total), 0));
+    const average = text(sources.reduce((sum, source) => sum + cents(source.average), 0));
+    return { months, total: all, average };
+  };
+  return {
+    currency,
+    start: given.start ?? "0.00",
+    months,
+    total: {
+      ...(Object.fromEntries(Object.entries(total).map(([name, value]) => [name, text(value)])) as Omit<
+        CurrencyYear["total"],
+        "funds"
+      >),
+      funds: text(funds),
+    },
+    income: given.income ?? [],
+    costs: given.costs ?? [],
+    incomeSum: sum(given.income ?? []),
+    costsSum: sum(given.costs ?? []),
   };
 }
 

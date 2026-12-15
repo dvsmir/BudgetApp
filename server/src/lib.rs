@@ -8,6 +8,7 @@ pub mod budget;
 pub mod categories;
 pub mod category_groups;
 pub mod config;
+pub mod dashboard;
 pub mod date;
 pub mod db;
 pub mod entries;

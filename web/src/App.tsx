@@ -8,6 +8,7 @@ import {
   useLocation,
   useNavigate,
   useNavigationType,
+  useSearchParams,
 } from "react-router";
 import { call, client, type User } from "./api";
 import { useMe } from "./data";
@@ -15,6 +16,7 @@ import { AccountScreen } from "./screens/AccountScreen";
 import { AccountsScreen } from "./screens/AccountsScreen";
 import { BudgetScreen } from "./screens/BudgetScreen";
 import { CategoriesScreen } from "./screens/CategoriesScreen";
+import { DashboardScreen } from "./screens/DashboardScreen";
 import { LoginScreen } from "./screens/LoginScreen";
 import { TagsScreen } from "./screens/TagsScreen";
 import { NewTransactionScreen, TransactionScreen } from "./screens/TransactionScreen";
@@ -23,6 +25,7 @@ import { NewTransferScreen, TransferScreen } from "./screens/TransferScreen";
 import { ErrorNote, Loading } from "./ui";
 
 const PLACES = [
+  ["/", "Dashboard"],
   ["/budget", "Budget"],
   ["/transactions", "Transactions"],
 ] as const;
@@ -51,7 +54,7 @@ function Pages({ user }: { user: User }) {
       <Menu user={user} />
       <main>
         <Routes>
-          <Route path="/" element={<MovedTo path="/budget" />} />
+          <Route path="/" element={<Home />} />
           <Route path="/entries" element={<MovedTo path="/transactions" />} />
           <Route path="/budget" element={<BudgetScreen />} />
           {/* The list stays the same while the forms beside it change. */}
@@ -73,6 +76,12 @@ function Pages({ user }: { user: User }) {
       </main>
     </>
   );
+}
+
+/** The dashboard. Saved addresses of the budget from before were `/` with a month. */
+function Home() {
+  const [search] = useSearchParams();
+  return search.has("month") ? <MovedTo path="/budget" /> : <DashboardScreen />;
 }
 
 /** Leads from an old address to the new one with the same month or filter. */

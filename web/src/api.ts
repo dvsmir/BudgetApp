@@ -3,6 +3,11 @@ import type { components, paths } from "./api.gen";
 
 type Schemas = components["schemas"];
 export type Budget = Schemas["Budget"];
+export type Dashboard = Schemas["Dashboard"];
+export type CurrencyYear = Schemas["CurrencyYear"];
+export type MonthRow = Schemas["MonthRow"];
+export type Source = Schemas["Source"];
+export type Series = Schemas["Series"];
 export type CurrencyBudget = Schemas["CurrencyBudget"];
 export type Amounts = Schemas["Amounts"];
 export type MoveInput = Schemas["MoveInput"];

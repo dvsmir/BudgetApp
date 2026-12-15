@@ -27,8 +27,8 @@ const menu = () => {
 test("the menu has the daily pages, and the settings have the rest", async () => {
   open("/", server);
   expect(await screen.findByText("Anna")).toBeTruthy();
-  await waitFor(() => expect(menu().current).toEqual(["Budget"]));
-  expect(menu().names).toEqual(["Budget", "Transactions", "Settings"]);
+  await waitFor(() => expect(menu().current).toEqual(["Dashboard"]));
+  expect(menu().names).toEqual(["Dashboard", "Budget", "Transactions", "Settings"]);
   const settings = within(document.getElementById("settings")!);
   const links = settings.getAllByRole("link", { hidden: true }).map((link) => link.textContent);
   expect(links).toEqual(["Accounts", "Categories", "Tags", "Log out"]);
@@ -45,14 +45,15 @@ test("the menu has the daily pages, and the settings have the rest", async () =>
 
 test("addresses of earlier versions keep their month and their filter", async () => {
   for (const [old, now] of [
-    ["/", "/budget"],
+    // The app opened on the budget before it had a dashboard.
+    ["/?month=2026-11", "/budget?month=2026-11"],
     ["/?month=2026-11&currency=RUB", "/budget?month=2026-11&currency=RUB"],
     ["/entries", "/transactions"],
     [
       "/entries?account=1&from=2026-12-01&to=2026-12-31",
       "/transactions?account=1&from=2026-12-01&to=2026-12-31",
     ],
-    ["/more", "/budget"],
+    ["/more", "/"],
   ] as const) {
     const { address } = open(old, server);
     await waitFor(() => expect(address()).toBe(now));

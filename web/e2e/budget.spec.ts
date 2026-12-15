@@ -78,7 +78,7 @@ test("a household plans its money for two months", async ({ page, browser }) => 
   await add("expense", `${last.id}-20`, "200.00", groceries);
 
   await test.step("start this month, with older spending left out", async () => {
-    await page.goto(URL);
+    await page.goto(`${URL}/budget`);
     await expect(page.getByLabel("First month").locator("option:checked")).toHaveText(current.full);
     await page.getByRole("button", { name: "Start" }).click();
     await expect(page.getByRole("heading", { name: `Budget of ${current.full}` })).toBeVisible();
@@ -128,7 +128,7 @@ test("a household plans its money for two months", async ({ page, browser }) => 
     await page.getByLabel("Category of this money").selectOption({ label: "Savings" });
     await save(page);
 
-    await page.goto(URL);
+    await page.goto(`${URL}/budget`);
     await expect(available(page, "Savings")).toHaveText("€800.00");
     const savings = page.locator(".budget li").filter({ hasText: "Savings" });
     await expect(savings).toContainText("moved -€1,000.00");
@@ -195,9 +195,10 @@ test("a household plans its money for two months", async ({ page, browser }) => 
     const other = await browser.newContext({ ignoreHTTPSErrors: true, locale: "en-GB" });
     const boris = await other.newPage();
     await login(boris, "boris");
+    await boris.goto(`${URL}/budget`);
     await expect(ready(boris)).toHaveText("€650.00");
     await assigned(boris, "Groceries").click();
-    await page.goto(URL);
+    await page.goto(`${URL}/budget`);
     await assign(page, "Groceries", "410");
     await assigned(boris, "Groceries").fill("380");
     await assigned(boris, "Groceries").press("Enter");
@@ -207,7 +208,7 @@ test("a household plans its money for two months", async ({ page, browser }) => 
   });
 
   await test.step("start a month earlier after all", async () => {
-    await page.goto(URL);
+    await page.goto(`${URL}/budget`);
     await page.getByText(`Budget start: ${current.full}`).click();
     await page.getByLabel("First month").selectOption({ label: last.full });
     await page.getByRole("button", { name: "Change" }).click();
@@ -262,7 +263,7 @@ test("groups and order are the same everywhere, also with the keyboard", async (
   await expect(picker.locator("optgroup")).toHaveCount(2);
   expect(await picker.locator("option").allTextContents()).toEqual(["Choose…", ...order]);
 
-  await page.goto(URL);
+  await page.goto(`${URL}/budget`);
   await page.getByRole("button", { name: "Start" }).click();
   await expect(page.locator(".budget h2")).toHaveText(["Home", "Daily"]);
   expect(await names(".budget .name")).toEqual(order);

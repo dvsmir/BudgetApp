@@ -10,8 +10,8 @@ use utoipa_axum::routes;
 use crate::db::Db;
 use crate::error::{ApiError, ErrorBody};
 use crate::{
-    accounts, auth, budget, categories, category_groups, entries, summary, tags, transactions,
-    transfers,
+    accounts, auth, budget, categories, category_groups, dashboard, entries, summary, tags,
+    transactions, transfers,
 };
 
 const ROOT: &str = "/api/v1";
@@ -79,6 +79,7 @@ fn protected() -> OpenApiRouter<Db> {
         .routes(routes!(budget::set_assignment))
         .routes(routes!(budget::move_money))
         .routes(routes!(budget::copy_previous_month))
+        .routes(routes!(dashboard::get_dashboard))
 }
 
 pub fn router(db: Db) -> Router {

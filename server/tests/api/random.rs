@@ -364,6 +364,7 @@ impl Model {
             .collect();
         assert_eq!(self.app.totals("").await, expected);
 
+        self.compare_dashboard().await;
         for (currency, code) in CURRENCIES.into_iter().enumerate() {
             for viewed in [FIRST, 9, 12] {
                 let budget = view(&self.app, &month(viewed), code).await;
@@ -377,6 +378,56 @@ impl Model {
             }
         }
     }
+}
+
+impl Model {
+    /// Checks that the amounts of the dashboard add up to the balances of the accounts.
+    async fn compare_dashboard(&self) {
+        let board = self.app.get("/dashboard?year=2026&month=2026-12").await;
+        let shown = board["currencies"].as_array().unwrap();
+        let now = board["now"].as_array().unwrap();
+        for (currency, code) in CURRENCIES.into_iter().enumerate() {
+            let funds = self.balances[currency * 3] + self.balances[currency * 3 + 1];
+            let tracking = self.balances[currency * 3 + 2];
+            let found = now.iter().find(|n| n["currency"] == code).unwrap();
+            let (debts, assets) = (tracking.min(0), tracking.max(0));
+            for (part, expected) in [("funds", funds), ("debts", debts), ("assets", assets)] {
+                assert_eq!(found[part], text(expected), "{code} {part}");
+            }
+
+            let Some(year) = shown.iter().find(|c| c["currency"] == code) else {
+                assert_eq!(funds, 0, "{code} is missing");
+                continue;
+            };
+            assert_eq!(minor(&year["start"]), 0);
+            let mut running = 0;
+            for (index, month) in year["months"].as_array().unwrap().iter().enumerate() {
+                let get = |column: &str| minor(&month[column]);
+                assert_eq!(get("balance"), get("income") - get("costs"));
+                assert_eq!(
+                    get("change"),
+                    get("balance") + get("exchange") + get("opened")
+                );
+                running += get("change");
+                assert_eq!(get("funds"), running, "{code} month {}", index + 1);
+                for (list, sum, column) in [
+                    ("income", "incomeSum", "income"),
+                    ("costs", "costsSum", "costs"),
+                ] {
+                    let sources = year[list].as_array().unwrap();
+                    let listed: i64 = sources.iter().map(|s| minor(&s["months"][index])).sum();
+                    assert_eq!(listed, get(column), "{code} {list} month {}", index + 1);
+                    assert_eq!(minor(&year[sum]["months"][index]), get(column));
+                }
+            }
+            assert_eq!(running, funds, "{code} funds at the end of the year");
+            assert_eq!(minor(&year["total"]["funds"]), funds);
+        }
+    }
+}
+
+fn minor(value: &Value) -> i64 {
+    value.as_str().unwrap().replace('.', "").parse().unwrap()
 }
 
 impl Effect {

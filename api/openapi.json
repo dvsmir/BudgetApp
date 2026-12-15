@@ -767,6 +767,58 @@
         }
       }
     },
+    "/api/v1/dashboard": {
+      "get": {
+        "tags": [
+          "dashboard"
+        ],
+        "summary": "The dashboard of a year.",
+        "operationId": "get_dashboard",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "description": "The year to show. The year of `month` when not set.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "description": "The current month of the device. The service does not decide what today is.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Dashboard"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/login": {
       "post": {
         "tags": [
@@ -1963,6 +2015,47 @@
           "expense"
         ]
       },
+      "Columns": {
+        "type": "object",
+        "required": [
+          "income",
+          "costs",
+          "balance",
+          "exchange",
+          "opened",
+          "funds",
+          "change"
+        ],
+        "properties": {
+          "balance": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Income minus costs."
+          },
+          "change": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What the funds changed by: balance, exchange and opened together."
+          },
+          "costs": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Expenses minus refunds, plus money moved to debts and assets."
+          },
+          "exchange": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Money moved between on-budget accounts, also of other currencies."
+          },
+          "funds": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Funds at the end of the month, or of the year in the total."
+          },
+          "income": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "opened": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Opening balances of on-budget accounts."
+          }
+        }
+      },
       "CopyInput": {
         "type": "object",
         "required": [
@@ -2038,6 +2131,98 @@
           "readyToAssign": {
             "$ref": "#/components/schemas/Amount",
             "description": "Money in on-budget accounts without a job, the same in every month. Negative when more is\nassigned than there is."
+          }
+        }
+      },
+      "CurrencyYear": {
+        "type": "object",
+        "required": [
+          "currency",
+          "start",
+          "months",
+          "total",
+          "income",
+          "costs",
+          "incomeSum",
+          "costsSum"
+        ],
+        "properties": {
+          "costs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "description": "Largest first. Each sum per month equals the costs of the table."
+          },
+          "costsSum": {
+            "$ref": "#/components/schemas/Series"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "income": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "description": "Largest first. Each sum per month equals the income of the table."
+          },
+          "incomeSum": {
+            "$ref": "#/components/schemas/Series"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthRow"
+            },
+            "description": "January to December."
+          },
+          "start": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Funds at the end of the previous year."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Columns"
+          }
+        }
+      },
+      "Dashboard": {
+        "type": "object",
+        "required": [
+          "year",
+          "firstYear",
+          "lastYear",
+          "now",
+          "currencies"
+        ],
+        "properties": {
+          "currencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyYear"
+            },
+            "description": "Currencies with entries in on-budget accounts in the year or funds at its start."
+          },
+          "firstYear": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The year of the first entry, or the current year when there is none."
+          },
+          "lastYear": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The current year, or the year of the latest entry if that is later."
+          },
+          "now": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Now"
+            },
+            "description": "The balances now, whatever year is shown. A currency is listed when it has an account\nthat is not archived or a balance that is not zero."
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -2340,6 +2525,34 @@
         "example": "2026-12",
         "pattern": "^\\d{4}-\\d{2}$"
       },
+      "MonthRow": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Columns"
+          },
+          {
+            "type": "object",
+            "required": [
+              "month",
+              "started",
+              "inUse"
+            ],
+            "properties": {
+              "inUse": {
+                "type": "boolean",
+                "description": "Whether the month has entries in this currency or funds at its end."
+              },
+              "month": {
+                "$ref": "#/components/schemas/Month"
+              },
+              "started": {
+                "type": "boolean",
+                "description": "False for a month after the current one, unless it or a later month has an entry in an\non-budget account. Such a month has no amounts."
+              }
+            }
+          }
+        ]
+      },
       "MoveInput": {
         "type": "object",
         "required": [
@@ -2453,6 +2666,32 @@
         },
         "additionalProperties": false
       },
+      "Now": {
+        "type": "object",
+        "required": [
+          "currency",
+          "funds",
+          "debts",
+          "assets"
+        ],
+        "properties": {
+          "assets": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Tracking accounts above zero."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "debts": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Tracking accounts below zero."
+          },
+          "funds": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "All on-budget accounts."
+          }
+        }
+      },
       "Rate": {
         "type": "object",
         "description": "The rate of an exchange, such as 105.2632 RUB per EUR. It is never below 1.",
@@ -2474,6 +2713,57 @@
             "example": "105.2632"
           }
         }
+      },
+      "Series": {
+        "type": "object",
+        "required": [
+          "months",
+          "total",
+          "average"
+        ],
+        "properties": {
+          "average": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The total divided by the months from the first month with income or costs in the ledger,\nor January, to the last month that has started, or December of a past year."
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Amount"
+            },
+            "description": "January to December."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        }
+      },
+      "Source": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Series"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "accountId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "categoryId": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              }
+            }
+          }
+        ],
+        "description": "Income or costs of a category, or of a tracking account for transfers without a category."
       },
       "Tag": {
         "type": "object",

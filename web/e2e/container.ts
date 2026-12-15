@@ -67,7 +67,7 @@ export async function login(page: Page, name = "anna", password = PASSWORD) {
   await page.getByLabel("Name").fill(name);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Log in" }).click();
-  await page.getByRole("heading", { name: /^Budget/ }).waitFor();
+  await page.getByRole("heading", { name: /^Dashboard/ }).waitFor();
 }
 
 /** Sends a change with the session of the page, to prepare data that a test does not enter. */

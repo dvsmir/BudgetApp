@@ -73,3 +73,36 @@ docker build -t budgetapp:test .
 ```sh
 npm run e2e
 ```
+
+## How the dashboard is calculated
+
+The dashboard counts only the lines of on-budget accounts, per currency. The service does all the
+calculations in `server/src/dashboard.rs`. The web app only shows the amounts. Every kind of line
+that the database allows goes into exactly one column:
+
+| Line | Column | In the lists by category |
+| --- | --- | --- |
+| Income | Income | Its category |
+| Expense | Costs | Its category |
+| Refund | Costs, as a negative amount | Its category, which it lowers |
+| Transfer to a tracking account, such as a mortgage payment | Costs | Its category, or the account when it has none |
+| Transfer from a tracking account, such as a sold asset | Income | The account |
+| Transfer to or from another on-budget account, also into another currency | Exchange | Not listed |
+| Opening balance | Opened | Not listed |
+| Revaluation | Not counted, because it is only in tracking accounts | Not listed |
+
+So, in each currency and month:
+
+- funds = funds at the end of the month before + income − costs + exchange + opened
+- balance = income − costs
+- change = funds − funds at the end of the month before
+
+The table shows costs as negative amounts. The start of a year is the sum of all on-budget lines
+before it. "Per month" in the lists is the total divided by the months from January, or from the
+first month with income or costs, to the last month that has started. A month has started when it
+is not after today's month, or not after the latest entry of an on-budget account.
+
+The "now" panels are different: funds are the balances of on-budget accounts, debts the negative
+balances of tracking accounts, and assets their positive balances.
+
+The colours, fonts and shapes are described in [style](style.md).

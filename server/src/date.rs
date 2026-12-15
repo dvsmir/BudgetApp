@@ -47,6 +47,26 @@ impl Month {
         Day::parse(&format!("{text}-01")).map(|_| Self(text.to_owned()))
     }
 
+    /// Month 1 to 12 of a year from 0 to 9999.
+    pub fn of(year: i32, number: u32) -> Option<Self> {
+        Self::parse(&format!("{year:04}-{number:02}"))
+    }
+
+    pub fn year(&self) -> i32 {
+        self.parts().0
+    }
+
+    /// 1 for January.
+    pub fn number(&self) -> u32 {
+        self.parts().1 as u32
+    }
+
+    /// Months from this one to `later`, so 0 for the same month.
+    pub fn until(&self, later: &Self) -> i32 {
+        let (a, b) = (self.parts(), later.parts());
+        (b.0 - a.0) * 12 + b.1 - a.1
+    }
+
     pub fn previous(&self) -> Option<Self> {
         self.shifted(-1)
     }
@@ -128,6 +148,14 @@ mod tests {
         assert_eq!(month("0000-01").previous(), None);
         assert!(month("2026-12") < month("2027-01"));
         assert_eq!(month("2026-12").to_string(), "December 2026");
+        assert_eq!(Month::of(2026, 3), Some(month("2026-03")));
+        assert_eq!(Month::of(2026, 13), None);
+        assert_eq!(
+            (month("2026-03").year(), month("2026-03").number()),
+            (2026, 3)
+        );
+        assert_eq!(month("2025-11").until(&month("2026-02")), 3);
+        assert_eq!(month("2026-02").until(&month("2026-02")), 0);
     }
 
     #[test]

@@ -53,3 +53,10 @@ export function formatDate(date: string, locale?: string): string {
     timeZone: "UTC",
   }).format(new Date(`${date}T00:00:00Z`));
 }
+
+/** The short name of a month from 1 to 12, such as "Feb". */
+export function shortMonth(number: number, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { month: "short", timeZone: "UTC" }).format(
+    new Date(Date.UTC(2000, number - 1, 1)),
+  );
+}

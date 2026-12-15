@@ -97,6 +97,14 @@ impl Amount {
     pub fn abs(self) -> Self {
         Self(self.0.abs())
     }
+
+    /// The amount divided by a positive number, rounded to hundredths, halves away from zero.
+    pub fn divided(self, by: i64) -> Self {
+        assert!(by > 0, "divided by {by}");
+        let (quotient, rest) = (self.0 / by, self.0 % by);
+        let up = rest.abs() * 2 >= by;
+        Self(quotient + if up { self.0.signum() } else { 0 })
+    }
 }
 
 impl fmt::Display for Amount {
@@ -191,6 +199,18 @@ impl Rate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn division_rounds_halves_away_from_zero() {
+        let amount = |text| Amount::parse(text).unwrap();
+        assert_eq!(amount("4800").divided(8), amount("600"));
+        assert_eq!(amount("1").divided(3), amount("0.33"));
+        assert_eq!(amount("2").divided(3), amount("0.67"));
+        assert_eq!(amount("0.05").divided(2), amount("0.03"));
+        assert_eq!(amount("-0.05").divided(2), amount("-0.03"));
+        assert_eq!(amount("-0.04").divided(3), amount("-0.01"));
+        assert_eq!(amount("-30").divided(12), amount("-2.50"));
+    }
 
     fn amount(text: &str) -> Amount {
         Amount::parse(text).unwrap()

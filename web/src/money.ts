@@ -52,3 +52,29 @@ export function formatMoney(amount: string, currency: Currency, locale?: string)
     // Text keeps every digit. The type definition has a narrower form of text.
   }).format(amount as `${number}`);
 }
+
+/** EUR and USD with cents, RUB in whole rubles. Only what is shown is rounded. */
+export function formatShown(amount: string, currency: Currency, locale?: string): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: currency === "RUB" ? 0 : 2,
+    minimumFractionDigits: currency === "RUB" ? 0 : 2,
+    roundingMode: "halfExpand",
+  }).format(amount as `${number}`);
+}
+
+/** The amount with the other sign. Only the text changes. */
+export function negated(amount: string): string {
+  if (isZero(amount)) {
+    return amount.replace("-", "");
+  }
+  return amount.startsWith("-") ? amount.slice(1) : `-${amount}`;
+}
+
+/** For sorting: below zero when `a` is smaller. */
+export function compareAmounts(a: string, b: string): number {
+  const difference = toCents(a) - toCents(b);
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+}

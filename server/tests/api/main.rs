@@ -5,6 +5,7 @@ mod auth;
 mod budget;
 mod categories;
 mod category_groups;
+mod dashboard;
 mod description;
 mod entries;
 mod random;

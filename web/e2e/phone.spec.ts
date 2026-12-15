@@ -5,11 +5,12 @@ test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true
 test.beforeAll(startEmpty);
 test.afterAll(clean);
 
-/** Everything stays inside the width of the screen. */
+/** Everything stays inside the width of the screen. Only the table of months may scroll. */
 async function fits(page: Page, screen = 360) {
   const { wide, width } = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const wide = [...document.querySelectorAll("body *")]
+      .filter((element) => !element.parentElement?.closest(".scroll"))
       .filter((element) => element.getBoundingClientRect().right > width + 1)
       .map((element) => `${element.tagName} ${element.className} ${element.textContent}`);
     return { wide: wide.slice(0, 5), width: document.documentElement.scrollWidth };
@@ -91,7 +92,7 @@ test("no screen scrolls sideways, also with long names and large amounts", async
     groupId: group.id,
   });
   // Without a first month, the budget asks for one.
-  await page.goto(URL);
+  await page.goto(`${URL}/budget`);
   await page.getByLabel("First month").waitFor();
   await fits(page);
   await send(page, "PUT", "/budget/first-month", { month: "2026-12", expected: null });
@@ -105,6 +106,8 @@ test("no screen scrolls sideways, also with long names and large amounts", async
   }
 
   const pages = [
+    "/",
+    "/?year=2026&detail=12",
     "/budget?month=2026-12",
     "/budget?month=2027-01",
     "/budget?month=2026-12&currency=RUB",
@@ -166,12 +169,10 @@ test("no screen scrolls sideways, also with long names and large amounts", async
 test("the menu is on one line", async ({ page }) => {
   await login(page);
   const places = page.getByRole("navigation").locator(".place");
-  await expect(places).toHaveText(["Budget", "Transactions", "Settings"]);
+  await expect(places).toHaveText(["Dashboard", "Budget", "Transactions", "Settings"]);
   const boxes = await places.evaluateAll((all) => all.map((place) => place.getBoundingClientRect()));
   expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
-  // The dashboard, which is as long as "Transactions" at most, has to fit too.
-  const free = boxes[2]!.left - boxes[1]!.right;
-  expect(free).toBeGreaterThan(boxes[1]!.width);
+  expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(360);
 });
 
 test("a list returns to its place when the form over it closes", async ({ page }) => {

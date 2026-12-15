@@ -1,5 +1,15 @@
-import { expect, test } from "vitest";
-import { formatMoney, isNegative, isPositive, isZero, parseAmount, remaining } from "./money";
+import { describe, expect, it, test } from "vitest";
+import {
+  compareAmounts,
+  formatMoney,
+  formatShown,
+  isNegative,
+  isPositive,
+  isZero,
+  negated,
+  parseAmount,
+  remaining,
+} from "./money";
 
 test("reads amounts with a comma, a point and spaces", () => {
   expect(parseAmount("12,50")).toBe("12.50");
@@ -44,4 +54,22 @@ test("formats money for the language of the browser, with every digit", () => {
   expect(formatMoney("1234.50", "EUR", "de")).toBe("1.234,50 €");
   expect(formatMoney("25000000.55", "RUB", "en")).toBe("₽25,000,000.55");
   expect(formatMoney("999999999999.99", "USD", "en")).toBe("$999,999,999,999.99");
+});
+
+describe("amounts on the dashboard", () => {
+  it("shows rubles whole, rounded from the exact amount", () => {
+    expect(formatShown("100.50", "RUB", "en")).toBe("₽101");
+    expect(formatShown("201.00", "RUB", "en")).toBe("₽201");
+    expect(formatShown("-100.50", "RUB", "en")).toBe("-₽101");
+    expect(formatShown("100.5", "EUR", "en")).toBe("€100.50");
+    expect(formatShown("123456789012.34", "USD", "en")).toBe("$123,456,789,012.34");
+  });
+
+  it("changes the sign and sorts exactly", () => {
+    expect(negated("750.00")).toBe("-750.00");
+    expect(negated("-30.00")).toBe("30.00");
+    expect(negated("0.00")).toBe("0.00");
+    const sorted = ["0.10", "-5.00", "999999999999.99", "0.09"].sort(compareAmounts);
+    expect(sorted).toEqual(["-5.00", "0.09", "0.10", "999999999999.99"]);
+  });
 });
