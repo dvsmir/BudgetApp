@@ -193,8 +193,13 @@ test("a row has its amounts in one column", async ({ page }) => {
   });
   await page.goto(`${URL}/transactions?account=${bank.id}`);
   const receipt = page.getByRole("link", { name: /Globus/ });
-  await expect(receipt.locator(".line")).toHaveText(["Bread €60.00", "Paint €20.00", "Plants €7.40"]);
-  await expect(receipt).toContainText("for the party · Added by anna");
+  await expect(receipt.locator(".line")).toHaveText([
+    "Bread €60.00",
+    "Paint €20.00",
+    "Plants €7.40",
+  ]);
+  await expect(receipt.locator(".notes")).toHaveText("for the party");
+  await expect(receipt).not.toContainText("anna");
   const opening = page.getByRole("link", { name: /Opening balance/ });
   const transfer = page.getByRole("link", { name: /Transfer to Safe/ });
   const rights = await Promise.all(

@@ -23,7 +23,7 @@ export function useList() {
 }
 
 /** A form beside the list, or in place of it on a narrow screen. */
-export function Side(props: { title: string; children: ReactNode }) {
+export function Side(props: { title: string; addedBy?: string; children: ReactNode }) {
   const { list } = useList();
   return (
     <section className="side" aria-label={props.title}>
@@ -31,6 +31,7 @@ export function Side(props: { title: string; children: ReactNode }) {
         <h2>{props.title}</h2>
         <Link to={list}>Close</Link>
       </div>
+      {props.addedBy && <p className="hint added">Added by {props.addedBy}</p>}
       {props.children}
     </section>
   );

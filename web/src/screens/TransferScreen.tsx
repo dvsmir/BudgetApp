@@ -70,7 +70,7 @@ export function TransferScreen() {
     note: saved.note ?? "",
   };
   return (
-    <Side title="Change transfer">
+    <Side title="Change transfer" addedBy={saved.createdBy}>
       <TransferForm
         key={`${id}.${copy}`}
         lists={lists}

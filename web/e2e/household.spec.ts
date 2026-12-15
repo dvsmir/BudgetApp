@@ -44,7 +44,9 @@ test("a first month of the household, kept when the container is replaced", asyn
     await openAdd(page);
     await side(page).getByLabel("Amount").fill("87,40");
     // The account of the last entry is chosen already.
-    await expect(side(page).getByLabel("Account").locator("option:checked")).toHaveText("Bank (EUR)");
+    await expect(side(page).getByLabel("Account").locator("option:checked")).toHaveText(
+      "Bank (EUR)",
+    );
     await page.getByRole("button", { name: "Split into categories" }).click();
     for (const [index, amount, category] of [
       [1, "60", "Food"],
@@ -67,7 +69,8 @@ test("a first month of the household, kept when the container is replaced", asyn
     const entry = page.getByRole("link", { name: /Globus/ });
     await expect(entry).toContainText("-€87.40");
     await expect(entry).toContainText("Home €27.40#Renovation");
-    await expect(entry).toContainText("Added by anna");
+    await expect(entry.locator(".tags")).toHaveText("#Renovation");
+    await expect(entry).not.toContainText("anna");
   });
 
   await test.step("an exchange with its rate", async () => {

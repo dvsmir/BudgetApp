@@ -103,7 +103,7 @@ export function TransactionScreen() {
   }
   if (saved.lines.some((line) => line.type !== saved.lines[0]!.type)) {
     return (
-      <Side title="Mixed transaction">
+      <Side title="Mixed transaction" addedBy={saved.createdBy}>
         <MixedTransaction entry={saved} onReload={reload} />
       </Side>
     );
@@ -124,7 +124,7 @@ export function TransactionScreen() {
     })),
   };
   return (
-    <Side title="Change transaction">
+    <Side title="Change transaction" addedBy={saved.createdBy}>
       <TransactionForm
         key={`${id}.${copy}`}
         lists={lists}

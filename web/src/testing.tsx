@@ -16,6 +16,7 @@ import type {
   Import,
   Source,
   Tag,
+  Transfer,
 } from "./api";
 import { App } from "./App";
 import { createQueryClient } from "./data";
@@ -43,6 +44,7 @@ export class FakeServer {
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
   imports: Import[] = [];
+  transfers: Transfer[] = [];
   /** Answers to changes at these paths, by method and path, such as `POST /imports`. */
   answers: Record<string, (body: any) => [number, unknown]> = {};
   /** Addresses of what was read, in order. */
@@ -76,6 +78,8 @@ export class FakeServer {
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
       const entry = this.entries.find((entry) => path === `/transactions/${entry.id}`);
       if (entry) return json(200, entry);
+      const transfer = this.transfers.find((transfer) => path === `/transfers/${transfer.id}`);
+      if (transfer) return json(200, transfer);
       return json(404, { code: "not_found", message: "This record does not exist." });
     }
     const text = await request.text();

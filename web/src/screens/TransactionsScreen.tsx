@@ -89,7 +89,7 @@ export function TransactionsScreen() {
       <div role="status" aria-label="Saved" className="saved">
         {message && <span>{message}</span>}
       </div>
-      <div className="beside">
+      <div className="beside steady">
         <div className="list stack" onClickCapture={remember}>
           <div className="title">
             <h1>Transactions</h1>
@@ -378,6 +378,8 @@ function EntryList({ entries, lists }: { entries: Entry[]; lists: Lists }) {
         <span>Date</span>
         <span>Shop or person</span>
         <span>Category</span>
+        <span>Note</span>
+        <span>Tags</span>
         <span>Account</span>
         <span>Amount</span>
       </div>
@@ -423,11 +425,7 @@ function EntryRow({ entry, lists }: { entry: Entry; lists: Lists }) {
   const { pathname, search } = useLocation();
   const { title, target } = describe(entry, lists);
   const several = entry.lines.length > 1;
-  const notes = [
-    entry.lines.some((line) => line.type === "refund") && "Refund",
-    entry.note,
-    `Added by ${entry.createdBy}`,
-  ];
+  const tags = [...new Set(entry.lines.flatMap((line) => line.tagIds))];
   return (
     <>
       <Link
@@ -444,17 +442,13 @@ function EntryRow({ entry, lists }: { entry: Entry; lists: Lists }) {
           {entry.lines.map((line, index) => (
             <span key={index} className="line">
               {nameOf(lists.categories, line.categoryId)}
+              {line.type === "refund" && <span className="hint"> (refund)</span>}
               {several && (
                 <>
                   {" "}
                   <Money amount={line.amount} currency={entry.currency} />
                 </>
               )}
-              {line.tagIds.map((tag) => (
-                <span key={tag} className="tag">
-                  #{nameOf(lists.tags, tag)}
-                </span>
-              ))}
               {line.note && <span className="hint"> {line.note}</span>}
             </span>
           ))}
@@ -462,8 +456,15 @@ function EntryRow({ entry, lists }: { entry: Entry; lists: Lists }) {
             <span className="line">{nameOf(lists.categories, entry.transfer.categoryId)}</span>
           )}
         </span>
+        <span className="notes">{entry.note}</span>
+        <span className="tags">
+          {tags.map((tag) => (
+            <span key={tag} className="tag">
+              #{nameOf(lists.tags, tag)}
+            </span>
+          ))}
+        </span>
         <span className="account">{nameOf(lists.accounts, entry.accountId)}</span>
-        <span className="notes">{notes.filter(Boolean).join(" · ")}</span>
         <Money amount={entry.amount} currency={entry.currency} signed />
       </Link>
       {entry.kind === "revaluation" && <DeleteValueUpdate entry={entry} />}

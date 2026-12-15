@@ -136,7 +136,10 @@ test("transfers: one currency, with a category, and to a tracking account", asyn
   await expect(balance(page, "Car")).toContainText("€50.00");
 
   await page.goto(`${URL}/transactions`);
-  await page.getByRole("link", { name: /Transfer from Daily/ }).first().click();
+  await page
+    .getByRole("link", { name: /Transfer from Daily/ })
+    .first()
+    .click();
   await page.getByRole("button", { name: "Delete" }).click();
   await page.getByRole("button", { name: "Delete" }).click();
   await side(page).waitFor({ state: "detached" });
@@ -218,6 +221,7 @@ test("the other person sees who added a transaction", async ({ page, browser }) 
     lines: [{ type: "income", amount: "7.00", categoryId: category.id }],
   });
   await boris.goto(`${URL}/transactions`);
-  await expect(boris.getByRole("link", { name: /Bank interest/ })).toContainText("Added by anna");
+  await boris.getByRole("link", { name: /Bank interest/ }).click();
+  await expect(boris.locator(".side")).toContainText("Added by anna");
   await other.close();
 });

@@ -258,6 +258,10 @@ section,
   min-width: 0;
 }
 
+.side > .added {
+  margin-top: -0.75rem;
+}
+
 .side > .title a {
   font-weight: 500;
   text-decoration: none;
@@ -757,6 +761,7 @@ a.row[aria-current] {
   grid-template-areas:
     "name name amount"
     "lines lines lines"
+    "tags tags tags"
     "account notes notes";
   grid-template-columns: fit-content(50%) minmax(0, 1fr) auto;
   align-items: start;
@@ -795,10 +800,16 @@ a.row[aria-current] {
   overflow-wrap: anywhere;
 }
 
+.entry .tags {
+  grid-area: tags;
+  min-width: 0;
+}
+
 .entry .tag {
   display: inline-block;
-  margin-left: 0.4rem;
+  margin-right: 0.4rem;
   color: var(--focus);
+  overflow-wrap: break-word;
 }
 
 .entry > .money {
@@ -1222,6 +1233,20 @@ summary {
     display: grid;
   }
 
+  /* The list keeps its width, and the form has its own room to its right. */
+  main:has(> .beside.steady) {
+    /* List, gap, form, and the padding of the page from 48rem up. */
+    max-width: calc(60rem + 1.25rem + 22rem + 3rem);
+  }
+
+  .beside.steady:has(> .side) {
+    grid-template-columns: minmax(0, 60rem) clamp(19rem, 25vw, 22rem);
+  }
+
+  .beside.steady:not(:has(> .side)) {
+    grid-template-columns: minmax(0, 60rem);
+  }
+
   /* Stays in view while the list scrolls. */
   .side {
     position: sticky;
@@ -1270,23 +1295,20 @@ summary {
     clip-path: inset(50%);
   }
 
+  /* The note gets the most room. */
   .entry,
   .entries-head {
     display: grid;
-    grid-template-areas:
-      "date name lines account amount"
-      "date notes lines account amount";
+    grid-template-areas: "date name lines notes tags account amount";
     grid-template-columns:
-      5.5rem minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 0.8fr)
-      minmax(7.5rem, max-content);
-    grid-template-rows: auto 1fr;
+      5.5rem minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.6fr) minmax(0, 0.8fr)
+      minmax(0, 0.8fr) minmax(7.5rem, max-content);
+    grid-template-rows: auto;
     gap: 0 0.9rem;
     padding-inline: 0.9rem;
   }
 
   .entries-head {
-    grid-template-areas: "date name lines account amount";
-    grid-template-rows: auto;
     padding-block: 0.45rem;
     color: var(--ink-2);
     font: 400 0.75rem/1.5 var(--mono);
@@ -1307,9 +1329,8 @@ summary {
   }
 
   .entry .notes {
-    font-size: 0.75rem;
-    line-height: 1.5;
-    color: var(--ink-2);
+    font-size: 0.8125rem;
+    line-height: 1.6;
   }
 
   .entry > .money {
@@ -1748,6 +1769,30 @@ summary {
   .overview {
     grid-template-columns: auto minmax(20rem, 1fr);
     align-items: stretch;
+  }
+}
+
+/* Without room for both, the list narrows while a form is open, and the note and the tags move
+   under the shop and the account. */
+@media (min-width: 64rem) and (max-width: 86.24rem) {
+  .beside.steady:has(> .side) .entry {
+    grid-template-areas:
+      "date name lines account amount"
+      "date notes notes tags amount";
+    grid-template-columns:
+      5.5rem minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.8fr)
+      minmax(7.5rem, max-content);
+  }
+
+  .beside.steady:has(> .side) .entries-head {
+    grid-template-areas: "date name lines account amount";
+    grid-template-columns:
+      5.5rem minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 0.8fr)
+      minmax(7.5rem, max-content);
+  }
+
+  .beside.steady:has(> .side) .entries-head > :is(:nth-child(4), :nth-child(5)) {
+    display: none;
   }
 }
 

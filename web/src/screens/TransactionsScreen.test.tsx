@@ -105,8 +105,11 @@ test("a row has everything about an entry", async () => {
   const receipt = await screen.findByRole("link", { name: /Globus/ });
   expect(receipt.getAttribute("href")).toBe("/transactions/5?account=1");
   const lines = [...receipt.querySelectorAll(".line")].map((line) => line.textContent);
-  expect(lines).toEqual(["Food €60.00", "Household €20.00#Renovation paint", "Food €7.40"]);
-  expect(receipt.textContent).toContain("for the party · Added by Anna");
+  expect(lines).toEqual(["Food €60.00", "Household €20.00 paint", "Food €7.40"]);
+  // The note and the tags have columns of their own. Who added it is in the opened entry.
+  expect(receipt.querySelector(".notes")!.textContent).toBe("for the party");
+  expect(receipt.querySelector(".tags")!.textContent).toBe("#Renovation");
+  expect(receipt.textContent).not.toContain("Anna");
   expect(receipt.textContent).toContain("-€87.40");
 
   const moved = screen.getByRole("link", { name: /Transfer to Savings/ });

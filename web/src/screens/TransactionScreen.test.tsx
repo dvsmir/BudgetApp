@@ -448,3 +448,27 @@ test("a type that was only looked at leaves no question", async () => {
   await user.click(side().getByRole("link", { name: "Close" }));
   await isClosed();
 });
+
+test("an opened transaction or transfer says who added it", async () => {
+  server.entries = [{ ...saved, createdBy: "Boris" }];
+  server.accounts.push(account(2, "Savings", "EUR", "onBudget"));
+  server.transfers = [
+    {
+      id: 3,
+      from: { accountId: 1, amount: "10.00", date: "2026-12-10" },
+      to: { accountId: 2, amount: "10.00", date: "2026-12-10" },
+      categoryId: null,
+      note: null,
+      rate: null,
+      createdBy: "Boris",
+      version: 1,
+    },
+  ];
+  await openForm("/transactions/5", server);
+  expect(side().getByText("Added by Boris")).toBeTruthy();
+  cleanup();
+
+  open("/transfers/3", server);
+  expect(await screen.findByText("Added by Boris")).toBeTruthy();
+  expect(side().getByText("Added by Boris")).toBeTruthy();
+});
