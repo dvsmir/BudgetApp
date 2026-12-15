@@ -37,7 +37,7 @@
 - [x] 6.1 Change the existing browser tests to the new menu and addresses without removing a check of an amount, and verify that all pass against the built container
 - [x] 6.2 Check every page at 360, 1024 and 1440 pixels with long names and large amounts, look at the pictures, and verify that no page scrolls sideways
 - [x] 6.3 Replace the previous image with the new one and go back again with the same data, and verify that balances and totals are the same at each step
-- [ ] 6.4 Try the app on a real computer and a real phone with the household's own data, and verify that adding three transactions in a row and finding one of them by text work
+- [x] 6.4 Try the app on a real computer and a real phone with the household's own data, and verify that adding three transactions in a row and finding one of them by text work
 
 ## Workflow follow-up
 

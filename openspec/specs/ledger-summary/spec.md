@@ -25,7 +25,7 @@ The system SHALL show separate totals for each currency. Amounts in different cu
 - **THEN** the totals show 100.00 EUR and 5000.00 RUB separately
 
 ### Requirement: Filtered totals
-The system SHALL apply the filters of the transaction list to the totals. With a category or tag filter, only the matching lines SHALL count, not the whole transaction.
+The system SHALL apply the filters of the transaction list to the totals. With a category, tag or type filter, only the matching lines SHALL count, not the whole transaction. With a text search, all lines of the entries found SHALL count.
 
 #### Scenario: Cost of a project
 - **WHEN** a user filters by the tag "Renovation", which is on a 27.40 EUR line of an 87.40 EUR receipt and on an expense of 10000.00 RUB
@@ -38,3 +38,11 @@ The system SHALL apply the filters of the transaction list to the totals. With a
 #### Scenario: Line with two tags
 - **WHEN** an expense line has two tags and the user views totals without a tag filter
 - **THEN** the line is counted once
+
+#### Scenario: Search for a shop
+- **WHEN** a user searches for "Lidl" and finds one receipt of 87.40 EUR with three lines
+- **THEN** EUR spending is 87.40
+
+#### Scenario: Only refunds
+- **WHEN** a user filters by refund in a month with expenses of 800.00 EUR and refunds of 50.00 EUR
+- **THEN** EUR spending is -50.00

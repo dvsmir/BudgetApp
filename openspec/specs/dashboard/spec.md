@@ -1,0 +1,200 @@
+# dashboard Specification
+
+## Purpose
+
+Shows how the household's year is going: what there is now, what came in and went out each month and for what, and how the funds develop, separately for each currency.
+
+## Requirements
+
+### Requirement: Dashboard is the first page
+The web app SHALL open on the dashboard, with the current year, and the dashboard SHALL be the first page in the main menu. The chosen year and month SHALL be part of the address.
+
+#### Scenario: Open the app
+- **WHEN** a logged-in user opens the app
+- **THEN** it shows the dashboard of the current year
+
+#### Scenario: Go back to a year
+- **WHEN** a user views February 2025 on the dashboard, opens an account and goes back
+- **THEN** the dashboard shows February 2025 again
+
+#### Scenario: No account yet
+- **WHEN** a user opens the app while no account exists
+- **THEN** the dashboard leads to adding the first account
+
+### Requirement: What there is now
+The dashboard SHALL show the current balances in three parts, whatever year is viewed: funds are all on-budget accounts, debts are tracking accounts below zero, and assets are tracking accounts above zero. Each part SHALL list its accounts and show one total per currency. Archived accounts are listed only while their balance is not zero.
+
+#### Scenario: Three parts
+- **WHEN** the household has 12000.00 EUR in two on-budget accounts, a mortgage of -120000.00 EUR and a house of 215000.00 EUR
+- **THEN** funds are 12000.00 EUR, debts -120000.00 EUR and assets 215000.00 EUR
+
+#### Scenario: Assets in two currencies
+- **WHEN** there are assets of 18500.00 EUR and 4500000.00 RUB
+- **THEN** both totals are shown, and nothing is converted
+
+#### Scenario: Debt is paid off
+- **WHEN** the balance of a tracking account reaches zero
+- **THEN** it is in neither debts nor assets
+
+#### Scenario: Look at an account
+- **WHEN** a user chooses an account on the dashboard
+- **THEN** the page of that account opens
+
+### Requirement: One year at a time
+The dashboard SHALL show one calendar year and let the user go to the previous and next year, from the year of the first entry to the current year, or to the year of the latest entry if that is later.
+
+#### Scenario: Previous year
+- **WHEN** the first entry is from 2025 and a user goes back from 2026
+- **THEN** the dashboard shows 2025 and offers no earlier year
+
+### Requirement: Month by month
+The dashboard SHALL show a table with a row for each month of the year and, per currency, income, costs, balance, exchange and the funds at the end of the month. Balance is income minus costs. The table SHALL start with the funds at the end of the previous year and end with the totals of the year. Each currency has its own line in a row.
+
+#### Scenario: A month
+- **WHEN** January starts with 1000.00 EUR and has income of 3000.00 EUR, expenses of 800.00 EUR and a refund of 50.00 EUR
+- **THEN** its EUR line shows income 3000.00, costs -750.00, balance 2250.00 and funds 3250.00
+
+#### Scenario: Change an old entry
+- **WHEN** a user changes an expense of last March from 20.00 to 30.00 EUR
+- **THEN** the costs of March and the funds of March and of every later month change by 10.00 EUR
+
+#### Scenario: Month that has not started
+- **WHEN** a user views the current year in August and September has no entries
+- **THEN** September is listed without amounts
+
+### Requirement: Income and costs of the year
+On the dashboard, income SHALL be all income lines plus money that came from tracking accounts into on-budget accounts. Costs SHALL be expense lines minus refund lines, plus money that went from on-budget accounts to tracking accounts. Each counts in the month and the currency of the on-budget account. Opening balances and value updates are neither.
+
+#### Scenario: Mortgage payment
+- **WHEN** the user transfers 780.00 EUR from a bank account to the tracking account "Mortgage" in March
+- **THEN** the costs of March increase by 780.00 EUR
+
+#### Scenario: Sell an investment
+- **WHEN** the user transfers 500.00 EUR from the tracking account "Brokerage" to a bank account
+- **THEN** income increases by 500.00 EUR
+
+#### Scenario: An asset gains value
+- **WHEN** the value of "Brokerage" is updated by +800.00 EUR
+- **THEN** income, costs and funds do not change
+
+#### Scenario: Other totals stay
+- **WHEN** a mortgage payment of 780.00 EUR is in March
+- **THEN** the spending totals of the Transactions page for March do not include it
+
+### Requirement: Exchange is neither income nor cost
+Money that moves between on-budget accounts MUST NOT count as income or costs. Its effect on the funds of a currency in a month SHALL be shown as exchange.
+
+#### Scenario: Exchange euros for rubles
+- **WHEN** the user exchanges 650.00 EUR for 60000.00 RUB in January between on-budget accounts
+- **THEN** January shows an exchange of -650.00 EUR and 60000.00 RUB, and income and costs do not change
+
+#### Scenario: Move to savings
+- **WHEN** the user transfers 500.00 EUR between two on-budget accounts on one day
+- **THEN** no amount in the table changes
+
+#### Scenario: Money arrives in the next month
+- **WHEN** 500.00 EUR leaves one on-budget account on January 31 and arrives in another on February 2
+- **THEN** exchange is -500.00 EUR in January and 500.00 EUR in February
+
+### Requirement: Accounts opened during the year
+When an on-budget account with an opening balance other than zero was opened in the viewed year, the table SHALL show these balances in a column of their own. In other years it MUST NOT have this column.
+
+#### Scenario: First year in the app
+- **WHEN** the household opens its accounts in December 2026 with 12000.00 EUR in total
+- **THEN** December shows 12000.00 EUR as opened and no income from it
+
+#### Scenario: Next year
+- **WHEN** the user views 2027, in which no account was opened
+- **THEN** the table has no such column, and 2027 starts with the funds at the end of 2026
+
+### Requirement: Amounts add up
+For every month and currency, the funds at the end SHALL equal the funds at the end of the previous month plus income, minus costs, plus exchange and opened accounts. The funds after all recorded months SHALL equal the sum of the balances of all on-budget accounts in that currency, including archived ones.
+
+#### Scenario: Compare with the accounts
+- **WHEN** no entry has a date after the current month
+- **THEN** the funds of the current month equal the total of the funds shown above
+
+### Requirement: Only currencies in use
+A currency SHALL appear in a year only if it has entries in on-budget accounts in that year, or funds at its start. In a row of the table, it SHALL appear only if the month has such entries or funds at its end. Amounts in different currencies MUST NOT be added together or converted.
+
+#### Scenario: Currency without entries
+- **WHEN** the household never used dollars
+- **THEN** USD is nowhere on the dashboard
+
+#### Scenario: Dollars for a trip
+- **WHEN** dollars were bought in March 2025, spent in June, and the rest was exchanged back in October
+- **THEN** the USD line is in the rows from March to October 2025 and in the totals, and 2026 has no USD
+
+#### Scenario: Quiet month
+- **WHEN** 180.00 USD is left and August has no dollar entries
+- **THEN** August has a USD line with funds of 180.00
+
+### Requirement: Graph of the funds
+The dashboard SHALL show a graph of the funds at the end of each month for each currency in use in that year. All graphs SHALL have the same months below each other and their own scale that includes zero. Pointing at a month, or choosing it with the keyboard, SHALL show the funds and their change in that month for all currencies.
+
+#### Scenario: Two currencies
+- **WHEN** a year has funds of about 12000 EUR and 50000 RUB
+- **THEN** there are two graphs, one for each currency, and both use their full height
+
+#### Scenario: Point at a month
+- **WHEN** a user points at June in one of the graphs
+- **THEN** June is marked in all graphs, with its funds and change in each currency
+
+#### Scenario: Current year
+- **WHEN** a user views the current year in August and later months have no entries
+- **THEN** the lines end in August
+
+#### Scenario: Account in the red
+- **WHEN** the funds are -200.00 EUR at the end of a month
+- **THEN** the line goes below a visible zero line
+
+### Requirement: Income and costs by category
+The dashboard SHALL list income and costs by category, per currency, with the total and a bar for comparison, largest first. A transfer to a tracking account counts in its category, or under the name of that account when it has none. A transfer from a tracking account is listed under the name of that account. The sums SHALL equal the income and costs in the table.
+
+#### Scenario: Costs of the year
+- **WHEN** a year has 6000.00 EUR in "Groceries", 9360.00 EUR transferred to "Mortgage" without a category, and refunds of 100.00 EUR in "Groceries"
+- **THEN** costs list "Mortgage" with 9360.00, then "Groceries" with 5900.00, and a total of 15260.00 EUR
+
+#### Scenario: More refunds than expenses
+- **WHEN** a category has expenses of 20.00 EUR and refunds of 50.00 EUR
+- **THEN** it is listed with -30.00 EUR and without a bar
+
+### Requirement: Look at one month
+The user SHALL be able to choose a month for the lists by category, from the list of months or in the table. The month SHALL then be marked in the table and in the graphs. Categories that have an amount only in other months of the year SHALL stay in the list, at the end.
+
+#### Scenario: Expensive February
+- **WHEN** a user chooses February in the table
+- **THEN** the lists show the amounts of February, largest first, next to the monthly average of the year
+
+#### Scenario: Back to the year
+- **WHEN** the user then chooses the whole year
+- **THEN** the lists show the amounts of the year
+
+### Requirement: Average per month
+The lists by category SHALL show the average per month of the viewed year. It is the amount of the year divided by the number of its months from the first month with income or costs in the ledger to the current month. For a past year, it is to December.
+
+#### Scenario: Year in progress
+- **WHEN** the ledger started last year and "Groceries" has 4800.00 EUR from January to August, which is the current month
+- **THEN** its average is 600.00 EUR
+
+#### Scenario: First year
+- **WHEN** the first income and costs are in November and "Groceries" has 1200.00 EUR at the end of December
+- **THEN** its average is 600.00 EUR
+
+#### Scenario: Entries dated ahead
+- **WHEN** the current month is August and there is a cost dated in October
+- **THEN** the average is over the months to October
+
+### Requirement: Amounts on the dashboard
+The dashboard SHALL show EUR and USD with two decimals and RUB in whole rubles. It SHALL round only what is shown, not what it calculates with.
+
+#### Scenario: Kopecks
+- **WHEN** two months have costs of 100.50 RUB each
+- **THEN** each month shows 101 and the year shows 201 RUB
+
+### Requirement: Dashboard on a phone
+The dashboard SHALL work on a screen 360 pixels wide. Only the table of months MAY scroll sideways within its frame, and the names of the months SHALL stay visible while it does.
+
+#### Scenario: Scroll the table
+- **WHEN** a user on a phone scrolls the table to the column with the funds
+- **THEN** the name of each month is still visible, and the rest of the page does not move

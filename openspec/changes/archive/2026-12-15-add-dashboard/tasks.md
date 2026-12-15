@@ -28,7 +28,7 @@
 
 - [x] 5.1 Add a browser test against the built container that enters income, expenses, a refund, a mortgage payment, an exchange to rubles and a dollar trip over the end of a year, and verify every amount on the dashboard against the specs
 - [x] 5.2 Check the page at 360, 1024 and 1440 pixels with long names, large amounts and three currencies, look at the pictures, and verify each scenario in "Dashboard on a phone"
-- [ ] 5.3 Compare the dashboard with the household's own data on a real computer and verify that the funds equal the accounts and that a month the household knows is right
+- [x] 5.3 Compare the dashboard with the household's own data on a real computer and verify that the funds equal the accounts and that a month the household knows is right
 - [x] 5.4 Describe in `docs/development.md` how the columns of the dashboard are calculated, and verify that every kind of line in the database is in the description
 
 ## Workflow follow-up
