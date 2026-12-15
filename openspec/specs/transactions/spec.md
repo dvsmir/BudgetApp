@@ -165,11 +165,15 @@ The category filter SHALL also find a transfer with that category, on each of it
 - **THEN** the list shows no transfers
 
 ### Requirement: Transactions page
-The web app SHALL list all entries on a page named "Transactions", together with the filters, the totals and a button for adding one. On a screen at least 1024 pixels wide, each entry SHALL be a row with the date, the shop or person, categories and tags, the account and the amount in columns.
+The web app SHALL list all entries on a page named "Transactions", together with the filters, the totals and a button for adding one. On a screen at least 1024 pixels wide, each entry SHALL be a row with the date, the shop or person, the categories, the note, the tags, the account and the amount in columns of their own. The note SHALL have the widest column. Who added an entry SHALL be shown when the entry is opened, and not in its row.
 
 #### Scenario: Read the list on a computer
 - **WHEN** a user opens the Transactions page on a computer
-- **THEN** amounts are aligned in one column, and the note of an entry and who added it are visible in its row
+- **THEN** amounts are aligned in one column, the note and the tags of each entry are in their own columns, and the rows do not say who added the entries
+
+#### Scenario: Who added a transaction
+- **WHEN** Boris opens an expense that Anna added
+- **THEN** the opened expense says that Anna added it
 
 #### Scenario: Receipt with several categories
 - **WHEN** an entry has three lines

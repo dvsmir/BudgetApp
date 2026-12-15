@@ -1,0 +1,275 @@
+# transaction-import Specification
+
+## Purpose
+
+Brings transactions from files into the app, so that history and bank statements do not have to be typed in. The app reads one CSV format of its own. Other files are converted into it first, by a person or by AI.
+
+## Requirements
+
+### Requirement: Import page
+The web app SHALL have an Import page with its own address, opened by an Import button next to Add on the Transactions page. The page SHALL use the full width of the screen. On a phone, the table of rows SHALL scroll sideways and the rest of the page SHALL fit the screen.
+
+#### Scenario: Open the Import page
+- **WHEN** a user chooses Import on the Transactions page
+- **THEN** the Import page opens in place of the Transactions page
+
+#### Scenario: Back to the transactions
+- **WHEN** a user on the Import page goes back
+- **THEN** the Transactions page shows again, with the filters it had
+
+### Requirement: CSV file
+The system SHALL accept a UTF-8 text file, with or without a byte order mark, with values separated by commas and quoted with double quotes when needed. The first line SHALL name the columns. Empty lines are ignored. Every other line SHALL have as many values as the first line.
+
+#### Scenario: Text with a comma
+- **WHEN** a note is written as `"Rent, March"`
+- **THEN** the note is `Rent, March`
+
+#### Scenario: Missing value
+- **WHEN** a line has one value less than the first line
+- **THEN** the file is rejected with a message that names the line
+
+### Requirement: Columns of a file
+The columns Date, Account, Amount and Type are required. Category, Payee, Note, Tags and Group are optional and can be left out. Column names SHALL be matched ignoring letter case and surrounding spaces, in any order. The system SHALL reject a file with an unknown column name, a repeated column name or a missing required column.
+
+#### Scenario: Columns in another order
+- **WHEN** a file starts with `type,amount,account,date`
+- **THEN** it is read like a file with the columns in the documented order
+
+#### Scenario: Misspelled column
+- **WHEN** a file has a column `Catgory`
+- **THEN** the file is rejected with a message that names the unknown column
+
+#### Scenario: Optional columns left out
+- **WHEN** a file has only the columns Date, Account, Amount and Type, and every row is part of a transfer or a value update
+- **THEN** the columns are accepted
+
+### Requirement: Size of a file
+The system SHALL reject a file without rows, with more than 50000 rows, or larger than 10 MB, with a message that says why.
+
+#### Scenario: Ten years at once
+- **WHEN** a file has 25000 rows and 2 MB
+- **THEN** it is checked as usual
+
+#### Scenario: Too many rows
+- **WHEN** a file has 60000 rows
+- **THEN** it is rejected with a message that a file can have at most 50000 rows
+
+### Requirement: Values of a row
+Each row SHALL be one line of a transaction, one side of a transfer, or one value update. Date SHALL be a calendar date written as `YYYY-MM-DD`. Account SHALL be the name of an existing account that is not archived, ignoring letter case, and the amount is in its currency. Amount SHALL be a number with a dot before at most two decimals, an optional minus sign, and no thousands separator or currency sign. Payee, note, category and tag names follow the same limits as in the forms.
+
+#### Scenario: An expense
+- **WHEN** a row is `2026-03-02,Joint EUR,-42.10,expense,Groceries,Albert Heijn,,,`
+- **THEN** the preview shows an expense of 42.10 EUR in "Joint EUR" for "Groceries", paid to "Albert Heijn"
+
+#### Scenario: Unknown account
+- **WHEN** a row names the account "Joint EURO" and no account has that name
+- **THEN** the row has an error in the column Account
+
+#### Scenario: Thousands separator
+- **WHEN** a row has the amount `-1,234.56` in a quoted value
+- **THEN** the row has an error in the column Amount
+
+#### Scenario: Whole rubles
+- **WHEN** a row of a RUB account has the amount `27000`
+- **THEN** the amount is 27000.00 RUB
+
+### Requirement: Type of a row
+Type SHALL be `income`, `expense`, `refund`, `transfer` or `value`, ignoring letter case. Expense amounts SHALL be below zero, income and refund amounts above zero, and transfer amounts not zero. Category SHALL be required for income, expense and refund rows, and is optional for a transfer. Tags are names separated by `;`, allowed only on expense and refund rows.
+
+#### Scenario: Sign does not match the type
+- **WHEN** a row has the type expense and the amount 42.10
+- **THEN** the row has an error in the column Amount saying that an expense is below zero
+
+#### Scenario: Expense without category
+- **WHEN** an expense row has no category
+- **THEN** the row has an error in the column Category
+
+#### Scenario: Tag on income
+- **WHEN** an income row has a tag
+- **THEN** the row has an error in the column Tags
+
+### Requirement: Split transaction in a file
+Income, expense and refund rows with the same Group SHALL form one transaction with one line per row. They MUST have the same account and date, and at most one distinct payee. A single row without a Group is a transaction with one line. The note of a single row SHALL be the note of the transaction. In a split transaction, the note of each row SHALL be the note of its line.
+
+#### Scenario: Two categories in one purchase
+- **WHEN** two rows with Group S1 are -80.00 EUR for "Groceries" and -25.00 EUR for "Household", both at Lidl on 2026-03-04
+- **THEN** one transaction of -105.00 EUR is imported with two lines
+
+#### Scenario: Different dates in one group
+- **WHEN** two expense rows with the same Group have different dates
+- **THEN** both rows have an error in the column Group
+
+### Requirement: Transfer in a file
+Exactly two transfer rows with the same Group SHALL form one transfer, from the account with the amount below zero to the account with the amount above zero. They MUST be in two different accounts. In the same currency, both amounts MUST be equal apart from the sign. The dates MAY differ. A transfer row without a Group, or a Group with one, three or more transfer rows, or with transfer rows mixed with other types, is an error.
+
+#### Scenario: Euros into rubles
+- **WHEN** a row moves -300.00 from "Joint EUR" on 2026-03-09 and a row with the same Group adds 27000 to "Rubles cash" on 2026-03-10
+- **THEN** one transfer is imported, and EUR and RUB income and spending do not change
+
+#### Scenario: One side is missing
+- **WHEN** a Group has only one transfer row
+- **THEN** that row has an error in the column Group saying that a transfer needs two rows
+
+### Requirement: Category and note of a transfer in a file
+A transfer row MUST NOT have a payee or tags. The category and the note of the transfer SHALL be taken from its rows, and when both rows have one, they MUST be the same. A category is allowed only where a transfer entered in the app allows it.
+
+#### Scenario: Different notes
+- **WHEN** the two rows of a transfer have different notes
+- **THEN** both rows have an error in the column Note
+
+#### Scenario: Category on one row
+- **WHEN** only the row leaving "Joint EUR" names the category "Travel" and the other row goes to a tracking account
+- **THEN** the transfer is imported with the category "Travel"
+
+#### Scenario: Payee on a transfer
+- **WHEN** a transfer row has a payee
+- **THEN** the row has an error in the column Payee
+
+### Requirement: Value update in a file
+A value row SHALL state what a tracking account is worth at the end of its date. On import, the system SHALL record the difference from the balance at the end of that date, including the rows of the same file, as a value update, as when a user states a value. A value row MUST be in a tracking account, and MUST NOT have a category, payee, note, tags or group. When the value equals the balance, no value update is recorded.
+
+#### Scenario: Brokerage at the end of a month
+- **WHEN** a brokerage account has 10000.00 USD at the end of 2026-03-31 and a value row states 10800.00 for that date
+- **THEN** a value update of +800.00 USD is recorded and USD income does not change
+
+#### Scenario: On-budget account
+- **WHEN** a value row names an on-budget account
+- **THEN** the row has an error in the column Account
+
+### Requirement: Check before import
+Choosing a file SHALL check it completely without saving anything. The page SHALL show the file name, the number of rows, the first and last date, every row with its line number in the file and its values, every error at its line and column with a message, the categories and tags the import will create, and the possible duplicates.
+
+#### Scenario: Nothing saved by a check
+- **WHEN** a user checks a file and leaves the page
+- **THEN** no transaction, category or tag has been added
+
+#### Scenario: Error beside its column
+- **WHEN** line 191 has no type
+- **THEN** the row of line 191 shows the message beside the column Type
+
+### Requirement: Summary per account
+The check SHALL show, for each account in the file, the number of transactions, the totals per type, the balance now and the balance after the import.
+
+#### Scenario: Balance after the import
+- **WHEN** "Joint EUR" has a balance of 1000.00 and the file adds rows of +2500.00 and -42.10 to it
+- **THEN** the summary of "Joint EUR" shows 1000.00 now and 3457.90 after the import
+
+### Requirement: Choose which rows to show
+The page SHALL let the user show all rows, or only rows with errors, possible duplicates, or new categories or tags, and limit the rows to one account.
+
+#### Scenario: Look at the errors
+- **WHEN** a file of 2000 rows has 3 rows with errors and the user shows only errors
+- **THEN** the table lists those 3 rows, each with its line number
+
+### Requirement: Errors block the import
+The system SHALL NOT import a file while any row or the file has an error. The page SHALL NOT let the user change rows. The user corrects the file outside the app and chooses it again.
+
+#### Scenario: One wrong row
+- **WHEN** one of 2000 rows has an error
+- **THEN** the page offers no way to import, and says that the file must be corrected first
+
+### Requirement: Accounts missing from the app
+The import SHALL NOT create accounts by itself. When rows name an account that does not exist, the check SHALL list each such name once, with the number of its rows and its first date. An archived account is not missing.
+
+#### Scenario: Missing account not created
+- **WHEN** a file names an account that does not exist and the user does not create it
+- **THEN** no account is created, and the rows of that account keep their error in the column Account
+
+#### Scenario: Archived account named in a file
+- **WHEN** a file names an archived account
+- **THEN** the check does not list it as missing, and its rows have an error saying that the account is archived
+
+### Requirement: Create a missing account
+The Import page SHALL offer to create each missing account, with the name from the file and the currency, type and opening balance that the user chooses. The opening date SHALL start as the first date of its rows. After the account is created, the page SHALL check the file again without the user choosing it again.
+
+#### Scenario: Create a missing account
+- **WHEN** 187 rows of a file name the account "ABN", no account has that name, and the user creates it from the Import page as an on-budget EUR account with an opening balance of 0.00
+- **THEN** the account "ABN" exists, the file is checked again, and its 187 rows have no error in the column Account
+
+### Requirement: New categories and tags
+When a row names a category that does not exist, the import SHALL create it as an income category for income rows, or as an expense category without a group for expense, refund and transfer rows. When a row names a tag that does not exist, the import SHALL create it. Names SHALL be matched ignoring letter case. The check SHALL list every category and tag that will be created. A row that names an archived category or tag SHALL have an error.
+
+#### Scenario: Categories of the spreadsheet
+- **WHEN** a file uses 33 category names and 30 of them do not exist
+- **THEN** the check lists the 30 new categories with their types, and they are created only when the user imports
+
+#### Scenario: Different letter case
+- **WHEN** the category "Groceries" exists and a row names "groceries"
+- **THEN** the row uses "Groceries" and no category is created
+
+#### Scenario: Archived category
+- **WHEN** a row names an archived category
+- **THEN** the row has an error in the column Category saying that the category is archived
+
+### Requirement: Possible duplicates
+A transaction from the file SHALL be a possible duplicate when an existing transaction in the same account has the same date, the same total and the same payee, ignoring letter case and surrounding spaces. A transfer from the file SHALL be a possible duplicate when an existing transfer has the same accounts, dates and amounts. Each existing transaction or transfer SHALL match at most one in the file. Rows within the file are never duplicates of each other.
+
+#### Scenario: The same file twice
+- **WHEN** a user imports a file and then checks the same file again
+- **THEN** every transaction and transfer of the file is a possible duplicate
+
+#### Scenario: Two coffees, one already entered
+- **WHEN** a file has two expenses of -3.50 EUR at the same café on the same day, and one such expense already exists
+- **THEN** one of them is a possible duplicate and the other is not
+
+### Requirement: Skip or include duplicates
+Possible duplicates SHALL be skipped by default, and the user SHALL be able to include each one. Value rows are never duplicates, because a value equal to the balance records nothing.
+
+#### Scenario: Import the same file twice
+- **WHEN** a user imports a file a second time without including anything
+- **THEN** no transaction or transfer is added and no value update is recorded
+
+#### Scenario: Include a duplicate
+- **WHEN** a user includes a possible duplicate and imports
+- **THEN** that transaction is imported as well
+
+### Requirement: Import all at once
+Importing SHALL save every transaction, transfer, value update, category and tag of the file at once, or nothing. The system SHALL check the file again when the user imports. When the result differs from what the user saw, because the data has changed meanwhile, the system SHALL import nothing and show the new check.
+
+#### Scenario: Import a file
+- **WHEN** a user imports a checked file of 2045 rows without errors
+- **THEN** all of them are added, the account balances change accordingly, and the page says how many transactions were imported
+
+#### Scenario: The other person added a duplicate meanwhile
+- **WHEN** a user checks a file, the other person then enters one of its expenses by hand, and the user imports
+- **THEN** nothing is imported and the page shows the new check with that row as a possible duplicate
+
+### Requirement: Imported transactions are ordinary
+Imported transactions SHALL be created by the user who imported them, and can be changed and deleted like any other transaction.
+
+#### Scenario: Who added it
+- **WHEN** Boris imports a file
+- **THEN** the imported transactions show that Boris added them
+
+#### Scenario: Correct an imported expense
+- **WHEN** a user changes the category of an imported expense
+- **THEN** the change is saved as for any other expense
+
+### Requirement: List of imports
+The Import page SHALL list earlier imports that were not undone, newest first, each with the file name, who imported it, when, and the number of transactions.
+
+#### Scenario: After an import
+- **WHEN** Anna imports "Transactions 2026.csv" with 2045 transactions
+- **THEN** the list starts with that file, Anna, the time and 2045
+
+### Requirement: Undo an import
+A user SHALL be able to undo an import after confirming. Undoing SHALL delete its transactions, transfers and value updates, also when they were changed later, and the categories and tags that it created and that nothing uses any more, including budget assignments. The confirmation SHALL say how many of its transactions were changed after the import. An undone import SHALL leave the list.
+
+#### Scenario: Undo the wrong file
+- **WHEN** a user undoes an import of 2045 transactions that created 30 categories
+- **THEN** the 2045 transactions are gone, the balances are as before, and the 30 categories are deleted
+
+#### Scenario: A category in use
+- **WHEN** an import created the category "Bikes", and later a user entered an expense for "Bikes" by hand
+- **THEN** undoing the import keeps "Bikes"
+
+#### Scenario: Changed after the import
+- **WHEN** a user changed the category of 2 imported transactions and then chooses to undo the import
+- **THEN** the confirmation says that 2 transactions were changed after the import
+
+### Requirement: Description of the format
+The project SHALL describe the CSV format in a document with every column, every rule and an example file, written so that a person or an AI can convert another export into it.
+
+#### Scenario: Convert a bank statement
+- **WHEN** a user gives the document and a bank statement to an AI and asks for the app's format
+- **THEN** the document says everything needed to write a file that passes the check, apart from choosing the categories

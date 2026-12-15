@@ -38,5 +38,5 @@
 - [x] 5.1 Add a browser test against the built container that imports a made-up file with a split, a transfer between currencies, a refund with tags, a value row, a duplicate and new categories, checks the balances and the dashboard, imports it again without changes, and undoes it
 - [x] 5.2 Check the page at 360, 1024 and 1440 pixels with a 2000-row file, long names and an error in the last line, and look at the pictures
 - [x] 5.3 Write `docs/import.md` with every column, every rule and a made-up example file that is also a test fixture, and verify that the example passes the check
-- [ ] 5.4 Convert one year of the household's spreadsheet into the format outside the app, import it into a copy of the real data, and verify the balances and a month the household knows
+- [x] 5.4 Convert one year of the household's spreadsheet into the format outside the app, import it into a copy of the real data, and verify the balances and a month the household knows
 - [x] 5.5 Describe missing accounts in `docs/import.md`, and add creating a missing account to the browser test

@@ -51,11 +51,11 @@ The web app SHALL show Latin and Cyrillic letters and the signs of all three cur
 - **THEN** the name and the ruble sign have the same fonts as the text around them, also when the household has no internet connection
 
 ### Requirement: Computer and phone
-Every page SHALL work from 360 pixels wide, and the page as a whole MUST NOT scroll sideways. On a screen at least 1024 pixels wide, a form for one item of a list SHALL open beside the list. On a narrower screen it SHALL take the place of the list.
+Every page SHALL work from 360 pixels wide, and the page as a whole MUST NOT scroll sideways. On a screen at least 1024 pixels wide, a form for one item of a list SHALL open beside the list. On a screen wide enough for both, the list SHALL keep its width and place when the form opens or closes. On a narrower screen the form SHALL take the place of the list.
 
 #### Scenario: Form on a computer
 - **WHEN** a user opens a transaction on a screen 1440 pixels wide
-- **THEN** the form is beside the list, and the list keeps its place and its filter
+- **THEN** the form is to the right of the list, and the list keeps its width, its place and its filter
 
 #### Scenario: Form on a phone
 - **WHEN** a user opens a transaction on a phone and then goes back
