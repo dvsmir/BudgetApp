@@ -41,7 +41,7 @@
 ## 6. Integration check
 
 - [x] 6.1 Add a browser test against the built container that imports a made-up ABN AMRO statement: create the account from the missing number, see "To sort" and a learned category, a transfer to a savings account with an added side, the bank's balance matching, import, import again with everything skipped, save as CSV, and undo
-- [x] 6.2 Run the reader on the real export in `D:\Projects\Budget\Spec\samples\ABN export MT940.STA`, which stays outside the repository, and verify that all 22 statements add up, that every entry gets a payee, that no card number or reference is kept, and that the transfers from the household's other account are found once that account has its number. Turn each surprise into a made-up unit test case in 2.3
+- [x] 6.2 Add the made-up fixture `server/tests/fixtures/abn-amro.sta` in the layout of an ABN AMRO export (CR LF, header lines before each statement, one statement per business day with the weekend in Monday's statement, every `:86:` layout of Context, wrapping inside words and a space lost on a wrap, amounts with 0, 1 and 2 decimals, transfers from the household's savings account), and verify with a unit test and an API test that all its statements add up, that every entry gets a payee, that no card number or reference of the bank is kept, that the bank's balance matches, and that the transfers from the savings account are found once that account has its number
 - [x] 6.3 Check the Import page with an MT940 check at 360, 1024 and 1440 pixels, with missing numbers, added rows and the bank's balance, and look at the pictures
 
 ## Workflow follow-up

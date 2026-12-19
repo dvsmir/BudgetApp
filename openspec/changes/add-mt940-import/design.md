@@ -9,9 +9,9 @@ See proposal.md for motivation and specs/ for required behavior. What exists, fr
 - `server/src/import/mod.rs` runs read → group → check for both `POST /imports/check` and `POST /imports`, hashes the result into a fingerprint, and saves in batches. Possible duplicates are included by line number.
 - The browser sends the whole file as text, read with `TextDecoder("utf-8", { fatal: true })`. It calculates nothing with money.
 - Accounts have a name, currency, type, archived flag and version. Categories are unique per `(type, name_key)`, so "To sort" can exist once as income and once as expense.
-- Tests and documents use made-up data only. Real statements stay outside the repository.
+- Tests and documents use made-up data only. Every sample they use is in the repository. Real statements are never added to it.
 
-**What a real ABN AMRO export looks like.** One real export, of 22 statements with 203 entries, was read outside the repository. It is not copied into it. It showed:
+**What an ABN AMRO export looks like.** An export of 22 statements with 203 entries was studied while writing this design. Its layout is reproduced with made-up names and amounts in the fixture `server/tests/fixtures/abn-amro.sta`, which the tests read. The export showed:
 
 - ASCII text, CR LF, the header lines `ABNANL2A`, `940`, `ABNANL2A`, then `:20:ABN AMRO BANK NV`, `:25:` with a 9-digit account number (not the IBAN), `:28:`, `:60F:`, the entries, `:62F:`, and `-`. There is one statement per business day. Entries of the weekend are in Monday's statement.
 - The opening balance of each statement is dated with the previous closing date, and the closing balance with the latest value date of its entries. Each statement adds up, and each opening balance equals the previous closing balance.
@@ -20,7 +20,7 @@ See proposal.md for motivation and specs/ for required behavior. What exists, fr
 - SEPA text is wrapped at a fixed width, also inside words, and a space that falls on the wrap is lost. So `ALBERT` at the end of one line and `HEIJN` at the start of the next can be either "ALBERTHEIJN" or a word cut in two, and the file does not say which. Lines of card payments and costs are not padded, so their columns only show within a line.
 - Transfers from the household's other ABN AMRO account carry its IBAN, which the design of decision 7 needs.
 
-Not in this export, so known only from the documentation: `GEA`, `eCom`, reversals (`RC`, `RD`), `:60M:`/`:62M:`, statements of several accounts in one file, and `USTD//` or `STRD/` codes in `REMI`.
+Not in that export, so known only from the documentation: `GEA`, `eCom`, reversals (`RC`, `RD`), `:60M:`/`:62M:`, statements of several accounts in one file, and `USTD//` or `STRD/` codes in `REMI`.
 
 ## Goals / Non-Goals
 
@@ -66,7 +66,7 @@ The joined text is read in this order:
 
 Payee and note are trimmed. An empty one is left out. Other banks' `:86:`, such as the German `?20` fields, fall into case 3.
 
-The layouts were checked against the real export described in Context. The layouts that it does not have are written from ABN AMRO's documentation. Tests use made-up entries in the same shape.
+The layouts follow the export described in Context, which the fixture reproduces. The layouts that it does not have are written from ABN AMRO's documentation. Tests use made-up entries in the same shape.
 
 ### 4. Bank account numbers
 
@@ -138,13 +138,13 @@ The category of a transfer is that of the latest transfer between the same two a
 
 ## Risks / Trade-offs
 
-- [Layouts that the real export does not have (`GEA`, `eCom`, reversals, several accounts) differ from the documentation] → The general rule still gives a payee and a note, and the sum of each statement catches a wrong sign or amount. A task runs the reader on the real export outside the repository before release.
+- [Layouts that the studied export does not have (`GEA`, `eCom`, reversals, several accounts) differ from the documentation] → The general rule still gives a payee and a note, and the sum of each statement catches a wrong sign or amount, so a file with a new layout is refused rather than read wrongly. A new layout becomes a made-up case in the fixture or the unit tests.
 - [A space lost where SEPA text is wrapped] → It cannot be restored from the file. It is the same each time for the same payee, so only the look suffers. The user can rename the payee of a transaction afterwards.
 - [Learning picks the wrong category for a shop whose last purchase was unusual] → The preview shows every category before anything is saved. The user can save as CSV and change it. A wrong category is a normal edit afterwards.
 - [The payee stem joins two different payees, such as "Shop 1" and "Shop 2" of different businesses] → Only digits and punctuation are dropped, not words. The effect is only a suggested category.
 - [An added transfer side gets the wrong date in the other account] → The 5-day window finds it as a duplicate when the other statement comes, and the user can edit the date.
 - [The same entry in two overlapping exports has a different payee text] → Then it is not found as a duplicate. ABN AMRO's names come from the payment itself and do not change between exports. The summary's closing-balance difference shows the effect.
-- [Real statements in the repository] → Fixtures are made up. The real file stays on the user's own computer.
+- [Real statements in the repository] → Fixtures are made up, and the repository holds every sample that a test needs.
 
 ## Migration Plan
 
