@@ -21,7 +21,7 @@ The household's current bank, ABN AMRO, exports statements as MT940 files. Conve
 
 - Other files from ABN AMRO (TXT, Excel, CAMT.053), and MT940 layouts of other banks beyond the general rule.
 - Downloading statements from the bank, or any connection to a bank.
-- Changing rows or choosing categories on the Import page. The CSV download is the way to change them before importing.
+- Changing rows or choosing categories on the Import page. Until `edit-import-categories` adds that, the CSV download is the way to change them before importing.
 - Rules that the user writes for categories, and learning from anything but past transactions.
 - Statements of tracking accounts beyond transfers. Interest and costs in a tracking account are errors, as in CSV, and value updates from the statement's balance are not made. This needs fixing, and it comes in a separate change.
 - Cash withdrawals as transfers to a cash account. They are expenses, with a category learned like any other.
