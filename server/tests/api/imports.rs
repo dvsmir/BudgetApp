@@ -869,17 +869,17 @@ async fn missing_accounts_are_listed_and_never_created() {
         )
         .await;
     let accounts = s.app.get("/accounts").await.as_array().unwrap().len();
-    let body = "2026-01-05,ABN,-1.00,expense,Groceries,,,,\n\
-                2026-01-02,abn ,-2.00,,Groceries,,,,\n\
-                2026-01-03,VTB,-100,expense,Groceries,,,,\n\
+    let body = "2026-01-05,Emergency fund,-1.00,expense,Groceries,,,,\n\
+                2026-01-02,emergency fund ,-2.00,,Groceries,,,,\n\
+                2026-01-03,Gift card,-100,expense,Groceries,,,,\n\
                 2026-01-04,Old,-1.00,expense,Groceries,,,,\n\
                 2026-01-04,Joint EUR,-1.00,expense,Groceries,,,,\n";
     let checked = check(&s.app, body).await;
     assert_eq!(
         checked["missingAccounts"],
         json!([
-            { "name": "ABN", "rows": 2, "firstDate": "2026-01-02" },
-            { "name": "VTB", "rows": 1, "firstDate": "2026-01-03" },
+            { "name": "Emergency fund", "rows": 2, "firstDate": "2026-01-02" },
+            { "name": "Gift card", "rows": 1, "firstDate": "2026-01-03" },
         ])
     );
     has_error(
@@ -896,11 +896,13 @@ async fn missing_accounts_are_listed_and_never_created() {
     );
 
     // Created by the user, the account is found when the file is checked again.
-    s.app.account("ABN", "EUR", "onBudget", "0").await;
+    s.app
+        .account("Emergency fund", "EUR", "onBudget", "0")
+        .await;
     let checked = check(&s.app, body).await;
     assert_eq!(
         checked["missingAccounts"],
-        json!([{ "name": "VTB", "rows": 1, "firstDate": "2026-01-03" }])
+        json!([{ "name": "Gift card", "rows": 1, "firstDate": "2026-01-03" }])
     );
     assert!(errors(&checked, 2).is_empty());
     assert!(

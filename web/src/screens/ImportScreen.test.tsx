@@ -345,8 +345,8 @@ test("undo asks first, and says how many were changed after the import", async (
   expect(server.received).toEqual([{ method: "DELETE", path: "/imports/3", body: null }]);
 });
 
-/** A file whose rows name "ABN", which does not exist until it is created. */
-function missingAbn() {
+/** A file whose rows name "Emergency fund", which does not exist until it is created. */
+function missingFund() {
   let created = false;
   server.answers["POST /accounts"] = (body) => {
     created = true;
@@ -355,8 +355,8 @@ function missingAbn() {
   server.answers["POST /imports/check"] = () => {
     const error = { column: "Account", message: "There is no account with this name." };
     const rows = [
-      row(2, "2026-01-05,ABN,-1.00,expense,Food,,,,", { accountId: null }),
-      row(3, "2026-01-02,ABN,-2.00,expense,Food,,,,", { accountId: null }),
+      row(2, "2026-01-05,Emergency fund,-1.00,expense,Food,,,,", { accountId: null }),
+      row(3, "2026-01-02,Emergency fund,-2.00,expense,Food,,,,", { accountId: null }),
     ].map((r) => (created ? { ...r, accountId: 7 } : { ...r, errors: [error] }));
     return created
       ? [200, checkOf({ rows, missingAccounts: [] })]
@@ -365,32 +365,32 @@ function missingAbn() {
           checkOf({
             rows,
             errors: 2,
-            missingAccounts: [{ name: "ABN", rows: 2, firstDate: "2026-01-02" }],
+            missingAccounts: [{ name: "Emergency fund", rows: 2, firstDate: "2026-01-02" }],
           }),
         ];
   };
 }
 
 test("a missing account is created on the page, and the file is checked again", async () => {
-  missingAbn();
+  missingFund();
   open("/import", server);
   await choose(file(HEADER));
   const missing = await screen.findByRole("region", { name: "Accounts that are not in the app" });
-  expect(missing.textContent).toContain("ABN");
+  expect(missing.textContent).toContain("Emergency fund");
   expect(missing.textContent).toContain("2 rows");
   expect(screen.queryByRole("button", { name: /^Import \d/ })).toBeNull();
 
   await user.click(within(missing).getByRole("button", { name: "Create account" }));
-  const form = within(missing).getByRole("form", { name: "New account ABN" });
+  const form = within(missing).getByRole("form", { name: "New account Emergency fund" });
   expect(within(form).getByLabelText<HTMLInputElement>("Opening date").value).toBe("2026-01-02");
   await user.selectOptions(within(form).getByLabelText("Currency"), "EUR");
-  await user.click(within(form).getByRole("button", { name: "Create ABN" }));
+  await user.click(within(form).getByRole("button", { name: "Create Emergency fund" }));
 
   expect(await screen.findByRole("button", { name: "Import 2 transactions" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Accounts that are not in the app" })).toBeNull();
   const created = server.received.find((r) => r.path === "/accounts")!;
   expect(created.body).toEqual({
-    name: "ABN",
+    name: "Emergency fund",
     currency: "EUR",
     type: "onBudget",
     openingBalance: "0.00",
@@ -402,7 +402,7 @@ test("a missing account is created on the page, and the file is checked again", 
 });
 
 test("a missing account that is not created stays missing", async () => {
-  missingAbn();
+  missingFund();
   open("/import", server);
   await choose(file(HEADER));
   const missing = await screen.findByRole("region", { name: "Accounts that are not in the app" });
