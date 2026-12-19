@@ -9,6 +9,7 @@ mod dashboard;
 mod description;
 mod entries;
 mod imports;
+mod mt940;
 mod random;
 mod search;
 mod summary;

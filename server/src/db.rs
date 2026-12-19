@@ -210,6 +210,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn existing_accounts_have_no_bank_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let v5 = Migrator::with_migrations(MIGRATIONS.iter().take(4).cloned().collect());
+        let db = Db::open_with(dir.path(), &v5).await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO accounts (name, name_key, currency, type)
+                 VALUES ('Main', 'main', 'EUR', 'onBudget'), ('Loan', 'loan', 'EUR', 'tracking');",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = Db::open(dir.path()).await.unwrap();
+        assert_eq!(backup::copies(dir.path()).unwrap().len(), 1);
+        let numbered: i64 =
+            sqlx::query_scalar("SELECT count(bank_number) + count(bank_number_key) FROM accounts")
+                .fetch_one(db.reader())
+                .await
+                .unwrap();
+        assert_eq!(numbered, 0);
+
+        // Accounts without a number do not collide, and two with the same key do.
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE accounts SET bank_number = '417164300', bank_number_key = '417164300'")
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        sqlx::query(
+            "UPDATE accounts SET bank_number = 'NL91ABNA0417164300', bank_number_key = '417164300'
+             WHERE name_key = 'main'",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
     async fn an_upgrade_makes_a_backup_first() {
         let dir = tempfile::tempdir().unwrap();
         let old = Migrator::with_migrations(MIGRATIONS.iter().take(1).cloned().collect());

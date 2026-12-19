@@ -302,6 +302,13 @@ section,
   font-size: 0.8125rem;
 }
 
+/* A problem with one field, shown below it. */
+form > p.problem {
+  margin-top: -0.5rem;
+  font-size: 0.8125rem;
+  color: var(--bad);
+}
+
 /* Controls */
 
 .field {
@@ -686,6 +693,14 @@ a.row[aria-current] {
   min-width: 0;
   font-weight: 500;
   overflow-wrap: anywhere;
+}
+
+.row .name .number {
+  display: block;
+  font-family: var(--mono);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--ink-2);
 }
 
 .row-actions {
@@ -1857,6 +1872,19 @@ main:has(> .import) {
   white-space: nowrap;
 }
 
+/* The bank's balance, its date, and whether the app agrees. */
+.import-summary small {
+  display: block;
+  color: var(--ink-2);
+  white-space: normal;
+}
+
+.import-summary .problem {
+  max-width: 14rem;
+  margin-left: auto;
+  color: var(--bad);
+}
+
 .import-rows tbody th {
   color: var(--ink-2);
   font: 400 0.8125rem var(--mono);
@@ -1910,6 +1938,13 @@ main:has(> .import) {
 .import-rows .check {
   min-height: 0;
   white-space: nowrap;
+}
+
+/* A side of a transfer that the file does not have. */
+.import-rows .added {
+  display: block;
+  min-width: 9rem;
+  color: var(--ink-2);
 }
 
 .import .filters {

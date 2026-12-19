@@ -5,6 +5,8 @@ use std::collections::{HashMap, HashSet};
 
 use sqlx::SqliteConnection;
 
+use super::ImportFormat;
+use super::connect::{Closing, Statements, TRANSFER_DAYS};
 use super::file::{Column, Kind, Row, Unit};
 use crate::accounts::AccountType;
 use crate::categories::CategoryType;
@@ -64,6 +66,19 @@ pub struct Checked {
     pub new_tags: Vec<Name>,
     /// Accounts that rows name but that do not exist, in the order they first appear.
     pub missing_accounts: Vec<MissingAccount>,
+    /// The bank's closing balances of accounts with a statement in the file.
+    pub banks: Vec<Bank>,
+    pub format: ImportFormat,
+}
+
+/// The bank's balance of an account at the end of its latest statement, and the app's.
+pub struct Bank {
+    /// The account, by its place in `Checked::accounts`.
+    pub account: usize,
+    pub date: Day,
+    pub balance: Amount,
+    /// At the end of the date, with the units of the file that are saved.
+    pub app_balance: Amount,
 }
 
 /// An account that the file names and that the user can create before importing.
@@ -72,6 +87,10 @@ pub struct MissingAccount {
     pub name: String,
     pub rows: u32,
     pub first_date: Option<Day>,
+    /// For a statement: its bank account number, currency and opening balance.
+    pub number: Option<String>,
+    pub currency: Option<Currency>,
+    pub opening_balance: Option<Amount>,
 }
 
 impl Checked {
@@ -137,6 +156,7 @@ pub async fn check(
     mut rows: Vec<Row>,
     units: Vec<Unit>,
     include: &HashSet<u64>,
+    statements: Statements,
 ) -> sqlx::Result<Checked> {
     let names = names(conn).await?;
     let mut accounts: Vec<Account> = Vec::new();
@@ -147,8 +167,14 @@ pub async fn check(
     let mut missing_tags: Vec<Name> = Vec::new();
 
     for (i, row) in rows.iter_mut().enumerate() {
+        if let Some(number) = row.bank_number.clone() {
+            row.error(
+                Column::Account,
+                format!("No account has the number {number}."),
+            );
+        }
         let Some(kind) = row.kind else { continue };
-        if let Some(name) = &row.account {
+        if let Some(name) = row.account.as_ref().filter(|_| row.bank_number.is_none()) {
             match names.accounts.iter().find(|(_, key, _)| *key == name.key) {
                 None => row.error(Column::Account, "There is no account with this name."),
                 Some((_, _, true)) => row.error(Column::Account, "This account is archived."),
@@ -226,7 +252,7 @@ pub async fn check(
 
     // Also rows with other errors count, so that the number is that of the file.
     let mut missing_accounts: Vec<(String, MissingAccount)> = Vec::new();
-    for row in &rows {
+    for row in rows.iter().filter(|r| r.bank_number.is_none()) {
         let Some(name) = &row.account else { continue };
         if names.accounts.iter().any(|(_, key, _)| *key == name.key) {
             continue;
@@ -241,6 +267,9 @@ pub async fn check(
                     name: name.shown.clone(),
                     rows: 0,
                     first_date: None,
+                    number: None,
+                    currency: None,
+                    opening_balance: None,
                 };
                 missing_accounts.push((name.key.clone(), missing));
                 missing_accounts.len() - 1
@@ -270,10 +299,17 @@ pub async fn check(
             .collect(),
         new_categories: Vec::new(),
         new_tags: Vec::new(),
-        missing_accounts: missing_accounts.into_iter().map(|(_, m)| m).collect(),
+        missing_accounts: missing_accounts
+            .into_iter()
+            .map(|(_, m)| m)
+            .chain(statements.missing)
+            .collect(),
+        banks: Vec::new(),
+        format: ImportFormat::Csv,
     };
     duplicates(conn, &mut checked, include).await?;
     values(conn, &mut checked).await?;
+    bank_balances(conn, &mut checked, &statements.closings).await?;
     keep_used_names(&mut checked, missing_categories, missing_tags);
     Ok(checked)
 }
@@ -420,16 +456,23 @@ async fn duplicates(
          WHERE lf.kind = 'transfer' AND lf.amount < 0
            AND (f.account_id IN (SELECT value FROM json_each(?1))
                 OR t.account_id IN (SELECT value FROM json_each(?1)))
-           AND (f.date BETWEEN ?2 AND ?3 OR t.date BETWEEN ?2 AND ?3)",
+           AND (f.date BETWEEN date(?2, '-5 days') AND date(?3, '+5 days')
+                OR t.date BETWEEN date(?2, '-5 days') AND date(?3, '+5 days'))
+         ORDER BY f.date, f.id",
     )
     .bind(&ids)
     .bind(*first)
     .bind(*last)
     .fetch_all(&mut *conn)
     .await?;
-    let mut transfers: HashMap<TransferKey, usize> = HashMap::new();
-    for key in existing {
-        *transfers.entry(key).or_default() += 1;
+    // Each existing transfer is used once: by its exact key for a transfer with both sides in
+    // the file, or by its accounts and amount for one with an added side.
+    let mut used = vec![false; existing.len()];
+    let mut exact: HashMap<&TransferKey, Vec<usize>> = HashMap::new();
+    let mut loose: HashMap<(i64, i64, Amount), Vec<usize>> = HashMap::new();
+    for (at, key) in existing.iter().enumerate() {
+        exact.entry(key).or_default().push(at);
+        loose.entry((key.0, key.3, key.2)).or_default().push(at);
     }
 
     for at in 0..checked.units.len() {
@@ -439,7 +482,33 @@ async fn duplicates(
                 (found, rows.clone())
             }
             Unit::Transfer(pair) => {
-                let found = transfer_key(checked, *pair).and_then(|key| take(&mut transfers, key));
+                let entry = pair.iter().copied().find(|r| !checked.rows[*r].added);
+                let added = pair.iter().any(|r| checked.rows[*r].added);
+                let found = transfer_key(checked, *pair).and_then(|key| {
+                    let at = if added {
+                        // The date of the entry's side, which the bank gave.
+                        let own = checked.account_of(entry?)?.id;
+                        let from_side = key.0 == own;
+                        let date = if from_side { &key.1 } else { &key.4 };
+                        loose
+                            .get(&(key.0, key.3, key.2))?
+                            .iter()
+                            .copied()
+                            .filter(|at| !used[*at])
+                            .filter_map(|at| {
+                                let theirs = &existing[at];
+                                let theirs = if from_side { &theirs.1 } else { &theirs.4 };
+                                let apart = date.days_until(theirs).abs();
+                                (apart <= TRANSFER_DAYS).then_some((apart, at))
+                            })
+                            .min()?
+                            .1
+                    } else {
+                        exact.get(&key)?.iter().copied().find(|at| !used[*at])?
+                    };
+                    used[at] = true;
+                    Some(())
+                });
                 (found, pair.to_vec())
             }
             Unit::Value(_) => (None, Vec::new()),
@@ -463,6 +532,54 @@ fn take<K: std::hash::Hash + Eq>(found: &mut HashMap<K, usize>, key: K) -> Optio
     }
     *count -= 1;
     Some(())
+}
+
+/// The app's balance at the end of the date of each account's latest statement, as it would be
+/// after the import.
+async fn bank_balances(
+    conn: &mut SqliteConnection,
+    checked: &mut Checked,
+    closings: &[Closing],
+) -> sqlx::Result<()> {
+    for closing in closings {
+        let Some(at) = checked
+            .accounts
+            .iter()
+            .position(|a| a.id == closing.account)
+        else {
+            continue;
+        };
+        let mut balance: Amount = sqlx::query_scalar(
+            "SELECT coalesce(sum(amount), 0) FROM transactions WHERE account_id = ? AND date <= ?",
+        )
+        .bind(closing.account)
+        .bind(&closing.date)
+        .fetch_one(&mut *conn)
+        .await?;
+        for unit in checked.units.iter().filter(|u| u.saved()) {
+            let sides: Vec<(i64, Day, Amount)> = match &unit.unit {
+                Unit::Transaction(rows) => rows.iter().filter_map(|r| side(checked, *r)).collect(),
+                Unit::Transfer(pair) => pair.iter().filter_map(|r| side(checked, *r)).collect(),
+                Unit::Value(row) => side(checked, *row)
+                    .zip(unit.difference)
+                    .map(|((account, date, _), difference)| (account, date, difference))
+                    .into_iter()
+                    .collect(),
+            };
+            for (account, date, amount) in sides {
+                if account == closing.account && date <= closing.date {
+                    balance = balance.plus(amount);
+                }
+            }
+        }
+        checked.banks.push(Bank {
+            account: at,
+            date: closing.date.clone(),
+            balance: closing.balance,
+            app_balance: balance,
+        });
+    }
+    Ok(())
 }
 
 /// Turns value rows into the difference from the balance at the end of their date, counting

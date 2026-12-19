@@ -49,7 +49,10 @@ function Group(props: { title: string; about?: string; accounts: Account[] }) {
         {props.accounts.map((account) => (
           <li key={account.id}>
             <Link to={`/accounts/${account.id}`} className="row">
-              <span className="name">{account.name}</span>
+              <span className="name">
+                {account.name}
+                {account.bankNumber && <small className="number">{account.bankNumber}</small>}
+              </span>
               <Money amount={account.balance} currency={account.currency} />
             </Link>
           </li>

@@ -1,8 +1,10 @@
-//! Importing transactions from the app's CSV format: checking a file, importing it as one
-//! batch, and undoing an import.
+//! Importing transactions from the app's CSV format or from MT940 bank statements: checking
+//! a file, importing it as one batch, and undoing an import.
 
 mod check;
+mod connect;
 mod file;
+mod mt940;
 
 use std::collections::HashSet;
 
@@ -82,6 +84,22 @@ pub struct CheckedRow {
     pub new_names: bool,
     /// For a value row: the difference recorded as a value update. Zero records nothing.
     pub recorded: Option<Amount>,
+    /// The other side of a transfer, which the file does not have. It has the line of the
+    /// entry before it.
+    pub added: bool,
+}
+
+/// The bank's balance at the end of the latest statement of an account in the file.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct BankBalance {
+    pub date: Day,
+    /// The closing balance of the statement.
+    pub balance: Amount,
+    /// The account's balance at the end of that date after the import.
+    pub app_balance: Amount,
+    /// The bank's balance minus the app's. Zero when they match.
+    pub difference: Amount,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -101,16 +119,35 @@ pub struct AccountSummary {
     pub values: Amount,
     pub balance_now: Amount,
     pub balance_after: Amount,
+    /// For an MT940 file.
+    pub bank: Option<BankBalance>,
 }
 
 /// An account that rows name but that does not exist. The user can create it and check again.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct MissingAccount {
-    /// As first written in the file.
+    /// As first written in the file. For a statement, its number.
     pub name: String,
     pub rows: u32,
     pub first_date: Option<Day>,
+    /// For a statement: the bank account number for the new account.
+    pub number: Option<String>,
+    /// For a statement: the currency of its balances.
+    pub currency: Option<Currency>,
+    /// For a statement: the opening balance of the earliest statement of the number.
+    pub opening_balance: Option<Amount>,
+}
+
+/// How the file was read: by its content, not its name.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ImportFormat {
+    /// The app's CSV format.
+    #[default]
+    Csv,
+    /// Bank statements in MT940, as ABN AMRO exports them.
+    Mt940,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -125,6 +162,7 @@ pub struct NewCategory {
 #[serde(rename_all = "camelCase")]
 pub struct ImportCheck {
     pub file_name: String,
+    pub format: ImportFormat,
     pub first_date: Option<Day>,
     pub last_date: Option<Day>,
     pub accounts: Vec<AccountSummary>,
@@ -173,12 +211,22 @@ fn file_name(name: &str) -> ApiResult<String> {
     Ok(name.to_owned())
 }
 
-/// Reads, groups and checks a file.
+/// Reads, groups and checks a file. An MT940 file becomes rows of the CSV format first.
 async fn run(conn: &mut SqliteConnection, content: &str, include: &[u64]) -> ApiResult<Checked> {
-    let mut rows = file::read(content).map_err(|message| ApiError::invalid("content", message))?;
+    let invalid = |message: String| ApiError::invalid("content", message);
+    let (mut rows, statements, format) = if mt940::is_mt940(content) {
+        let statements = mt940::read(content).map_err(invalid)?;
+        let (rows, statements) = connect::connect(conn, &statements).await?;
+        (rows, statements, ImportFormat::Mt940)
+    } else {
+        let rows = file::read(content).map_err(invalid)?;
+        (rows, Default::default(), ImportFormat::Csv)
+    };
     let units = file::group(&mut rows);
     let include: HashSet<u64> = include.iter().copied().collect();
-    Ok(check::check(conn, rows, units, &include).await?)
+    let mut checked = check::check(conn, rows, units, &include, statements).await?;
+    checked.format = format;
+    Ok(checked)
 }
 
 fn rows_of(unit: &Unit) -> Vec<usize> {
@@ -215,6 +263,7 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
                     .iter()
                     .any(|t| matches!(t, Named::New(_))),
             recorded: None,
+            added: row.added,
         })
         .collect();
 
@@ -233,8 +282,17 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
             values: Amount::ZERO,
             balance_now: a.balance,
             balance_after: a.balance,
+            bank: None,
         })
         .collect();
+    for bank in &checked.banks {
+        accounts[bank.account].bank = Some(BankBalance {
+            date: bank.date.clone(),
+            balance: bank.balance,
+            app_balance: bank.app_balance,
+            difference: bank.balance.plus(bank.app_balance.negated()),
+        });
+    }
     let (mut duplicates, mut transactions) = (0, 0);
     for planned in &checked.units {
         let members = rows_of(&planned.unit);
@@ -283,6 +341,7 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
         .collect();
     let mut check = ImportCheck {
         file_name,
+        format: checked.format,
         first_date: dates.iter().min().map(|d| (*d).clone()),
         last_date: dates.iter().max().map(|d| (*d).clone()),
         accounts,
@@ -302,6 +361,9 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
                 name: m.name.clone(),
                 rows: m.rows,
                 first_date: m.first_date.clone(),
+                number: m.number.clone(),
+                currency: m.currency,
+                opening_balance: m.opening_balance,
             })
             .collect(),
         errors: rows.iter().filter(|r| !r.errors.is_empty()).count() as u32,

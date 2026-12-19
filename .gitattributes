@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# A made-up bank statement keeps the line ends of the bank.
+*.sta -text

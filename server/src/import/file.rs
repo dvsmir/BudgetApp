@@ -108,6 +108,11 @@ pub struct Row {
     pub tags: Vec<Name>,
     pub group: Option<String>,
     pub errors: Vec<RowError>,
+    /// For a statement whose number no account has: that number, which the column Account
+    /// holds instead of a name.
+    pub bank_number: Option<String>,
+    /// The other side of a transfer, which the file does not have but the check adds.
+    pub added: bool,
 }
 
 impl Row {
@@ -259,7 +264,7 @@ fn columns(header: &csv::StringRecord) -> Result<Vec<Column>, String> {
 }
 
 /// Checks the values of one row on their own.
-fn parse(line: u64, values: [String; 9]) -> Row {
+pub fn parse(line: u64, values: [String; 9]) -> Row {
     let raw = values.clone();
     let value = |column: Column| raw[column as usize].trim().to_owned();
     let mut row = Row {
@@ -275,6 +280,8 @@ fn parse(line: u64, values: [String; 9]) -> Row {
         tags: Vec::new(),
         group: None,
         errors: Vec::new(),
+        bank_number: None,
+        added: false,
     };
 
     let date = value(Column::Date);

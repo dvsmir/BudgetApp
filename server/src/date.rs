@@ -25,6 +25,15 @@ impl Day {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Days from this date to `later`, so 0 for the same date and below 0 for an earlier one.
+    pub fn days_until(&self, later: &Self) -> i64 {
+        let date = |day: &Self| {
+            Date::parse(&day.0, format_description!("[year]-[month]-[day]"))
+                .expect("a day is a valid date")
+        };
+        (date(later) - date(self)).whole_days()
+    }
 }
 
 impl<'de> Deserialize<'de> for Day {

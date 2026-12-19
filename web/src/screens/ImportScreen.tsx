@@ -12,7 +12,7 @@ import {
   type ImportResult,
   type Result,
 } from "../api";
-import { useChange } from "../data";
+import { useChange, useLists } from "../data";
 import { formatDate, today } from "../dates";
 import { parseAmount } from "../money";
 import { AmountField, ConfirmButton, ErrorNote, Field, LoadMore, Money } from "../ui";
@@ -34,16 +34,34 @@ interface Chosen {
   content: string;
 }
 
-/** Reads a file as UTF-8, and refuses text in another encoding instead of guessing. */
+/** Whether a text is MT940: one of its first five lines with text starts with `:20:`. */
+export function isMt940(text: string): boolean {
+  return text
+    .replace(/^\uFEFF/, "")
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "")
+    .slice(0, 5)
+    .some((line) => line.trimStart().startsWith(":20:"));
+}
+
+/**
+ * Reads a file as UTF-8. A bank statement in MT940 may also be in Windows-1252, as banks write
+ * them. Other text in another encoding is refused instead of guessed.
+ */
 export function readText(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("The file cannot be read. Choose it again."));
     reader.onload = () => {
+      const bytes = reader.result as ArrayBuffer;
       try {
-        const decoder = new TextDecoder("utf-8", { fatal: true });
-        resolve(decoder.decode(reader.result as ArrayBuffer));
+        resolve(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
       } catch {
+        const text = new TextDecoder("windows-1252").decode(bytes);
+        if (isMt940(text)) {
+          resolve(text);
+          return;
+        }
         reject(
           new Error(
             "This file is not UTF-8 text. Save it as “CSV UTF-8” in the spreadsheet and choose it again.",
@@ -53,6 +71,32 @@ export function readText(file: Blob): Promise<string> {
     };
     reader.readAsArrayBuffer(file);
   });
+}
+
+/** A value of the CSV format, in double quotes when it has a comma, a quote or a line break. */
+function quoted(value: string): string {
+  return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+}
+
+/** The rows of a check in the app's CSV format, without the duplicates that are skipped. */
+export function csvOf(checked: ImportCheck): string {
+  const rows = checked.rows.filter((row) => !row.duplicate || row.included);
+  const lines = [COLUMNS.join(","), ...rows.map((row) => row.values.map(quoted).join(","))];
+  return `${lines.join("\n")}\n`;
+}
+
+/** The name of a statement with `.csv` in place of its extension. */
+function csvName(name: string): string {
+  return `${name.replace(/\.[^./\\]*$/, "")}.csv`;
+}
+
+function download(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 async function checkFile(file: ImportFile): Promise<ImportCheck> {
@@ -198,7 +242,7 @@ function Choose(props: { busy: boolean; onChoose: (file: File | undefined) => vo
       <input
         id={id}
         type="file"
-        accept=".csv,text/csv"
+        accept=".csv,text/csv,.sta,.940,.mt940,.txt"
         disabled={props.busy}
         onChange={(event) => {
           props.onChoose(event.target.files?.[0]);
@@ -208,7 +252,8 @@ function Choose(props: { busy: boolean; onChoose: (file: File | undefined) => vo
       />
       <p className="hint">
         A CSV file in the app’s own format, with the columns Date, Account, Amount and Type, and
-        optionally Category, Payee, Note, Tags and Group. The project’s docs/import.md describes it.
+        optionally Category, Payee, Note, Tags and Group. Or a statement in MT940 from ABN AMRO. The
+        project’s docs/import.md describes both.
       </p>
     </div>
   );
@@ -224,6 +269,7 @@ function Checked(props: {
 }) {
   const { checked } = props;
   const rows = checked.rows.length;
+  const statement = checked.format === "mt940";
   return (
     <section className="checked" aria-label="Check of the file">
       <h2>
@@ -241,22 +287,36 @@ function Checked(props: {
           it and import again.
         </p>
       )}
-      {checked.errors > 0 ? (
+      {checked.errors > 0 && (
         <p className="error" role="alert">
           {checked.errors === 1 ? "1 row has an error" : `${checked.errors} rows have errors`}.
-          Nothing can be imported until the file is corrected. Correct it and choose it again.
+          {statement
+            ? " Nothing can be imported until they are solved. Create the missing accounts below, or save the rows as CSV, correct them and choose that file."
+            : " Nothing can be imported until the file is corrected. Correct it and choose it again."}
         </p>
-      ) : (
+      )}
+      {(checked.errors === 0 || statement) && (
         <div className="actions">
-          <button
-            type="button"
-            className="primary"
-            disabled={props.busy || checked.transactions === 0}
-            onClick={props.onImport}
-          >
-            {props.busy ? "Importing…" : `Import ${count(checked.transactions)}`}
-          </button>
-          {checked.transactions === 0 && (
+          {checked.errors === 0 && (
+            <button
+              type="button"
+              className="primary"
+              disabled={props.busy || checked.transactions === 0}
+              onClick={props.onImport}
+            >
+              {props.busy ? "Importing…" : `Import ${count(checked.transactions)}`}
+            </button>
+          )}
+          {statement && (
+            <button
+              type="button"
+              disabled={props.busy}
+              onClick={() => download(csvName(checked.fileName), csvOf(checked))}
+            >
+              Save as CSV
+            </button>
+          )}
+          {checked.errors === 0 && checked.transactions === 0 && (
             <span className="hint">Everything in the file is a possible duplicate.</span>
           )}
         </div>
@@ -276,65 +336,165 @@ function Checked(props: {
   );
 }
 
-/** Accounts that the file names but that do not exist, each of which the user can create. */
+/**
+ * Accounts that the file names but that do not exist, each of which the user can create. For a
+ * statement, the number can also be given to an account that exists.
+ */
 function MissingAccounts(props: { missing: Missing[]; onCreated: () => void }) {
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ name: string; use: boolean } | null>(null);
   if (props.missing.length === 0) {
     return null;
   }
+  const numbers = props.missing.every((missing) => missing.number);
+  const done = () => {
+    setOpen(null);
+    props.onCreated();
+  };
   return (
     <section className="missing" aria-labelledby="missing-accounts">
       <h3 id="missing-accounts">Accounts that are not in the app</h3>
       <p className="hint">
-        Create each account here, or correct its name in the file and choose the file again.
+        {numbers
+          ? "No account has the number of these statements. Create an account with the number, or give the number to an account that exists."
+          : "Create each account here, or correct its name in the file and choose the file again."}
       </p>
       <ul className="rows">
-        {props.missing.map((missing) => (
-          <li key={missing.name}>
-            <div className="row">
-              <span className="name">
-                {missing.name}
-                <small>
-                  {missing.rows === 1 ? "1 row" : `${missing.rows} rows`}
-                  {missing.firstDate && `, from ${formatDate(missing.firstDate)}`}
-                </small>
-              </span>
-              {open !== missing.name && (
-                <button type="button" onClick={() => setOpen(missing.name)}>
-                  Create account
-                </button>
+        {props.missing.map((missing) => {
+          const shown = open?.name === missing.name;
+          return (
+            <li key={missing.name}>
+              <div className="row">
+                <span className="name">
+                  {missing.number ? `Number ${missing.number}` : missing.name}
+                  <small>
+                    {missing.currency && `${missing.currency}, `}
+                    {missing.rows === 1 ? "1 row" : `${missing.rows} rows`}
+                    {missing.firstDate && `, from ${formatDate(missing.firstDate)}`}
+                  </small>
+                </span>
+                {!shown && (
+                  <span className="row-actions">
+                    <button
+                      type="button"
+                      onClick={() => setOpen({ name: missing.name, use: false })}
+                    >
+                      Create account
+                    </button>
+                    {missing.number && (
+                      <button
+                        type="button"
+                        onClick={() => setOpen({ name: missing.name, use: true })}
+                      >
+                        Use for an account
+                      </button>
+                    )}
+                  </span>
+                )}
+              </div>
+              {shown && !open.use && (
+                <NewAccount missing={missing} onCancel={() => setOpen(null)} onCreated={done} />
               )}
-            </div>
-            {open === missing.name && (
-              <NewAccount
-                missing={missing}
-                onCancel={() => setOpen(null)}
-                onCreated={() => {
-                  setOpen(null);
-                  props.onCreated();
-                }}
-              />
-            )}
-          </li>
-        ))}
+              {shown && open.use && missing.number && (
+                <UseAccount
+                  number={missing.number}
+                  currency={missing.currency ?? "EUR"}
+                  onCancel={() => setOpen(null)}
+                  onDone={done}
+                />
+              )}
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
 }
 
-/** The name comes from the file. The rest the file does not say, so the user chooses it. */
+/** Gives the number of a statement to an account in its currency that has no number. */
+function UseAccount(props: {
+  number: string;
+  currency: Currency;
+  onCancel: () => void;
+  onDone: () => void;
+}) {
+  const { lists, error } = useLists();
+  const offered = (lists?.accounts ?? []).filter(
+    (a) => a.currency === props.currency && !a.bankNumber && !a.archived,
+  );
+  const [chosen, setChosen] = useState<number | null>(null);
+  const account = offered.find((a) => a.id === chosen) ?? offered[0];
+  const save = useChange(
+    (id: number) => {
+      const version = offered.find((a) => a.id === id)!.version;
+      return call(
+        client.PATCH("/api/v1/accounts/{id}", {
+          params: { path: { id }, query: { version } },
+          body: { bankNumber: props.number },
+        }),
+      );
+    },
+    props.onDone,
+  );
+  return (
+    <form
+      className="new-account"
+      aria-label={`Number ${props.number} for an account`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (account) save.mutate(account.id);
+      }}
+    >
+      {lists && offered.length === 0 ? (
+        <p className="hint">Every account in {props.currency} already has a number.</p>
+      ) : (
+        <Field label="Account">
+          {(control) => (
+            <select
+              {...control}
+              value={account?.id ?? ""}
+              onChange={(event) => setChosen(Number(event.target.value))}
+            >
+              {offered.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      )}
+      <ErrorNote error={save.error ?? error} />
+      <div className="actions">
+        <button type="submit" className="primary" disabled={!account || save.isPending}>
+          Give it the number
+        </button>
+        <button type="button" className="quiet" onClick={props.onCancel}>
+          Cancel
+        </button>
+      </div>
+    </form>
+  );
+}
+
+/**
+ * For a CSV file, the name comes from the file and the rest the user chooses. For a statement,
+ * the number, the currency and the opening balance come from it, and the user names the account.
+ */
 function NewAccount(props: { missing: Missing; onCancel: () => void; onCreated: () => void }) {
-  const { name } = props.missing;
+  const { number } = props.missing;
+  const [name, setName] = useState(number ? "" : props.missing.name);
   const [type, setType] = useState<AccountType>("onBudget");
-  const [currency, setCurrency] = useState<Currency>("EUR");
-  const [opening, setOpening] = useState("0.00");
+  const [currency, setCurrency] = useState<Currency>(props.missing.currency ?? "EUR");
+  const [opening, setOpening] = useState(props.missing.openingBalance ?? "0.00");
   const [openingDate, setOpeningDate] = useState(props.missing.firstDate ?? today());
   const parsed = parseAmount(opening, true);
   const save = useChange(
     (openingBalance: string) =>
       call(
         client.POST("/api/v1/accounts", {
-          body: { name, currency, type, openingBalance, openingDate },
+          body: number
+            ? { name, currency, type, openingBalance, openingDate, bankNumber: number }
+            : { name, currency, type, openingBalance, openingDate },
         }),
       ),
     props.onCreated,
@@ -342,12 +502,25 @@ function NewAccount(props: { missing: Missing; onCancel: () => void; onCreated: 
   return (
     <form
       className="new-account"
-      aria-label={`New account ${name}`}
+      aria-label={`New account ${number ?? name}`}
       onSubmit={(event) => {
         event.preventDefault();
         if (parsed !== null) save.mutate(parsed);
       }}
     >
+      {number && (
+        <Field label="Name">
+          {(control) => (
+            <input
+              {...control}
+              required
+              autoFocus
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          )}
+        </Field>
+      )}
       <div className="pair">
         <Field label="Type">
           {(control) => (
@@ -365,6 +538,7 @@ function NewAccount(props: { missing: Missing; onCancel: () => void; onCreated: 
           {(control) => (
             <select
               {...control}
+              disabled={Boolean(number)}
               value={currency}
               onChange={(event) => setCurrency(event.target.value as Currency)}
             >
@@ -382,7 +556,11 @@ function NewAccount(props: { missing: Missing; onCancel: () => void; onCreated: 
           onChange={setOpening}
           parsed={parsed}
           currency={currency}
-          hint="The balance before the first row of the file. Use a minus for money you owe."
+          hint={
+            number
+              ? "The bank’s balance before the first statement of the file."
+              : "The balance before the first row of the file. Use a minus for money you owe."
+          }
         />
         <Field label="Opening date">
           {(control) => (
@@ -399,7 +577,7 @@ function NewAccount(props: { missing: Missing; onCancel: () => void; onCreated: 
       <ErrorNote error={save.error} />
       <div className="actions">
         <button type="submit" className="primary" disabled={parsed === null || save.isPending}>
-          Create {name}
+          {number ? "Create account" : `Create ${name}`}
         </button>
         <button type="button" className="quiet" onClick={props.onCancel}>
           Cancel
@@ -416,6 +594,7 @@ function Summary({ checked }: { checked: ImportCheck }) {
   const money = (amount: string, currency: Currency) => (
     <Money amount={amount} currency={currency} />
   );
+  const banks = checked.accounts.some((a) => a.bank);
   return (
     <div className="wide-table">
       <table className="import-summary">
@@ -431,6 +610,7 @@ function Summary({ checked }: { checked: ImportCheck }) {
             <th scope="col">Values</th>
             <th scope="col">Balance now</th>
             <th scope="col">After the import</th>
+            {banks && <th scope="col">At the bank</th>}
           </tr>
         </thead>
         <tbody>
@@ -445,6 +625,24 @@ function Summary({ checked }: { checked: ImportCheck }) {
               <td>{money(a.values, a.currency)}</td>
               <td>{money(a.balanceNow, a.currency)}</td>
               <td>{money(a.balanceAfter, a.currency)}</td>
+              {banks && (
+                <td>
+                  {a.bank && (
+                    <>
+                      {money(a.bank.balance, a.currency)}
+                      <small>on {formatDate(a.bank.date)}</small>
+                      {a.bank.difference === "0.00" ? (
+                        <small className="matches">matches the bank</small>
+                      ) : (
+                        <small className="problem">
+                          The app has {money(a.bank.appBalance, a.currency)} then, a difference
+                          of {money(a.bank.difference, a.currency)}
+                        </small>
+                      )}
+                    </>
+                  )}
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -565,9 +763,10 @@ function Rows(props: {
               </tr>
             </thead>
             <tbody>
-              {shown.slice(0, limit).map((row) => (
+              {/* An added side of a transfer shares the line of its entry. */}
+              {shown.slice(0, limit).map((row, at) => (
                 <RowOfFile
-                  key={row.line}
+                  key={at}
                   row={row}
                   busy={props.busy}
                   onToggle={(on) => props.onToggle(unit(row), on)}
@@ -620,6 +819,7 @@ function RowOfFile(props: { row: Row; busy: boolean; onToggle: (on: boolean) => 
         ) : row.newNames ? (
           <small>new names</small>
         ) : null}
+        {row.added && <small className="added">added: other side of the transfer</small>}
       </td>
     </tr>
   );

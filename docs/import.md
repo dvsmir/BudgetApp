@@ -1,6 +1,6 @@
 # Import format
 
-The app imports transactions from CSV files in one format of its own, described here. A bank statement, a spreadsheet or any other export is converted into this format first, by hand or by an AI, and then imported on the Import page (Transactions → Import).
+The app imports transactions from CSV files in one format of its own, described here. A bank statement, a spreadsheet or any other export is converted into this format first, by hand or by an AI, and then imported on the Import page (Transactions → Import). Statements of ABN AMRO in MT940 are imported as they are. The last section, [MT940 from ABN AMRO](#mt940-from-abn-amro), describes how.
 
 This document is written so that it can be handed to an AI together with an export: it says everything needed to write a file that passes the check, apart from choosing the categories.
 
@@ -140,3 +140,87 @@ The check shows every error at its line and column. The ones met most often when
 - Name the account of each row as it is called in the app. A bank statement usually covers one account.
 - Payments between the household's own accounts are transfers, not income and expenses. Find both sides, in the same or in another export, and give them the same group.
 - Leave out balances, card numbers and booking codes. Put what helps to recognise the transaction in the Payee and the Note.
+
+## MT940 from ABN AMRO
+
+In ABN AMRO's internet banking, download the transactions of an account in the format MT940. The file ends in `.STA` and holds one statement per day. Choose it on the Import page like a CSV file. The page recognises MT940 by its content, not by its name, and reads it in UTF-8 or in Windows-1252. The page turns each entry into a row of the CSV format above, and then checks those rows as it checks a CSV file. Everything in this document applies to them.
+
+### The account of a statement
+
+Each account has an optional **bank account number**, on its page in the app. A statement belongs to the account with its number. An IBAN and the bank's own number of the account are the same: `NL91 ABNA 0417 1643 00` and `417164300` both match a statement with `:25:417164300`. Spaces, dots and letter case do not count. Two accounts cannot have one number.
+
+When no account has the number, the Import page lists the number with its currency, its rows and the opening balance of the earliest statement. **Create account** creates an account with that number. Its name and type are for you to choose. Its currency, opening balance and opening date come from the statement, so that the balances of the app and the bank agree. **Use for an account** gives the number to an account in that currency that has none yet. Then the page checks the file again.
+
+A statement in another currency than its account's is an error, and so is a statement of an archived account.
+
+### Payee and note
+
+The description of each entry gives the payee and the note. For a transfer or a direct debit, the payee is the name of the other party and the note is its description. For a card payment, the payee is the shop and the note is its place. For the bank's own costs, the payee is the bank and the note lists what it charged. Card numbers, references and booking codes are left out.
+
+ABN AMRO wraps long descriptions at a fixed width, also inside words, and drops a space that falls on the wrap. So a name can read "AMAZONEU SARL". It reads the same way every time, so learning and duplicates still work. You can rename the payee of a transaction afterwards.
+
+### Type and category: "To sort"
+
+A statement does not say what money was for. Each row gets the type and the category of the latest transaction in the app with the same payee. Payees count as the same when they differ only in letter case, digits and punctuation: "ALBERT HEIJN 1234" and "Albert Heijn 5678" are one payee.
+
+- Money out becomes an expense in the category of that transaction's largest expense.
+- Money in becomes income in its income category, or a refund in its expense category when the payee is one you pay, such as a shop that returns money.
+- A category that is archived, or is "To sort", is skipped, and the transaction before it counts.
+
+A row whose payee has no usable history, or that has no payee, is an expense or income in the category **"To sort"**. The import creates "To sort" when it is missing. After the import, give the transactions in "To sort" their real category in the app. The next import learns from that, so fewer rows land in "To sort" each time. The check shows every category before anything is saved.
+
+### Transfers between own accounts
+
+An entry whose other party's IBAN is the number of another account in the app is a transfer with that account, not income or an expense. When the file also holds the statement of that account, the two sides are paired: the opposite amount, at most 5 days apart, the nearest date first. Otherwise the check adds the other side in the other account, with the same date and the line of the entry, and marks it "added: other side of the transfer". Both accounts must then have the same currency.
+
+A transfer gets the category of the latest transfer between the same two accounts, when such a transfer can have one. Give a transfer to a loan or an asset a category once, and later ones follow it.
+
+When the statement of the other account comes later, the transfer is already there. Its entry is then a possible duplicate: an existing transfer between the same accounts with the same amount, whose date in the statement's account is at most 5 days away. Statements that overlap find each other's entries as possible duplicates too, as for CSV.
+
+### The bank's balance
+
+For each account, the summary shows the closing balance of its latest statement in the file, and whether the account would have the same balance at the end of that date after the import. A difference means that the app misses transactions before the statement, or has some that the bank does not. It does not stop the import.
+
+### Saving as CSV
+
+**Save as CSV** writes the rows of the check as a CSV file in the format above, without the possible duplicates that are skipped. Change categories or anything else in a spreadsheet, and import that file instead. Without changes, it imports the same transactions as the statement.
+
+### Example
+
+This made-up file is a statement of "Joint EUR", whose number is `NL91 ABNA 0417 1643 00`. The app also has "Savings", whose number is `NL02 ABNA 0123 4567 89`.
+
+```mt940
+ABNANL2A
+940
+ABNANL2A
+:20:ABN AMRO BANK NV
+:25:417164300
+:28:00001/1
+:60F:C241202EUR120,00
+:61:2412031203D42,1N426NONREF
+:86:BEA, GOOGLE PAY                  ALBERT HEIJN 1234,PAS123
+NR:AB123456, 03.12.24/14:33      AMSTERDAM
+:61:2412031203D500,NTRFNONREF
+:86:/TRTP/SEPA OVERBOEKING/IBAN/NL02ABNA0123456789/BIC/ABNANL2A/NAME/J DE V
+RIES/REMI/Saving/EREF/NOTPROVIDED
+:61:2412041204C1000,N658NONREF
+:86:/TRTP/SEPA OVERBOEKING/IBAN/NL44RABO0987654321/BIC/RABONL2U/NAME/ACME B
+.V./REMI/Salary December/EREF/NOTPROVIDED
+:61:2412041204D3,95N526NONREF
+:86:ABN AMRO BANK N.V.               BASISPAKKET BETALEN         3,95
+:62F:C241204EUR573,95
+-
+```
+
+Without history, it becomes these rows:
+
+```csv
+Date,Account,Amount,Type,Category,Payee,Note,Tags,Group
+2024-12-03,Joint EUR,-42.10,expense,To sort,ALBERT HEIJN 1234,AMSTERDAM,,
+2024-12-03,Joint EUR,-500.00,transfer,,,Saving,,T11
+2024-12-03,Savings,500.00,transfer,,,,,T11
+2024-12-04,Joint EUR,1000.00,income,To sort,ACME B.V.,Salary December,,
+2024-12-04,Joint EUR,-3.95,expense,To sort,ABN AMRO BANK N.V.,"BASISPAKKET BETALEN 3,95",,
+```
+
+The third row is the added side of the transfer to "Savings". With an opening balance of 120.00 on 2024-12-02, "Joint EUR" has 573.95 after the import, which matches the bank.

@@ -878,8 +878,10 @@ async fn missing_accounts_are_listed_and_never_created() {
     assert_eq!(
         checked["missingAccounts"],
         json!([
-            { "name": "Emergency fund", "rows": 2, "firstDate": "2026-01-02" },
-            { "name": "Gift card", "rows": 1, "firstDate": "2026-01-03" },
+            { "name": "Emergency fund", "rows": 2, "firstDate": "2026-01-02", "number": null,
+              "currency": null, "openingBalance": null },
+            { "name": "Gift card", "rows": 1, "firstDate": "2026-01-03", "number": null,
+              "currency": null, "openingBalance": null },
         ])
     );
     has_error(
@@ -902,7 +904,8 @@ async fn missing_accounts_are_listed_and_never_created() {
     let checked = check(&s.app, body).await;
     assert_eq!(
         checked["missingAccounts"],
-        json!([{ "name": "Gift card", "rows": 1, "firstDate": "2026-01-03" }])
+        json!([{ "name": "Gift card", "rows": 1, "firstDate": "2026-01-03", "number": null,
+                 "currency": null, "openingBalance": null }])
     );
     assert!(errors(&checked, 2).is_empty());
     assert!(

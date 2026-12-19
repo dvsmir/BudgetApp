@@ -1825,6 +1825,13 @@
             "$ref": "#/components/schemas/Amount",
             "description": "The opening balance and all entries together."
           },
+          "bankNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The IBAN or the bank's own number of the account, without spaces, in capitals."
+          },
           "currency": {
             "$ref": "#/components/schemas/Currency"
           },
@@ -1863,6 +1870,13 @@
               "boolean",
               "null"
             ]
+          },
+          "bankNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An empty text removes the number."
           },
           "currency": {
             "oneOf": [
@@ -1938,6 +1952,17 @@
           },
           "balanceNow": {
             "$ref": "#/components/schemas/Amount"
+          },
+          "bank": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BankBalance",
+                "description": "For an MT940 file."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "currency": {
             "$ref": "#/components/schemas/Currency"
@@ -2049,6 +2074,33 @@
           }
         },
         "additionalProperties": false
+      },
+      "BankBalance": {
+        "type": "object",
+        "description": "The bank's balance at the end of the latest statement of an account in the file.",
+        "required": [
+          "date",
+          "balance",
+          "appBalance",
+          "difference"
+        ],
+        "properties": {
+          "appBalance": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The account's balance at the end of that date after the import."
+          },
+          "balance": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The closing balance of the statement."
+          },
+          "date": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "difference": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The bank's balance minus the app's. Zero when they match."
+          }
+        }
       },
       "Budget": {
         "type": "object",
@@ -2245,7 +2297,8 @@
           "errors",
           "duplicate",
           "included",
-          "newNames"
+          "newNames",
+          "added"
         ],
         "properties": {
           "accountId": {
@@ -2254,6 +2307,10 @@
               "null"
             ],
             "format": "int64"
+          },
+          "added": {
+            "type": "boolean",
+            "description": "The other side of a transfer, which the file does not have. It has the line of the\nentry before it."
           },
           "duplicate": {
             "type": "boolean",
@@ -2749,6 +2806,7 @@
         "description": "What importing a file would do. Nothing is saved by a check.",
         "required": [
           "fileName",
+          "format",
           "accounts",
           "newCategories",
           "newTags",
@@ -2792,6 +2850,9 @@
                 "type": "null"
               }
             ]
+          },
+          "format": {
+            "$ref": "#/components/schemas/ImportFormat"
           },
           "lastDate": {
             "oneOf": [
@@ -2862,6 +2923,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "ImportFormat": {
+        "type": "string",
+        "description": "How the file was read: by its content, not its name.",
+        "enum": [
+          "csv",
+          "mt940"
+        ]
       },
       "ImportResult": {
         "type": "object",
@@ -2985,6 +3054,17 @@
           "rows"
         ],
         "properties": {
+          "currency": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Currency",
+                "description": "For a statement: the currency of its balances."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "firstDate": {
             "oneOf": [
               {
@@ -2997,7 +3077,25 @@
           },
           "name": {
             "type": "string",
-            "description": "As first written in the file."
+            "description": "As first written in the file. For a statement, its number."
+          },
+          "number": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a statement: the bank account number for the new account."
+          },
+          "openingBalance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "For a statement: the opening balance of the earliest statement of the number."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "rows": {
             "type": "integer",
@@ -3087,6 +3185,13 @@
           "openingDate"
         ],
         "properties": {
+          "bankNumber": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An IBAN or the bank's own number. Spaces and dots do not count."
+          },
           "currency": {
             "$ref": "#/components/schemas/Currency"
           },

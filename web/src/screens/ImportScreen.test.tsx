@@ -29,6 +29,7 @@ function row(line: number, values: string, changes: Partial<Row> = {}): Row {
     included: false,
     newNames: false,
     recorded: null,
+    added: false,
     ...changes,
   };
 }
@@ -37,6 +38,7 @@ function row(line: number, values: string, changes: Partial<Row> = {}): Row {
 function checkOf(changes: Partial<ImportCheck> = {}): ImportCheck {
   return {
     fileName: "march.csv",
+    format: "csv",
     firstDate: "2026-03-02",
     lastDate: "2026-03-05",
     accounts: [
@@ -52,6 +54,7 @@ function checkOf(changes: Partial<ImportCheck> = {}): ImportCheck {
         values: "0.00",
         balanceNow: "1000.00",
         balanceAfter: "3457.90",
+        bank: null,
       },
     ],
     newCategories: [{ name: "Bikes", type: "expense" }],
@@ -365,7 +368,16 @@ function missingFund() {
           checkOf({
             rows,
             errors: 2,
-            missingAccounts: [{ name: "Emergency fund", rows: 2, firstDate: "2026-01-02" }],
+            missingAccounts: [
+              {
+                name: "Emergency fund",
+                rows: 2,
+                firstDate: "2026-01-02",
+                number: null,
+                currency: null,
+                openingBalance: null,
+              },
+            ],
           }),
         ];
   };

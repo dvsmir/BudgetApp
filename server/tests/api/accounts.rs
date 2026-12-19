@@ -231,3 +231,127 @@ async fn only_unused_accounts_can_be_deleted() {
     assert_eq!(app.refused("DELETE", &path, Value::Null).await.0, 404);
     app.check().await;
 }
+
+#[tokio::test]
+async fn bank_account_numbers() {
+    let app = App::new().await;
+    let joint = json!({
+        "name": "Joint EUR", "currency": "EUR", "type": "onBudget",
+        "openingBalance": "0", "openingDate": "2026-01-01", "bankNumber": "nl91 abna 0417 1643 00",
+    });
+    let joint = app.post("/accounts", joint).await;
+    assert_eq!(joint["bankNumber"], "NL91ABNA0417164300");
+    let joint = id(&joint);
+    let other = app.account("Other", "EUR", "onBudget", "0").await;
+    assert_eq!(app.find_account(other).await["bankNumber"], Value::Null);
+
+    // The domestic number inside the IBAN is the same number.
+    let path = format!("/accounts/{other}?version=1");
+    let reply = app
+        .call("PATCH", &path, json!({ "bankNumber": "417164300" }))
+        .await;
+    assert_eq!(reply.status.as_u16(), 422);
+    assert_eq!(reply.body["field"], "bankNumber");
+    let message = reply.body["message"].as_str().unwrap();
+    assert!(message.contains("\"Joint EUR\""), "{message}");
+    let taken = json!({
+        "name": "New", "currency": "EUR", "type": "onBudget",
+        "openingBalance": "0", "openingDate": "2026-01-01", "bankNumber": "0417164300",
+    });
+    assert_eq!(
+        app.refused("POST", "/accounts", taken).await.2,
+        "bankNumber"
+    );
+    assert_eq!(app.get("/accounts").await.as_array().unwrap().len(), 2);
+
+    let (status, _, field) = app
+        .refused("PATCH", &path, json!({ "bankNumber": "NL91-ABNA" }))
+        .await;
+    assert_eq!((status, field.as_str()), (422, "bankNumber"));
+    let reply = app
+        .call("PATCH", &path, json!({ "bankNumber": "NL91-ABNA" }))
+        .await;
+    assert!(
+        reply.body["message"]
+            .as_str()
+            .unwrap()
+            .contains("only letters and digits")
+    );
+
+    // Saving an account with its own number again is not a conflict.
+    let mine = format!("/accounts/{joint}?version=1");
+    let same = app
+        .ok(
+            "PATCH",
+            &mine,
+            json!({ "bankNumber": "NL91ABNA0417164300" }),
+        )
+        .await;
+    assert_eq!(same["bankNumber"], "NL91ABNA0417164300");
+
+    // Removing the number keeps the account's entries.
+    let salary = app.category("income", "Salary").await;
+    app.simple("income", joint, "2026-02-01", "100", salary)
+        .await;
+    let mine = format!("/accounts/{joint}?version=2");
+    let cleared = app.ok("PATCH", &mine, json!({ "bankNumber": "" })).await;
+    assert_eq!(cleared["bankNumber"], Value::Null);
+    assert_eq!(cleared["balance"], "100.00");
+    // Now the other account can have it.
+    let given = app
+        .ok("PATCH", &path, json!({ "bankNumber": "417164300" }))
+        .await;
+    assert_eq!(given["bankNumber"], "417164300");
+    app.check().await;
+}
+
+#[tokio::test]
+async fn used_and_archived_accounts_can_get_a_number() {
+    let app = App::new().await;
+    let main = app.account("Main", "EUR", "onBudget", "0").await;
+    let salary = app.category("income", "Salary").await;
+    app.simple("income", main, "2026-02-01", "100", salary)
+        .await;
+    let path = format!("/accounts/{main}?version=1");
+    let used = app
+        .ok("PATCH", &path, json!({ "bankNumber": "123456789" }))
+        .await;
+    assert_eq!(
+        (used["used"].clone(), used["bankNumber"].clone()),
+        (json!(true), json!("123456789"))
+    );
+
+    let path = format!("/accounts/{main}?version=2");
+    app.ok("PATCH", &path, json!({ "archived": true })).await;
+    let path = format!("/accounts/{main}?version=3");
+    let archived = app
+        .ok(
+            "PATCH",
+            &path,
+            json!({ "bankNumber": "NL02RABO0123456789" }),
+        )
+        .await;
+    assert_eq!(archived["archived"], true);
+    assert_eq!(archived["bankNumber"], "NL02RABO0123456789");
+}
+
+#[tokio::test]
+async fn two_accounts_saved_at_once_cannot_share_a_number() {
+    let app = App::new().await;
+    let body = |name: &str| {
+        json!({
+            "name": name, "currency": "EUR", "type": "onBudget",
+            "openingBalance": "0", "openingDate": "2026-01-01", "bankNumber": "417164300",
+        })
+    };
+    let (a, b) = tokio::join!(
+        app.call("POST", "/accounts", body("A")),
+        app.call("POST", "/accounts", body("B"))
+    );
+    let statuses = [a.status.as_u16(), b.status.as_u16()];
+    assert!(
+        statuses.contains(&201) && statuses.contains(&422),
+        "{statuses:?}"
+    );
+    assert_eq!(app.get("/accounts").await.as_array().unwrap().len(), 1);
+}

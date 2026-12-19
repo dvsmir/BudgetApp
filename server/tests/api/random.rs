@@ -42,7 +42,10 @@ struct Model {
     accounts: Vec<i64>,
     balances: Vec<i64>,
     saved: Vec<Saved>,
-    expense: [i64; 2],
+    /// Food, Pets and "To sort", which only MT940 files use.
+    expense: [i64; 3],
+    /// The bank account number of each account.
+    numbers: Vec<String>,
     /// On-budget opening balances by currency.
     opened: [i64; 3],
     assigned: HashMap<Place, i64>,
@@ -62,7 +65,8 @@ async fn run(seed: u64) {
         accounts: vec![],
         balances: vec![],
         saved: vec![],
-        expense: [0; 2],
+        expense: [0; 3],
+        numbers: vec![],
         opened: [0; 3],
         assigned: HashMap::new(),
     };
@@ -71,7 +75,13 @@ async fn run(seed: u64) {
             let opening = m.random.random_range(-100_000..1_000_000);
             let name = format!("Account {}", m.accounts.len());
             let account = m.app.account(&name, currency, kind, &text(opening)).await;
+            let number = format!("70{}", m.accounts.len());
+            let path = format!("/accounts/{account}?version=1");
+            m.app
+                .ok("PATCH", &path, json!({ "bankNumber": number }))
+                .await;
             m.accounts.push(account);
+            m.numbers.push(number);
             m.balances.push(opening);
             if kind == "onBudget" {
                 m.opened[index] += opening;
@@ -85,16 +95,19 @@ async fn run(seed: u64) {
     m.expense = [
         m.app.category("expense", "Food").await,
         m.app.category("expense", "Pets").await,
+        m.app.category("expense", "To sort").await,
     ];
+    m.app.category("income", "To sort").await;
     let tags = [m.app.tag("Trip").await, m.app.tag("House").await];
 
     let start = json!({ "month": month(FIRST), "expected": null });
     m.app.ok("PUT", "/budget/first-month", start).await;
 
     for step in 0..200 {
-        match m.random.random_range(0..16) {
+        match m.random.random_range(0..18) {
             0..=1 => m.delete().await,
             14..=15 => m.import(step).await,
+            16..=17 => m.mt940(step).await,
             2 => m.state_value().await,
             3..=5 => m.transfer().await,
             6..=8 => m.transaction(income, tags).await,
@@ -306,6 +319,80 @@ impl Model {
         let include: Vec<usize> = (2..rows.len() + 2).collect();
         let file = json!({ "fileName": "random.csv", "content": content, "include": include });
         let checked = self.app.post("/imports/check", file.clone()).await;
+        assert_eq!(checked["errors"], 0, "{checked:#}");
+        let mut file = file;
+        file["fingerprint"] = checked["fingerprint"].clone();
+        let imported = self.app.post("/imports", file).await;
+        self.apply(&effect, 1);
+        self.saved.push(Saved {
+            path: format!("/imports/{}", id(&imported)),
+            version: 1,
+            effect,
+        });
+        self.compare().await;
+    }
+
+    /// Imports the MT940 statement of an on-budget account, sometimes with the statement of the
+    /// other on-budget account of its currency. Its payees are new, so its income and expenses
+    /// are in "To sort", and its transfers are with the other account.
+    async fn mt940(&mut self, step: usize) {
+        let currency = self.random.random_range(0..3);
+        let side = self.random.random_range(0..2);
+        let (own, other) = (currency * 3 + side, currency * 3 + 1 - side);
+        let both = self.random.random_range(0..2) == 0;
+        let mut effect = Effect {
+            currency,
+            ..Effect::default()
+        };
+        let (mut mine, mut theirs) = (vec![], vec![]);
+        for unit in 0..self.random.random_range(1..=4) {
+            let date = self.date();
+            let amount = self.random.random_range(1..100_000);
+            // Learning ignores digits, so the payee of each row has its own letters.
+            let payee = format!("Kiosk {}", letters(step * 10 + unit));
+            match self.random.random_range(0..4) {
+                0 => {
+                    let signed = if self.random.random_range(0..2) == 0 {
+                        -amount
+                    } else {
+                        amount
+                    };
+                    let iban = |number: &str| {
+                        format!("/TRTP/SEPA OVERBOEKING/IBAN/{number}/NAME/ME/REMI/Saving/EREF/X")
+                    };
+                    mine.push((date.clone(), signed, iban(&self.numbers[other])));
+                    if both {
+                        theirs.push((date.clone(), -signed, iban(&self.numbers[own])));
+                    }
+                    for (account, amount) in [(own, signed), (other, -signed)] {
+                        effect.balances.push((account, amount));
+                        effect.budget(None, currency, &date, amount);
+                    }
+                }
+                1 => {
+                    mine.push((date.clone(), amount, format!("{payee}  Payment")));
+                    effect.balances.push((own, amount));
+                    effect.income += amount;
+                    effect.budget(None, currency, &date, amount);
+                }
+                _ => {
+                    mine.push((date.clone(), -amount, format!("{payee}  Payment")));
+                    effect.balances.push((own, -amount));
+                    effect.spending += amount;
+                    effect.budget(Some(2), currency, &date, -amount);
+                }
+            }
+        }
+        let code = CURRENCIES[currency];
+        let mut content = statement(&self.numbers[own], code, &mine);
+        if !theirs.is_empty() {
+            content.push_str(&statement(&self.numbers[other], code, &theirs));
+        }
+        // Whatever the check takes for a duplicate is imported too, so that the model holds.
+        let include: Vec<usize> = (1..=content.lines().count()).collect();
+        let file = json!({ "fileName": "random.sta", "content": content, "include": include });
+        let checked = self.app.post("/imports/check", file.clone()).await;
+        assert_eq!(checked["format"], "mt940");
         assert_eq!(checked["errors"], 0, "{checked:#}");
         let mut file = file;
         file["fingerprint"] = checked["fingerprint"].clone();
@@ -537,6 +624,47 @@ impl Effect {
             _ => self.loose.push((currency, amount)),
         }
     }
+}
+
+/// Digits written as letters, such as `bc` for 12.
+fn letters(number: usize) -> String {
+    let digits = number.to_string();
+    digits
+        .bytes()
+        .map(|d| char::from(b'a' + d - b'0'))
+        .collect()
+}
+
+/// An MT940 statement of an account that opens with zero, with entries of a date, an amount in
+/// hundredths, and a description.
+fn statement(number: &str, currency: &str, entries: &[(String, i64, String)]) -> String {
+    let short = |date: &str| date.replace('-', "")[2..].to_owned();
+    let amount = |minor: i64| {
+        let mark = if minor < 0 { "D" } else { "C" };
+        format!("{mark}{},{:02}", minor.abs() / 100, minor.abs() % 100)
+    };
+    let mut text = format!(":20:STATEMENT\n:25:{number}\n:60F:C251231{currency}0,\n");
+    for (date, minor, description) in entries {
+        let date = short(date);
+        let mark = amount(*minor);
+        text.push_str(&format!(
+            ":61:{date}{}{mark}NTRFNONREF\n:86:{description}\n",
+            &date[2..]
+        ));
+    }
+    let sum = entries.iter().map(|e| e.1).sum::<i64>();
+    let last = entries
+        .iter()
+        .map(|e| short(&e.0))
+        .max()
+        .unwrap_or_default();
+    let closing = amount(sum);
+    text.push_str(&format!(
+        ":62F:{}{last}{currency}{}\n-\n",
+        &closing[..1],
+        &closing[1..]
+    ));
+    text
 }
 
 fn month(number: u32) -> String {

@@ -4,6 +4,7 @@ pub mod accounts;
 pub mod api;
 pub mod auth;
 pub mod backup;
+pub mod bank_number;
 pub mod budget;
 pub mod categories;
 pub mod category_groups;

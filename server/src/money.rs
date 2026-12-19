@@ -33,6 +33,19 @@ pub enum Currency {
 
 impl Currency {
     pub const ALL: [Self; 3] = [Self::Eur, Self::Usd, Self::Rub];
+
+    /// The ISO code, such as `EUR`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Eur => "EUR",
+            Self::Usd => "USD",
+            Self::Rub => "RUB",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.code() == code)
+    }
 }
 
 /// A number of hundredths of a currency unit. Decimal text such as `"1234.56"` in the API.
@@ -138,12 +151,7 @@ pub struct Money {
 
 impl fmt::Display for Money {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let code = match self.currency {
-            Currency::Eur => "EUR",
-            Currency::Usd => "USD",
-            Currency::Rub => "RUB",
-        };
-        write!(f, "{} {code}", self.amount)
+        write!(f, "{} {}", self.amount, self.currency.code())
     }
 }
 

@@ -22,6 +22,10 @@ converted. Every total, budget and graph is shown per currency.
   app's own, described in [docs/import.md](docs/import.md). That description is written so that it
   can be given to an AI together with an export. The whole file is checked before anything is saved,
   and an import can be undone as a whole.
+- **MT940 from ABN AMRO.** Bank statements are imported as they are. Accounts are found by their
+  bank account number, categories are learned from earlier transactions with the same payee, and
+  transfers between your own accounts are found by IBAN. What history does not explain is put in
+  "To sort".
 - **Users.** Each person logs in with a name and a password. Users are created with a command in the
   container, and there is no sign-up page. Everyone sees and changes the same data.
 - **Backups.** A copy of the database every day. The latest 30 are kept.
@@ -46,7 +50,7 @@ settings, how to install the certificate, backups and upgrades.
 | --- | --- |
 | [docs/operations.md](docs/operations.md) | Running the app: start, settings, users, certificate, backups, upgrade |
 | [docs/development.md](docs/development.md) | Building and testing, and how the dashboard is calculated |
-| [docs/import.md](docs/import.md) | The CSV format for imports |
+| [docs/import.md](docs/import.md) | The CSV format for imports, and MT940 from ABN AMRO |
 | [docs/style.md](docs/style.md) | Colors, fonts and components |
 | [openspec/specs/](openspec/specs/) | What the app does, as requirements with scenarios |
 | [api/openapi.json](api/openapi.json) | The HTTP API |

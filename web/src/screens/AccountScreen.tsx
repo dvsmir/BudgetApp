@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { type Account, type AccountType, call, client, type Currency } from "../api";
+import { type Account, ApiError, type AccountType, call, client, type Currency } from "../api";
 import { today } from "../dates";
 import { useChange, useFreshCopy, useLists } from "../data";
 import { parseAmount } from "../money";
@@ -101,13 +101,14 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
   const [type, setType] = useState<AccountType>(base?.type ?? "onBudget");
   const [opening, setOpening] = useState(base?.openingBalance ?? "");
   const [openingDate, setOpeningDate] = useState(base?.openingDate ?? today());
+  const [bankNumber, setBankNumber] = useState(base?.bankNumber ?? "");
   const parsed = parseAmount(opening, true);
   const fixed = account?.used ?? false;
 
   const at = base && { path: { id: base.id }, query: { version: base.version } };
   const save = useChange(
     (openingBalance: string) => {
-      const body = { name, currency, type, openingBalance, openingDate };
+      const body = { name, currency, type, openingBalance, openingDate, bankNumber };
       return at
         ? call(client.PATCH("/api/v1/accounts/{id}", { params: at, body }))
         : call(client.POST("/api/v1/accounts", { body }));
@@ -124,6 +125,9 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
     () => navigate("/accounts"),
   );
   const busy = save.isPending || archive.isPending || remove.isPending;
+  // A problem with the number is shown beside it, the others below the form.
+  const numberError =
+    save.error instanceof ApiError && save.error.field === "bankNumber" ? save.error : null;
 
   return (
     <form
@@ -197,7 +201,30 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
           )}
         </Field>
       </div>
-      <ErrorNote error={save.error ?? archive.error ?? remove.error} onReload={onReload} />
+      <Field
+        label="Bank account number"
+        hint="Optional. The IBAN, or the number the bank uses, so that its statements find this account."
+      >
+        {(control) => (
+          <input
+            {...control}
+            value={bankNumber}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={numberError ? true : undefined}
+            onChange={(event) => setBankNumber(event.target.value)}
+          />
+        )}
+      </Field>
+      {numberError && (
+        <p className="problem" role="alert">
+          {numberError.message}
+        </p>
+      )}
+      <ErrorNote
+        error={(numberError ? null : save.error) ?? archive.error ?? remove.error}
+        onReload={onReload}
+      />
       <div className="actions">
         <button type="submit" className="primary" disabled={parsed === null || busy}>
           {account ? "Save" : "Add account"}

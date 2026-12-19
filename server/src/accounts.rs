@@ -4,9 +4,11 @@ use axum::Extension;
 use axum::extract::State;
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
+use sqlx::SqliteConnection;
 use utoipa::ToSchema;
 
 use crate::auth::User;
+use crate::bank_number;
 use crate::date::Day;
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody, name_taken};
@@ -34,6 +36,8 @@ pub struct Account {
     r#type: AccountType,
     opening_balance: Amount,
     opening_date: Day,
+    /// The IBAN or the bank's own number of the account, without spaces, in capitals.
+    bank_number: Option<String>,
     /// The opening balance and all entries together.
     balance: Amount,
     archived: bool,
@@ -51,6 +55,10 @@ pub struct NewAccount {
     r#type: AccountType,
     opening_balance: Amount,
     opening_date: Day,
+    /// An IBAN or the bank's own number. Spaces and dots do not count.
+    #[serde(default)]
+    #[schema(required = false)]
+    bank_number: Option<String>,
 }
 
 /// The fields to change.
@@ -63,6 +71,8 @@ pub struct AccountChange {
     opening_balance: Option<Amount>,
     opening_date: Option<Day>,
     archived: Option<bool>,
+    /// An empty text removes the number.
+    bank_number: Option<String>,
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -73,7 +83,8 @@ pub struct ValueUpdate {
     value: Amount,
 }
 
-const SELECT: &str = "SELECT a.id, a.name, a.currency, a.type, a.archived, a.version,
+const SELECT: &str =
+    "SELECT a.id, a.name, a.currency, a.type, a.archived, a.version, a.bank_number,
         o.amount AS opening_balance, o.date AS opening_date,
         (SELECT sum(amount) FROM transactions WHERE account_id = a.id) AS balance,
         (SELECT count(*) FROM transactions WHERE account_id = a.id) > 1 AS used
@@ -125,6 +136,9 @@ pub async fn add_account(
     .fetch_one(&mut *tx)
     .await
     .map_err(name_taken)?;
+    if let Some(number) = &input.bank_number {
+        set_bank_number(&mut tx, id, number).await?;
+    }
     ledger::add_opening(
         &mut tx,
         user.id,
@@ -184,12 +198,43 @@ pub async fn change_account(
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;
+    if let Some(number) = &input.bank_number {
+        set_bank_number(&mut tx, id, number).await?;
+    }
     if input.opening_balance.is_some() || input.opening_date.is_some() {
         let date = input.opening_date.as_ref();
         ledger::change_opening(&mut tx, id, date, input.opening_balance).await?;
     }
     tx.commit().await?;
     Ok(axum::Json(find(&db, id).await?))
+}
+
+/// Gives an account a bank account number, or removes it for an empty text. No two accounts
+/// have the same number. Writes are one at a time, so the check cannot miss another write.
+async fn set_bank_number(conn: &mut SqliteConnection, id: i64, input: &str) -> ApiResult<()> {
+    let shown = bank_number::normalise(input).map_err(|m| ApiError::invalid("bankNumber", m))?;
+    let key = shown.as_deref().map(bank_number::key);
+    if let Some(key) = &key {
+        let holder: Option<String> =
+            sqlx::query_scalar("SELECT name FROM accounts WHERE bank_number_key = ? AND id <> ?")
+                .bind(key)
+                .bind(id)
+                .fetch_optional(&mut *conn)
+                .await?;
+        if let Some(holder) = holder {
+            return Err(ApiError::invalid(
+                "bankNumber",
+                format!("The account \"{holder}\" has this number."),
+            ));
+        }
+    }
+    sqlx::query("UPDATE accounts SET bank_number = ?, bank_number_key = ? WHERE id = ?")
+        .bind(shown)
+        .bind(key)
+        .bind(id)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Delete an account that has only an opening balance.
