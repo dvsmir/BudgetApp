@@ -46,7 +46,7 @@ export class FakeServer {
   imports: Import[] = [];
   transfers: Transfer[] = [];
   /** Answers to changes at these paths, by method and path, such as `POST /imports`. */
-  answers: Record<string, (body: any) => [number, unknown]> = {};
+  answers: Record<string, (body: any) => [number, unknown] | Promise<[number, unknown]>> = {};
   /** Addresses of what was read, in order. */
   read: string[] = [];
   /** Changes that arrived, in order. */
@@ -91,7 +91,7 @@ export class FakeServer {
     }
     const answer = this.answers[`${method} ${path}`];
     if (answer) {
-      const [status, reply] = answer(body);
+      const [status, reply] = await answer(body);
       return status === 204 ? new Response(null, { status }) : json(status, reply);
     }
     if (path === "/categories") {

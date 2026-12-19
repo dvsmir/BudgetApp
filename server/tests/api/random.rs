@@ -334,8 +334,11 @@ impl Model {
 
     /// Imports the MT940 statement of an on-budget account, sometimes with the statement of the
     /// other on-budget account of its currency. Its payees are new, so its income and expenses
-    /// are in "To sort", and its transfers are with the other account.
+    /// are in "To sort", and its transfers are with the other account. Some rows are sorted on
+    /// the Import page: money out into an expense category, and money in into income or a
+    /// refund.
     async fn mt940(&mut self, step: usize) {
+        const EXPENSE: [&str; 2] = ["Food", "Pets"];
         let currency = self.random.random_range(0..3);
         let side = self.random.random_range(0..2);
         let (own, other) = (currency * 3 + side, currency * 3 + 1 - side);
@@ -345,6 +348,8 @@ impl Model {
             ..Effect::default()
         };
         let (mut mine, mut theirs) = (vec![], vec![]);
+        // Changes by the place of their entry in the statement.
+        let mut changes: Vec<(usize, Value)> = vec![];
         for unit in 0..self.random.random_range(1..=4) {
             let date = self.date();
             let amount = self.random.random_range(1..100_000);
@@ -372,14 +377,45 @@ impl Model {
                 1 => {
                     mine.push((date.clone(), amount, format!("{payee}  Payment")));
                     effect.balances.push((own, amount));
-                    effect.income += amount;
-                    effect.budget(None, currency, &date, amount);
+                    let pick = self.random.random_range(0..2);
+                    match self.random.random_range(0..3) {
+                        0 => {
+                            let category = json!({ "name": EXPENSE[pick], "type": "expense" });
+                            changes.push((
+                                mine.len() - 1,
+                                json!({ "category": category, "tags": ["Trip"] }),
+                            ));
+                            effect.spending -= amount;
+                            effect.budget(Some(pick), currency, &date, amount);
+                        }
+                        changed => {
+                            if changed == 1 {
+                                let category = json!({ "name": "Salary", "type": "income" });
+                                changes.push((
+                                    mine.len() - 1,
+                                    json!({ "category": category, "tags": [] }),
+                                ));
+                            }
+                            effect.income += amount;
+                            effect.budget(None, currency, &date, amount);
+                        }
+                    }
                 }
                 _ => {
                     mine.push((date.clone(), -amount, format!("{payee}  Payment")));
                     effect.balances.push((own, -amount));
                     effect.spending += amount;
-                    effect.budget(Some(2), currency, &date, -amount);
+                    let pick = self.random.random_range(0..3);
+                    if pick < 2 {
+                        let category = json!({ "name": EXPENSE[pick], "type": "expense" });
+                        let tags =
+                            [json!([]), json!(["House"])][self.random.random_range(0..2)].clone();
+                        changes.push((
+                            mine.len() - 1,
+                            json!({ "category": category, "tags": tags }),
+                        ));
+                    }
+                    effect.budget(Some(pick), currency, &date, -amount);
                 }
             }
         }
@@ -390,11 +426,27 @@ impl Model {
         }
         // Whatever the check takes for a duplicate is imported too, so that the model holds.
         let include: Vec<usize> = (1..=content.lines().count()).collect();
-        let file = json!({ "fileName": "random.sta", "content": content, "include": include });
+        let mut file = json!({ "fileName": "random.sta", "content": content, "include": include });
+        // The rows of the first statement come first, in the order of its entries.
+        let checked = self.app.post("/imports/check", file.clone()).await;
+        let lines: Vec<&Value> = checked["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|r| r["added"] == false)
+            .map(|r| &r["line"])
+            .collect();
+        let changes: Vec<Value> = changes
+            .into_iter()
+            .map(|(at, mut change)| {
+                change["line"] = lines[at].clone();
+                change
+            })
+            .collect();
+        file["changes"] = json!(changes);
         let checked = self.app.post("/imports/check", file.clone()).await;
         assert_eq!(checked["format"], "mt940");
         assert_eq!(checked["errors"], 0, "{checked:#}");
-        let mut file = file;
         file["fingerprint"] = checked["fingerprint"].clone();
         let imported = self.app.post("/imports", file).await;
         self.apply(&effect, 1);

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::support::{App, id};
 
 /// An amount as MT940 writes it: `-42.10` is `42,10` and `1000` is `1000,`.
-fn comma(amount: &str) -> String {
+pub fn comma(amount: &str) -> String {
     let amount = amount.trim_start_matches('-');
     if amount.contains('.') {
         amount.replace('.', ",")
@@ -17,7 +17,7 @@ fn comma(amount: &str) -> String {
 }
 
 /// The line of a balance, such as `C241202EUR120,00` for `("2024-12-02", "120.00")`.
-fn balance(currency: &str, (date, amount): (&str, &str)) -> String {
+pub fn balance(currency: &str, (date, amount): (&str, &str)) -> String {
     let mark = if amount.starts_with('-') { "D" } else { "C" };
     let date = date.replace('-', "");
     let amount = comma(amount);
@@ -25,7 +25,7 @@ fn balance(currency: &str, (date, amount): (&str, &str)) -> String {
 }
 
 /// An entry with its description, such as `("2024-12-03", "-42.10", card("SHOP", "CITY"))`.
-fn entry(date: &str, amount: &str, description: &[String]) -> String {
+pub fn entry(date: &str, amount: &str, description: &[String]) -> String {
     let mark = if amount.starts_with('-') { "D" } else { "C" };
     let date = date.replace('-', "");
     let amount = comma(amount);
@@ -40,21 +40,26 @@ fn entry(date: &str, amount: &str, description: &[String]) -> String {
     text
 }
 
-fn card(shop: &str, place: &str) -> Vec<String> {
+pub fn card(shop: &str, place: &str) -> Vec<String> {
     vec![
         format!("BEA, BETAALPAS                   {shop},PAS123"),
         format!("NR:AB123456, 03.12.24/14:33      {place}"),
     ]
 }
 
-fn sepa(name: &str, iban: &str, note: &str) -> Vec<String> {
+pub fn sepa(name: &str, iban: &str, note: &str) -> Vec<String> {
     vec![format!(
         "/TRTP/SEPA OVERBOEKING/IBAN/{iban}/BIC/ABNANL2A/NAME/{name}/REMI/{note}/EREF/NOTPROVIDED"
     )]
 }
 
 /// A statement of one account. Its closing balance is the opening one plus the entries.
-fn statement(number: &str, currency: &str, opening: (&str, &str), entries: &[String]) -> String {
+pub fn statement(
+    number: &str,
+    currency: &str,
+    opening: (&str, &str),
+    entries: &[String],
+) -> String {
     let cents = |amount: &str| (amount.parse::<f64>().unwrap() * 100.0).round() as i64;
     let sum: i64 = entries
         .iter()
@@ -91,10 +96,16 @@ fn statement(number: &str, currency: &str, opening: (&str, &str), entries: &[Str
     )
 }
 
-const JOINT: &str = "NL91ABNA0417164300";
-const SAVINGS: &str = "NL02ABNA0123456789";
+pub const JOINT: &str = "NL91ABNA0417164300";
+pub const SAVINGS: &str = "NL02ABNA0123456789";
 
-async fn account(app: &App, name: &str, currency: &str, kind: &str, number: Option<&str>) -> i64 {
+pub async fn account(
+    app: &App,
+    name: &str,
+    currency: &str,
+    kind: &str,
+    number: Option<&str>,
+) -> i64 {
     let body = json!({
         "name": name, "currency": currency, "type": kind, "openingBalance": "0",
         "openingDate": "2024-01-01", "bankNumber": number,
@@ -126,7 +137,7 @@ async fn import(app: &App, content: &str) -> Value {
 }
 
 /// The values of the rows, joined by commas, in the order of the check.
-fn rows(checked: &Value) -> Vec<String> {
+pub fn rows(checked: &Value) -> Vec<String> {
     checked["rows"]
         .as_array()
         .unwrap()
@@ -1131,7 +1142,7 @@ async fn example_app() -> App {
 }
 
 /// What the browser saves with "Save as CSV".
-fn saved_csv(checked: &Value) -> String {
+pub fn saved_csv(checked: &Value) -> String {
     let quoted = |value: &str| {
         if value.contains([',', '"', '\r', '\n']) {
             format!("\"{}\"", value.replace('"', "\"\""))
@@ -1157,7 +1168,7 @@ fn saved_csv(checked: &Value) -> String {
 }
 
 /// The transactions of the app, without what differs between two databases.
-async fn ledger(app: &App) -> Vec<Value> {
+pub async fn ledger(app: &App) -> Vec<Value> {
     fn strip(value: &mut Value) {
         match value {
             Value::Object(fields) => {

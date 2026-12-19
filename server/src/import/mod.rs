@@ -1,6 +1,7 @@
 //! Importing transactions from the app's CSV format or from MT940 bank statements: checking
 //! a file, importing it as one batch, and undoing an import.
 
+mod change;
 mod check;
 mod connect;
 mod file;
@@ -17,6 +18,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, SqliteConnection};
 use utoipa::ToSchema;
 
+pub use self::change::{ChangedCategory, RowChange};
 use self::check::{Checked, Named};
 use self::file::{Kind, Unit};
 use crate::auth::User;
@@ -43,6 +45,10 @@ pub struct ImportFile {
     #[serde(default)]
     #[schema(required = false)]
     pub include: Vec<u64>,
+    /// Categories and tags chosen on the Import page, at most one change per line.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub changes: Vec<RowChange>,
 }
 
 /// A checked file to import.
@@ -54,6 +60,9 @@ pub struct NewImport {
     #[serde(default)]
     #[schema(required = false)]
     pub include: Vec<u64>,
+    #[serde(default)]
+    #[schema(required = false)]
+    pub changes: Vec<RowChange>,
     /// From the check the user saw. When the file would now be imported differently, nothing
     /// is imported and the new check is returned.
     pub fingerprint: String,
@@ -87,6 +96,25 @@ pub struct CheckedRow {
     /// The other side of a transfer, which the file does not have. It has the line of the
     /// entry before it.
     pub added: bool,
+    /// The file's own values, when a change made them different. `values` has the changes.
+    pub original: Option<Vec<String>>,
+    /// The payee as rows of the same payee share it: letters only, in lower case. None
+    /// without a payee.
+    pub payee_key: Option<String>,
+    /// Which categories the Import page offers for the row. None when it cannot be changed.
+    pub category_choice: Option<CategoryChoice>,
+}
+
+/// The categories that a row can get on the Import page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum CategoryChoice {
+    /// Money out: an expense category.
+    Expense,
+    /// Money in: an income category makes it income, an expense category a refund.
+    Both,
+    /// A transfer that may have a category: an expense category or none.
+    Transfer,
 }
 
 /// The bank's balance at the end of the latest statement of an account in the file.
@@ -212,7 +240,12 @@ fn file_name(name: &str) -> ApiResult<String> {
 }
 
 /// Reads, groups and checks a file. An MT940 file becomes rows of the CSV format first.
-async fn run(conn: &mut SqliteConnection, content: &str, include: &[u64]) -> ApiResult<Checked> {
+async fn run(
+    conn: &mut SqliteConnection,
+    content: &str,
+    include: &[u64],
+    changes: &[RowChange],
+) -> ApiResult<Checked> {
     let invalid = |message: String| ApiError::invalid("content", message);
     let (mut rows, statements, format) = if mt940::is_mt940(content) {
         let statements = mt940::read(content).map_err(invalid)?;
@@ -222,6 +255,7 @@ async fn run(conn: &mut SqliteConnection, content: &str, include: &[u64]) -> Api
         let rows = file::read(content).map_err(invalid)?;
         (rows, Default::default(), ImportFormat::Csv)
     };
+    change::apply(&mut rows, changes)?;
     let units = file::group(&mut rows);
     let include: HashSet<u64> = include.iter().copied().collect();
     let mut checked = check::check(conn, rows, units, &include, statements).await?;
@@ -234,6 +268,28 @@ fn rows_of(unit: &Unit) -> Vec<usize> {
         Unit::Transaction(rows) => rows.clone(),
         Unit::Transfer(pair) => pair.to_vec(),
         Unit::Value(row) => vec![*row],
+    }
+}
+
+/// Which categories a row of a unit can get. A transfer gets one only where a transfer may
+/// have a category, which depends on both accounts, and only on a side that the file has.
+fn category_choice(checked: &Checked, unit: &Unit, row: usize) -> Option<CategoryChoice> {
+    let data = &checked.rows[row];
+    match unit {
+        Unit::Value(_) => None,
+        Unit::Transfer([a, b]) => {
+            let (from, to) = (checked.account_of(*a)?, checked.account_of(*b)?);
+            let allowed = ledger::transfer_allows_category(
+                (from.r#type, from.currency),
+                (to.r#type, to.currency),
+            );
+            (allowed && !data.added).then_some(CategoryChoice::Transfer)
+        }
+        Unit::Transaction(_) => match data.kind? {
+            Kind::Expense => Some(CategoryChoice::Expense),
+            Kind::Income | Kind::Refund if data.amount?.is_positive() => Some(CategoryChoice::Both),
+            _ => None,
+        },
     }
 }
 
@@ -264,6 +320,13 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
                     .any(|t| matches!(t, Named::New(_))),
             recorded: None,
             added: row.added,
+            original: row.original.as_ref().map(|values| values.to_vec()),
+            payee_key: row
+                .payee
+                .as_deref()
+                .map(connect::stem)
+                .filter(|key| !key.is_empty()),
+            category_choice: None,
         })
         .collect();
 
@@ -300,6 +363,7 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
             rows[*row].duplicate = planned.duplicate;
             rows[*row].included = planned.included;
             rows[*row].recorded = planned.difference;
+            rows[*row].category_choice = category_choice(checked, &planned.unit, *row);
         }
         if planned.duplicate {
             duplicates += 1;
@@ -392,7 +456,7 @@ pub async fn check_file(
     let name = file_name(&input.file_name)?;
     // One transaction, so that the check sees one state of the data.
     let mut tx = db.reader().begin().await?;
-    let checked = run(&mut tx, &input.content, &input.include).await?;
+    let checked = run(&mut tx, &input.content, &input.include, &input.changes).await?;
     Ok(axum::Json(report(name, &checked)))
 }
 
@@ -428,7 +492,7 @@ pub async fn add_import(
 ) -> ApiResult<Imported> {
     let name = file_name(&input.file_name)?;
     let mut tx = db.write().await?;
-    let checked = run(&mut tx, &input.content, &input.include).await?;
+    let checked = run(&mut tx, &input.content, &input.include, &input.changes).await?;
     let check = report(name.clone(), &checked);
     if check.fingerprint != input.fingerprint {
         return Ok(Imported::Changed(Box::new(check)));

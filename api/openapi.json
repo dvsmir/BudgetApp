@@ -2224,6 +2224,15 @@
         },
         "additionalProperties": false
       },
+      "CategoryChoice": {
+        "type": "string",
+        "description": "The categories that a row can get on the Import page.",
+        "enum": [
+          "expense",
+          "both",
+          "transfer"
+        ]
+      },
       "CategoryGroup": {
         "type": "object",
         "required": [
@@ -2289,6 +2298,23 @@
           }
         }
       },
+      "ChangedCategory": {
+        "type": "object",
+        "description": "A category by its name, which may be new. Money in becomes income with an income category\nand a refund with an expense category.",
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "$ref": "#/components/schemas/CategoryType"
+          }
+        },
+        "additionalProperties": false
+      },
       "CheckedRow": {
         "type": "object",
         "required": [
@@ -2311,6 +2337,17 @@
           "added": {
             "type": "boolean",
             "description": "The other side of a transfer, which the file does not have. It has the line of the\nentry before it."
+          },
+          "categoryChoice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CategoryChoice",
+                "description": "Which categories the Import page offers for the row. None when it cannot be changed."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "duplicate": {
             "type": "boolean",
@@ -2335,6 +2372,23 @@
           "newNames": {
             "type": "boolean",
             "description": "Names a category or tag that the import creates."
+          },
+          "original": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The file's own values, when a change made them different. `values` has the changes."
+          },
+          "payeeKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The payee as rows of the same payee share it: letters only, in lower case. None\nwithout a payee."
           },
           "recorded": {
             "oneOf": [
@@ -2905,6 +2959,13 @@
           "content"
         ],
         "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowChange"
+            },
+            "description": "Categories and tags chosen on the Import page, at most one change per line."
+          },
           "content": {
             "type": "string",
             "description": "The text of the file."
@@ -3255,6 +3316,12 @@
           "fingerprint"
         ],
         "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowChange"
+            }
+          },
           "content": {
             "type": "string"
           },
@@ -3335,6 +3402,40 @@
             "example": "105.2632"
           }
         }
+      },
+      "RowChange": {
+        "type": "object",
+        "description": "The category and tags that the user chose for one row.",
+        "required": [
+          "line"
+        ],
+        "properties": {
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangedCategory",
+                "description": "No category, which only a transfer can have."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "line": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The line of the row, as the check gives it.",
+            "minimum": 0
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "All tags of the row, by name."
+          }
+        },
+        "additionalProperties": false
       },
       "Series": {
         "type": "object",

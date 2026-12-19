@@ -113,6 +113,8 @@ pub struct Row {
     pub bank_number: Option<String>,
     /// The other side of a transfer, which the file does not have but the check adds.
     pub added: bool,
+    /// The file's own values, when a change on the Import page made them different.
+    pub original: Option<[String; 9]>,
 }
 
 impl Row {
@@ -282,6 +284,7 @@ pub fn parse(line: u64, values: [String; 9]) -> Row {
         errors: Vec::new(),
         bank_number: None,
         added: false,
+        original: None,
     };
 
     let date = value(Column::Date);

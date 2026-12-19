@@ -4,7 +4,7 @@ The app imports transactions from CSV files in one format of its own, described 
 
 This document is written so that it can be handed to an AI together with an export: it says everything needed to write a file that passes the check, apart from choosing the categories.
 
-The import checks the whole file first and saves nothing until the user imports. A file with any error imports nothing. Correct the file and choose it again.
+The import checks the whole file first and saves nothing until the user imports. A file with any error imports nothing. Correct the file and choose it again. Categories and tags can also be changed on the Import page, as [Changing categories on the Import page](#changing-categories-on-the-import-page) describes.
 
 ## Example
 
@@ -133,6 +133,19 @@ The check shows every error at its line and column. The ones met most often when
 | A transfer has two rows, but 3 rows have this group. | Two transfers share a group. Each transfer needs its own. |
 | In one currency, both rows of a transfer have the same amount. … | A fee was included in one side. |
 
+## Changing categories on the Import page
+
+Before importing, the category and tags of a row can be changed on the Import page, for a CSV file and for an MT940 statement alike. Choose the Category or the Tags of a row in the table. An editor opens below the row. Nothing else of a row can be changed there: correct the date, account, amount, payee, note or group in the file.
+
+- **Money out** gets an expense category, and an expense or a refund gets tags.
+- **Money in** gets an income category, which makes the row income, or an expense category, which makes it a refund, such as money back from a shop. Income has no tags, so they are removed when a refund becomes income.
+- **A transfer** gets an expense category, or none, only where a transfer can have one: between a budget account and a tracking account, or between budget accounts in two currencies. Value rows keep what the file says.
+- **New names.** A category or tag that does not exist can be typed in. It is not created then: the check lists it with the other new names, the import creates it, and undoing the import deletes it again when nothing else uses it. A name that exists in other letter case is that one.
+- **The same payee.** After a category is chosen for a row, the page offers to apply it to the other rows with the same payee that were not changed by hand, such as every "ALBERT HEIJN" row. Payees are compared by their letters only, as learning compares them, and the offer says how many rows it changes. Money out is left out when the category is an income category, and so are transfers.
+- **Checking again.** Each change checks the file again, without saving anything, so a category that is archived can be fixed on the page. Changes made while a check runs wait for it and are checked together.
+- **Changed cells** are marked with the file's own value. **Undo change** brings back the file's value of one row, and **Undo all changes** of all rows.
+- **Keeping changes.** The changes are kept only on the page. It asks before they are dropped by leaving the page, closing the tab or choosing another file. Showing only some rows keeps them. **Save as CSV** writes the rows with the changes.
+
 ## Converting another export
 
 - Write one row per transaction, and two rows per transfer.
@@ -167,7 +180,7 @@ A statement does not say what money was for. Each row gets the type and the cate
 - Money in becomes income in its income category, or a refund in its expense category when the payee is one you pay, such as a shop that returns money.
 - A category that is archived, or is "To sort", is skipped, and the transaction before it counts.
 
-A row whose payee has no usable history, or that has no payee, is an expense or income in the category **"To sort"**. The import creates "To sort" when it is missing. After the import, give the transactions in "To sort" their real category in the app. The next import learns from that, so fewer rows land in "To sort" each time. The check shows every category before anything is saved.
+A row whose payee has no usable history, or that has no payee, is an expense or income in the category **"To sort"**. The import creates "To sort" when it is missing. Sort them on the Import page before importing, as [Changing categories on the Import page](#changing-categories-on-the-import-page) describes, or give them their real category in the app after the import. The next import learns from that, so fewer rows land in "To sort" each time. The check shows every category before anything is saved.
 
 ### Transfers between own accounts
 
@@ -183,7 +196,7 @@ For each account, the summary shows the closing balance of its latest statement 
 
 ### Saving as CSV
 
-**Save as CSV** writes the rows of the check as a CSV file in the format above, without the possible duplicates that are skipped. Change categories or anything else in a spreadsheet, and import that file instead. Without changes, it imports the same transactions as the statement.
+**Save as CSV** writes the rows of the check as a CSV file in the format above, with the categories and tags changed on the page, and without the possible duplicates that are skipped. Change anything else in a spreadsheet, and import that file instead. Without further changes, it imports the same transactions as the statement.
 
 ### Example
 

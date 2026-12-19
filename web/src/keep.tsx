@@ -6,7 +6,10 @@ import { useBeforeUnload, useBlocker } from "react-router";
  * not another page. Returns the question, which the form shows at its top, and a function that
  * allows to leave, for when the text is saved or taken along.
  */
-export function useKeep(typed: boolean): { question: ReactNode; release: () => void } {
+export function useKeep(
+  typed: boolean,
+  text = "This is not saved yet.",
+): { question: ReactNode; release: () => void } {
   const released = useRef(false);
   const blocker = useBlocker(
     ({ currentLocation, nextLocation }) =>
@@ -26,7 +29,7 @@ export function useKeep(typed: boolean): { question: ReactNode; release: () => v
   };
   const question = blocker.state === "blocked" && (
     <div className="question" role="group" aria-label="Unsaved text">
-      <p>This is not saved yet.</p>
+      <p>{text}</p>
       <button
         type="button"
         className="primary"

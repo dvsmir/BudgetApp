@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import {
   type AccountType,
@@ -11,10 +11,13 @@ import {
   type ImportFile,
   type ImportResult,
   type Result,
+  type RowChange,
 } from "../api";
-import { useChange, useLists } from "../data";
+import { type Lists, useChange, useLists } from "../data";
 import { formatDate, today } from "../dates";
+import { useKeep } from "../keep";
 import { parseAmount } from "../money";
+import { CategoryPicker, type NamedCategory, TagPicker } from "../pickers";
 import { AmountField, ConfirmButton, ErrorNote, Field, LoadMore, Money } from "../ui";
 
 /** The largest file that the service reads. */
@@ -33,6 +36,59 @@ interface Chosen {
   name: string;
   content: string;
 }
+
+/** The category and tags chosen for rows, by line. */
+type Changes = Map<number, RowChange>;
+
+/** What a check is asked for. Each one gets a number, so that only the newest is shown. */
+interface Job {
+  file: Chosen;
+  include: number[];
+  changes: Changes;
+  number: number;
+}
+
+const COLUMN = { type: 3, category: 4, payee: 5, tags: 7, group: 8 } as const;
+
+/** The tags of a row, as its values have them. */
+function tagsOf(row: Row): string[] {
+  return (row.values[COLUMN.tags] ?? "")
+    .split(";")
+    .map((tag) => tag.trim())
+    .filter((tag) => tag !== "");
+}
+
+/** The category of a row, as its values have them. Income has an income category. */
+function categoryOf(row: Row): NamedCategory | null {
+  const name = (row.values[COLUMN.category] ?? "").trim();
+  const type = (row.values[COLUMN.type] ?? "").trim().toLowerCase() === "income";
+  return name === "" ? null : { name, type: type ? "income" : "expense" };
+}
+
+/** What the user chose for a row: the change, or else the row's own values. */
+function stateOf(row: Row, changes: Changes): { category: NamedCategory | null; tags: string[] } {
+  const change = changes.get(row.line);
+  if (change) {
+    return { category: change.category ?? null, tags: change.tags ?? [] };
+  }
+  return { category: categoryOf(row), tags: tagsOf(row) };
+}
+
+/** Whether a row with this state has tags: expenses and refunds do. */
+function hasTags(row: Row, category: NamedCategory | null): boolean {
+  if (row.categoryChoice === "both") {
+    const refund = row.values[COLUMN.type]?.toLowerCase() === "refund";
+    return category ? category.type === "expense" : refund;
+  }
+  return row.categoryChoice === "expense";
+}
+
+/** The changes of a request. A file without changes is sent as before there were any. */
+function sent(changes: Changes): { changes?: RowChange[] } {
+  return changes.size > 0 ? { changes: [...changes.values()] } : {};
+}
+
+const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** Whether a text is MT940: one of its first five lines with text starts with `:20:`. */
 export function isMt940(text: string): boolean {
@@ -131,18 +187,62 @@ export function ImportScreen() {
   const [changed, setChanged] = useState(false);
   const [done, setDone] = useState<ImportResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [changes, setChanges] = useState<Changes>(new Map());
+  /** Another file that the user chose while this one has changes. */
+  const [asking, setAsking] = useState<File | null>(null);
+  const { question } = useKeep(changes.size > 0, "The changes of this file are not imported yet.");
+  // One check runs at a time. Changes made meanwhile wait, and then only the newest state is sent.
+  const asked = useRef(0);
+  const running = useRef(false);
+  const waiting = useRef<Job | null>(null);
 
-  const check = async (file: Chosen, lines: number[]) => {
+  const run = async (job: Job) => {
+    running.current = true;
     setBusy(true);
-    setProblem(null);
     try {
-      setChecked(await checkFile({ fileName: file.name, content: file.content, include: lines }));
+      const answer = await checkFile({
+        fileName: job.file.name,
+        content: job.file.content,
+        include: job.include,
+        ...sent(job.changes),
+      });
+      if (job.number === asked.current) {
+        setProblem(null);
+        setChecked(answer);
+      }
     } catch (error) {
-      setChecked(null);
-      setProblem(error as Error);
+      if (job.number === asked.current) {
+        // A change that is refused keeps the rows that the user was looking at.
+        if (job.changes.size === 0) setChecked(null);
+        setProblem(error as Error);
+      }
     } finally {
-      setBusy(false);
+      running.current = false;
+      const next = waiting.current;
+      waiting.current = null;
+      if (next) {
+        void run(next);
+      } else {
+        setBusy(false);
+      }
     }
+  };
+
+  const check = (file: Chosen, lines: number[], chosen: Changes) => {
+    asked.current += 1;
+    const job = { file, include: lines, changes: chosen, number: asked.current };
+    if (running.current) {
+      waiting.current = job;
+      setBusy(true);
+    } else {
+      void run(job);
+    }
+  };
+
+  const edit = (next: Changes) => {
+    setChanges(next);
+    setChanged(false);
+    if (chosen) check(chosen, include, next);
   };
 
   const choose = async (file: File | undefined) => {
@@ -150,6 +250,7 @@ export function ImportScreen() {
     setChanged(false);
     setChecked(null);
     setInclude([]);
+    setChanges(new Map());
     setProblem(null);
     if (!file) {
       setChosen(null);
@@ -163,7 +264,7 @@ export function ImportScreen() {
     try {
       const read = { name: file.name, content: await readText(file) };
       setChosen(read);
-      await check(read, []);
+      check(read, [], new Map());
     } catch (error) {
       setChosen(null);
       setProblem(error as Error);
@@ -177,7 +278,7 @@ export function ImportScreen() {
     setInclude(next);
     setChanged(false);
     if (chosen) {
-      await check(chosen, next);
+      check(chosen, next, changes);
     }
   };
 
@@ -190,6 +291,7 @@ export function ImportScreen() {
       setChosen(null);
       setChecked(null);
       setInclude([]);
+      setChanges(new Map());
     }
   });
 
@@ -199,7 +301,35 @@ export function ImportScreen() {
         <h1>Import</h1>
         <Link to={back}>Back to transactions</Link>
       </div>
-      <Choose busy={busy || save.isPending} onChoose={choose} />
+      {question}
+      <Choose
+        busy={busy || save.isPending}
+        onChoose={(file) => {
+          if (changes.size === 0) {
+            void choose(file);
+          } else if (file) {
+            setAsking(file);
+          }
+        }}
+      />
+      {asking && (
+        <div className="question" role="group" aria-label="Changes that are not imported">
+          <p>The changes of this file are not imported yet.</p>
+          <button type="button" className="primary" autoFocus onClick={() => setAsking(null)}>
+            Keep
+          </button>
+          <button
+            type="button"
+            className="danger"
+            onClick={() => {
+              setAsking(null);
+              void choose(asking);
+            }}
+          >
+            Discard
+          </button>
+        </div>
+      )}
       {done && (
         <p className="done" role="status">
           Imported {count(done.transactions)}. <Link to={back}>See the transactions</Link>
@@ -213,12 +343,24 @@ export function ImportScreen() {
           busy={busy || save.isPending}
           changed={changed}
           onToggle={toggle}
-          onAccountCreated={() => check(chosen, include)}
+          changes={changes}
+          onEdit={(edits) => {
+            const next = new Map(changes);
+            for (const change of edits) next.set(change.line, change);
+            edit(next);
+          }}
+          onUndo={(lines) => {
+            const next = new Map(changes);
+            for (const line of lines ?? [...changes.keys()]) next.delete(line);
+            edit(next);
+          }}
+          onAccountCreated={() => check(chosen, include, changes)}
           onImport={() =>
             save.mutate({
               fileName: chosen.name,
               content: chosen.content,
               include,
+              ...sent(changes),
               fingerprint: checked.fingerprint,
             })
           }
@@ -259,11 +401,19 @@ function Choose(props: { busy: boolean; onChoose: (file: File | undefined) => vo
   );
 }
 
+/** Changes of rows, and undoing them: of some lines, or of all without lines. */
+interface Editing {
+  changes: Changes;
+  onEdit: (changes: RowChange[]) => void;
+  onUndo: (lines?: number[]) => void;
+}
+
 function Checked(props: {
   checked: ImportCheck;
   busy: boolean;
   changed: boolean;
   onToggle: (lines: number[], on: boolean) => void;
+} & Editing & {
   onImport: () => void;
   onAccountCreated: () => void;
 }) {
@@ -331,7 +481,14 @@ function Checked(props: {
       <MissingAccounts missing={checked.missingAccounts} onCreated={props.onAccountCreated} />
       <Summary checked={checked} />
       <NewNames checked={checked} />
-      <Rows checked={checked} busy={props.busy} onToggle={props.onToggle} />
+      <Rows
+        checked={checked}
+        busy={props.busy}
+        onToggle={props.onToggle}
+        changes={props.changes}
+        onEdit={props.onEdit}
+        onUndo={props.onUndo}
+      />
     </section>
   );
 }
@@ -688,13 +845,18 @@ const SHOWN: Record<Show, (row: Row) => boolean> = {
   new: (row) => row.newNames,
 };
 
-function Rows(props: {
-  checked: ImportCheck;
-  busy: boolean;
-  onToggle: (lines: number[], on: boolean) => void;
-}) {
+function Rows(
+  props: {
+    checked: ImportCheck;
+    busy: boolean;
+    onToggle: (lines: number[], on: boolean) => void;
+  } & Editing,
+) {
   const { rows, accounts } = props.checked;
+  const { changes } = props;
   const [show, setShow] = useState<Show>("all");
+  /** The line of the row whose editor is open. */
+  const [open, setOpen] = useState<number | null>(null);
   const [account, setAccount] = useState<number | null>(null);
   const [limit, setLimit] = useState(PART);
   const shown = useMemo(
@@ -744,6 +906,16 @@ function Rows(props: {
         <span className="hint">
           {shown.length === rows.length ? "" : `${shown.length} of ${rows.length} rows`}
         </span>
+        {changes.size > 0 && (
+          <button type="button" onClick={() => props.onUndo()}>
+            Undo all changes ({changes.size === 1 ? "1 row" : `${changes.size} rows`})
+          </button>
+        )}
+        {props.busy && (
+          <span className="hint checking" role="status">
+            Checking…
+          </span>
+        )}
       </div>
       {shown.length === 0 ? (
         <p className="empty">No rows to show.</p>
@@ -764,14 +936,35 @@ function Rows(props: {
             </thead>
             <tbody>
               {/* An added side of a transfer shares the line of its entry. */}
-              {shown.slice(0, limit).map((row, at) => (
-                <RowOfFile
-                  key={at}
-                  row={row}
-                  busy={props.busy}
-                  onToggle={(on) => props.onToggle(unit(row), on)}
-                />
-              ))}
+              {shown.slice(0, limit).map((row, at) => {
+                const editing = open === row.line && !row.added;
+                return (
+                  <RowWithEditor
+                    key={at}
+                    editing={editing}
+                    row={
+                      <RowOfFile
+                        row={row}
+                        busy={props.busy}
+                        changed={changes.has(row.line)}
+                        editing={editing}
+                        onOpen={() => setOpen(editing ? null : row.line)}
+                        onToggle={(on) => props.onToggle(unit(row), on)}
+                      />
+                    }
+                    editor={
+                      <RowEditor
+                        row={row}
+                        rows={rows}
+                        changes={changes}
+                        onEdit={props.onEdit}
+                        onUndo={props.onUndo}
+                        onClose={() => setOpen(null)}
+                      />
+                    }
+                  />
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -783,19 +976,62 @@ function Rows(props: {
   );
 }
 
-function RowOfFile(props: { row: Row; busy: boolean; onToggle: (on: boolean) => void }) {
+function RowWithEditor(props: { row: ReactNode; editor: ReactNode; editing: boolean }) {
+  return (
+    <>
+      {props.row}
+      {props.editing && (
+        <tr className="editor">
+          <td colSpan={COLUMNS.length + 2}>{props.editor}</td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function RowOfFile(props: {
+  row: Row;
+  busy: boolean;
+  /** Whether the user changed the row, also before the check of the change is back. */
+  changed: boolean;
+  editing: boolean;
+  onOpen: () => void;
+  onToggle: (on: boolean) => void;
+}) {
   const { row } = props;
   const status = row.errors.length > 0 ? "error" : row.duplicate ? "duplicate" : undefined;
+  const editable = row.categoryChoice != null && !row.added;
+  const tagged = editable && hasTags(row, categoryOf(row));
   return (
-    <tr data-status={status}>
+    <tr data-status={status} data-changed={props.changed || undefined}>
       <th scope="row">{row.line}</th>
       {COLUMNS.map((column, index) => {
         const errors = row.errors.filter((e) => e.column === column);
         const value = row.values[index] ?? "";
         const recorded = column === "Amount" && row.recorded != null;
+        const was = row.original?.[index];
+        const differs = was != null && was !== value;
+        const button =
+          (column === "Category" && editable) || (column === "Tags" && tagged) ? (
+            <button
+              type="button"
+              className="cell"
+              aria-expanded={props.editing}
+              aria-label={`${column} of line ${row.line}: ${value || "none"}`}
+              onClick={props.onOpen}
+            >
+              {value || (column === "Tags" ? "Add tags" : "Choose")}
+            </button>
+          ) : null;
         return (
-          <td key={column} data-bad={errors.length > 0 || undefined}>
-            <span className="value">{value}</span>
+          <td
+            key={column}
+            data-bad={errors.length > 0 || undefined}
+            data-changed={differs || undefined}
+            title={differs ? `In the file: ${was || "none"}` : undefined}
+          >
+            {button ?? <span className="value">{value}</span>}
+            {differs && <small className="was">in the file: {was || "none"}</small>}
             {recorded && <small className="recorded">records {row.recorded}</small>}
             {errors.map((e) => (
               <small key={e.message} className="problem">
@@ -822,6 +1058,170 @@ function RowOfFile(props: { row: Row; busy: boolean; onToggle: (on: boolean) => 
         {row.added && <small className="added">added: other side of the transfer</small>}
       </td>
     </tr>
+  );
+}
+
+/** The rows that choosing a category for a row offers to change too: the same payee, no change. */
+function samePayee(row: Row, rows: Row[], changes: Changes, category: NamedCategory): Row[] {
+  if (!row.payeeKey) return [];
+  return rows.filter((other) => {
+    if (other === row || other.added || other.payeeKey !== row.payeeKey) return false;
+    if (changes.has(other.line)) return false;
+    // Money out cannot be income, and transfers have rules of their own.
+    const fits =
+      category.type === "income"
+        ? other.categoryChoice === "both"
+        : other.categoryChoice === "expense" || other.categoryChoice === "both";
+    const now = categoryOf(other);
+    const already = now !== null && now.type === category.type && sameName(now.name, category.name);
+    return fits && !already;
+  });
+}
+
+/** The rows that one change of a transfer goes to: both of its sides that the file has. */
+function sidesOf(row: Row, rows: Row[]): Row[] {
+  const group = row.values[COLUMN.group];
+  if (row.categoryChoice !== "transfer" || !group) return [row];
+  return rows.filter(
+    (other) =>
+      !other.added && other.categoryChoice === "transfer" && other.values[COLUMN.group] === group,
+  );
+}
+
+/** Chooses the category and tags of a row, below it in the table. */
+function RowEditor(
+  props: { row: Row; rows: Row[]; onClose: () => void } & Editing,
+) {
+  const { row, rows, changes } = props;
+  const { lists, error } = useLists();
+  const [offer, setOffer] = useState<{ category: NamedCategory; rows: Row[] } | null>(null);
+  const state = stateOf(row, changes);
+  const file = row.original ?? row.values;
+  const choice = row.categoryChoice;
+  if (!choice) return null;
+  const sides = sidesOf(row, rows);
+  const changed = sides.some((side) => changes.has(side.line));
+
+  const chooseCategory = (category: NamedCategory | null) => {
+    const tags = category && hasTags(row, category) ? state.tags : [];
+    props.onEdit(
+      sides.map((side) => ({ line: side.line, category, tags: side === row ? tags : [] })),
+    );
+    const others = category ? samePayee(row, rows, changes, category) : [];
+    setOffer(category && others.length > 0 ? { category, rows: others } : null);
+  };
+  const apply = (offered: { category: NamedCategory; rows: Row[] }) => {
+    props.onEdit(
+      offered.rows.map((other) => ({
+        line: other.line,
+        category: offered.category,
+        tags: offered.category.type === "income" ? [] : tagsOf(other),
+      })),
+    );
+    setOffer(null);
+  };
+  // What the user chose, written as the values of the row are.
+  const chosen = {
+    [COLUMN.category]: state.category?.name ?? "",
+    [COLUMN.tags]: state.tags.join(";"),
+  };
+  const inFile = (index: typeof COLUMN.category | typeof COLUMN.tags, text: string) => {
+    const was = file[index] ?? "";
+    const differs = changed && !sameName(was, chosen[index]);
+    return differs ? (
+      <small className="was">
+        {text} in the file: {was || "none"}
+      </small>
+    ) : null;
+  };
+  const payee = row.values[COLUMN.payee] || "this payee";
+  const others = offer?.rows.length ?? 0;
+
+  return (
+    <div
+      className="row-editor"
+      role="group"
+      aria-label={`Line ${row.line}`}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") props.onClose();
+      }}
+    >
+      {lists ? (
+        <Pickers
+          lists={lists}
+          row={row}
+          state={state}
+          onCategory={chooseCategory}
+          onTags={(tags) => props.onEdit([{ line: row.line, category: state.category, tags }])}
+        />
+      ) : (
+        <ErrorNote error={error} />
+      )}
+      {inFile(COLUMN.category, "Category")}
+      {inFile(COLUMN.tags, "Tags")}
+      {offer && (
+        <div className="question" role="group" aria-label="Same payee">
+          <p>
+            Apply “{offer.category.name}” to{" "}
+            {others === 1 ? "the other row" : `the ${others} other rows`} of {payee}?
+          </p>
+          <button type="button" className="primary" onClick={() => apply(offer)}>
+            Apply
+          </button>
+          <button type="button" className="quiet" onClick={() => setOffer(null)}>
+            No
+          </button>
+        </div>
+      )}
+      <div className="actions">
+        <button type="button" className="primary" onClick={props.onClose}>
+          Done
+        </button>
+        {changed && (
+          <button
+            type="button"
+            onClick={() => {
+              setOffer(null);
+              props.onUndo(sides.map((side) => side.line));
+            }}
+          >
+            Undo change
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Pickers(props: {
+  lists: Lists;
+  row: Row;
+  state: { category: NamedCategory | null; tags: string[] };
+  onCategory: (category: NamedCategory | null) => void;
+  onTags: (tags: string[]) => void;
+}) {
+  const { row, state, lists } = props;
+  const choice = row.categoryChoice;
+  return (
+    <>
+      <CategoryPicker
+        names
+        label="Category"
+        lists={lists}
+        type={choice === "both" ? "both" : "expense"}
+        none={choice === "transfer" ? "No category" : undefined}
+        hint={
+          choice === "both"
+            ? "Money in: an income category makes it income, an expense category a refund."
+            : undefined
+        }
+        value={state.category}
+        onChange={props.onCategory}
+      />
+      {hasTags(row, state.category) && (
+        <TagPicker names tags={lists.tags} value={state.tags} onChange={props.onTags} />
+      )}
+    </>
   );
 }
 

@@ -23,6 +23,7 @@ export type Import = Schemas["Import"];
 export type ImportCheck = Schemas["ImportCheck"];
 export type ImportFile = Schemas["ImportFile"];
 export type ImportResult = Schemas["ImportResult"];
+export type RowChange = Schemas["RowChange"];
 export type FilterType = Schemas["FilterType"];
 export type Line = Schemas["Line"];
 export type LineType = Schemas["LineType"];
