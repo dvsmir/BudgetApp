@@ -48,7 +48,7 @@ The button sets Show to rows with errors and Account to all accounts, and sets `
 
 ### 5. Marking a row with an error
 
-The row already has `data-status="error"`. The CSS gives it a red edge on its left side, as a `box-shadow` inset on the row header, which is sticky: the mark stays visible when the table scrolls sideways on a phone. The line number turns red and bold. For a screen reader, the row header reads "450, has an error" through a visually hidden part, so a list of row headers says which rows have errors. Each bad cell stays marked as it is now, with its message.
+The row already has `data-status="error"`. The CSS gives it a red edge on its left side, as a `box-shadow` inset on the row header. The row header becomes sticky, as the first column of the dashboard tables is, so the line number and its mark stay visible when the table scrolls sideways on a phone. The line number turns red and bold. For a screen reader, the row header is named "450, has an error" with `aria-label`, so a list of row headers says which rows have errors. A visually hidden part says the same in the text of the row; it is hidden from the accessibility tree, because Chrome would otherwise name the header "450 , has an error". Each bad cell stays marked as it is now, with its message.
 
 A possible duplicate keeps its own look. A row that has an error and is also a duplicate looks like a row with an error, as `data-status` already decides.
 

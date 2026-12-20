@@ -1906,6 +1906,15 @@ main:has(> .import) {
   font: 400 0.8125rem var(--mono);
 }
 
+/* The line number stays in place when the table scrolls sideways, and with it the mark of an
+   error. */
+.import-rows tbody th[scope="row"] {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+
 .import-rows td {
   max-width: 18rem;
   overflow-wrap: anywhere;
@@ -1928,6 +1937,28 @@ main:has(> .import) {
 
 .import-rows td[data-bad] {
   box-shadow: inset 2px 0 var(--bad);
+}
+
+/* A row with an error stands out also where its cells are fine. The row header is sticky, so the
+   mark stays when the table scrolls sideways. */
+.import-rows tr[data-status="error"] > th[scope="row"] {
+  color: var(--bad);
+  font-weight: 600;
+  box-shadow: inset 3px 0 var(--bad);
+}
+
+.import-rows th[scope="row"]:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.checked .go {
+  color: var(--bad);
+  text-decoration: underline;
+}
+
+.checked .go:hover {
+  color: var(--focus);
 }
 
 .import-rows .problem,

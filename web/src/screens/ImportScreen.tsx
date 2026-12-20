@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import {
   type AccountType,
@@ -29,6 +29,23 @@ const PART = 200;
 const COLUMNS = ["Date", "Account", "Amount", "Type", "Category", "Payee", "Note", "Tags", "Group"];
 
 type Show = "all" | "errors" | "duplicates" | "new";
+
+/** Which rows the table shows, and which row the user goes to. */
+interface View {
+  show: Show;
+  /** The account the rows are limited to, or none for all accounts. */
+  account: number | null;
+  /** How many of the rows that fit are shown. */
+  limit: number;
+  /** The line of the row whose editor is open. */
+  open: number | null;
+  /** The line to bring into view and focus after the next render. */
+  target: number | null;
+}
+
+const ALL_ROWS: View = { show: "all", account: null, limit: PART, open: null, target: null };
+/** Line numbers that the message about errors lists before "and N more". */
+const LISTED_LINES = 10;
 type Row = ImportCheck["rows"][number];
 type Missing = ImportCheck["missingAccounts"][number];
 const CURRENCIES: Currency[] = ["EUR", "USD", "RUB"];
@@ -441,6 +458,11 @@ function Checked(props: {
   const { checked } = props;
   const rows = checked.rows.length;
   const statement = checked.format === "mt940";
+  const [view, setView] = useState<View>(ALL_ROWS);
+  const lines = useMemo(() => linesWithErrors(checked.rows), [checked.rows]);
+  const onlyErrors = view.show === "errors" && view.account === null;
+  const goTo = (line: number) => setView((view) => viewOf(checked.rows, view, line));
+  const onView = useCallback((next: Partial<View>) => setView((view) => ({ ...view, ...next })), []);
   return (
     <section className="checked" aria-label="Check of the file">
       <h2>
@@ -460,7 +482,21 @@ function Checked(props: {
       )}
       {checked.errors > 0 && (
         <p className="error" role="alert">
-          {checked.errors === 1 ? "1 row has an error" : `${checked.errors} rows have errors`}.
+          {checked.errors === 1 ? "1 row has an error" : `${checked.errors} rows have errors`}
+          {lines.length > 0 && <ErrorLines lines={lines} onGo={goTo} />}.
+          {!onlyErrors && (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="bare go"
+                onClick={() => setView({ ...ALL_ROWS, show: "errors" })}
+              >
+                Show only these
+              </button>
+              .
+            </>
+          )}
           {statement
             ? " Nothing can be imported until they are solved. Create the missing accounts below, or save the rows as CSV, correct them and choose that file."
             : " Nothing can be imported until the file is corrected. Correct it and choose it again."}
@@ -504,6 +540,8 @@ function Checked(props: {
       <NewNames checked={checked} />
       <Rows
         checked={checked}
+        view={view}
+        onView={onView}
         busy={props.busy}
         onToggle={props.onToggle}
         changes={props.changes}
@@ -866,24 +904,86 @@ const SHOWN: Record<Show, (row: Row) => boolean> = {
   new: (row) => row.newNames,
 };
 
+/** The rows that the Show and Account filters let through. */
+const shownOf = (rows: Row[], show: Show, account: number | null) =>
+  rows.filter((row) => SHOWN[show](row) && (account === null || row.accountId === account));
+
+/** The lines of the rows with errors, each once, in the order of the file. */
+function linesWithErrors(rows: Row[]): number[] {
+  const lines = new Set(rows.filter((row) => row.errors.length > 0).map((row) => row.line));
+  return [...lines].sort((a, b) => a - b);
+}
+
+/**
+ * The view that shows the row of a line: all rows of all accounts if the filters would hide it,
+ * and enough rows to reach it. The editor of another row is closed.
+ */
+function viewOf(rows: Row[], view: View, line: number): View {
+  const hidden = !shownOf(rows, view.show, view.account).some((row) => row.line === line);
+  const show = hidden ? "all" : view.show;
+  const account = hidden ? null : view.account;
+  const at = shownOf(rows, show, account).findIndex((row) => row.line === line);
+  const limit = Math.max(hidden ? PART : view.limit, Math.ceil((at + 1) / PART) * PART);
+  return { show, account, limit, open: view.open === line ? line : null, target: line };
+}
+
+/** The id of the row header of a line, which the message about errors goes to. */
+const lineId = (prefix: string, line: number) => `${prefix}-line-${line}`;
+
+/** "lines 12, 450 and 803", each a button that goes to its row. */
+function ErrorLines(props: { lines: number[]; onGo: (line: number) => void }) {
+  const listed = props.lines.slice(0, LISTED_LINES);
+  const more = props.lines.length - listed.length;
+  return (
+    <>
+      {listed.length === 1 ? ": line " : ": lines "}
+      {listed.map((line, at) => (
+        <span key={line}>
+          {at === 0 ? "" : at === listed.length - 1 && more === 0 ? " and " : ", "}
+          <button
+            type="button"
+            className="bare go"
+            aria-label={`Go to line ${line}`}
+            onClick={() => props.onGo(line)}
+          >
+            {line}
+          </button>
+        </span>
+      ))}
+      {more > 0 && ` and ${more} more`}
+    </>
+  );
+}
+
 function Rows(
   props: {
     checked: ImportCheck;
+    view: View;
+    onView: (next: Partial<View>) => void;
     busy: boolean;
     onToggle: (lines: number[], on: boolean) => void;
   } & Editing,
 ) {
   const { rows, accounts } = props.checked;
-  const { changes } = props;
-  const [show, setShow] = useState<Show>("all");
-  /** The line of the row whose editor is open. */
-  const [open, setOpen] = useState<number | null>(null);
-  const [account, setAccount] = useState<number | null>(null);
-  const [limit, setLimit] = useState(PART);
-  const shown = useMemo(
-    () => rows.filter((row) => SHOWN[show](row) && (account === null || row.accountId === account)),
-    [rows, show, account],
-  );
+  const { changes, view, onView } = props;
+  const { show, account, limit, open, target } = view;
+  const shown = useMemo(() => shownOf(rows, show, account), [rows, show, account]);
+  /** Where each line first is among the rows shown: only that row header can be gone to. */
+  const first = useMemo(() => {
+    const first = new Map<number, number>();
+    shown.forEach((row, at) => first.has(row.line) || first.set(row.line, at));
+    return first;
+  }, [shown]);
+  const prefix = useId();
+  useEffect(() => {
+    if (target === null) return;
+    // Once, so that a later check does not move the page.
+    onView({ target: null });
+    const header = document.getElementById(lineId(prefix, target));
+    header?.scrollIntoView?.({ block: "center" });
+    header?.focus({ preventScroll: true });
+  }, [target, prefix, onView]);
+  const setOpen = (open: number | null) => onView({ open });
   /** The rows of each group, so that a whole split or transfer is included at once. */
   const unit = (row: Row) => {
     const group = row.values[8];
@@ -898,10 +998,7 @@ function Rows(
         <select
           id={showId}
           value={show}
-          onChange={(event) => {
-            setShow(event.target.value as Show);
-            setLimit(PART);
-          }}
+          onChange={(event) => onView({ show: event.target.value as Show, limit: PART })}
         >
           <option value="all">All rows</option>
           <option value="errors">Rows with errors</option>
@@ -912,10 +1009,9 @@ function Rows(
         <select
           id={accountId}
           value={account ?? ""}
-          onChange={(event) => {
-            setAccount(event.target.value ? Number(event.target.value) : null);
-            setLimit(PART);
-          }}
+          onChange={(event) =>
+            onView({ account: event.target.value ? Number(event.target.value) : null, limit: PART })
+          }
         >
           <option value="">All accounts</option>
           {accounts.map((a) => (
@@ -966,6 +1062,7 @@ function Rows(
                     row={
                       <RowOfFile
                         row={row}
+                        id={first.get(row.line) === at ? lineId(prefix, row.line) : undefined}
                         busy={props.busy}
                         changed={changes.has(row.line)}
                         editing={editing}
@@ -991,7 +1088,7 @@ function Rows(
         </div>
       )}
       {shown.length > limit && (
-        <LoadMore busy={false} error={null} onLoad={() => setLimit((limit) => limit + PART)} />
+        <LoadMore busy={false} error={null} onLoad={() => onView({ limit: limit + PART })} />
       )}
     </div>
   );
@@ -1012,6 +1109,8 @@ function RowWithEditor(props: { row: ReactNode; editor: ReactNode; editing: bool
 
 function RowOfFile(props: {
   row: Row;
+  /** The id of the row header, for the first row of a line. */
+  id: string | undefined;
   busy: boolean;
   /** Whether the user changed the row, also before the check of the change is back. */
   changed: boolean;
@@ -1027,7 +1126,20 @@ function RowOfFile(props: {
   const tagged = editable && !reasoned && hasTags(row, categoryOf(row));
   return (
     <tr data-status={status} data-changed={props.changed || undefined}>
-      <th scope="row">{row.line}</th>
+      <th
+        scope="row"
+        id={props.id}
+        tabIndex={props.id ? -1 : undefined}
+        aria-label={status === "error" ? `${row.line}, has an error` : undefined}
+      >
+        {row.line}
+        {/* Also for the text of the row, which a screen reader reads in the table. */}
+        {status === "error" && (
+          <span className="unseen" aria-hidden="true">
+            , has an error
+          </span>
+        )}
+      </th>
       {COLUMNS.map((column, index) => {
         const errors = row.errors.filter((e) => e.column === column);
         const value = row.values[index] ?? "";

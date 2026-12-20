@@ -172,7 +172,7 @@ test("an error is beside its column, and the file cannot be imported", async () 
   await choose(file(HEADER));
 
   expect((await screen.findByRole("alert")).textContent).toContain(
-    "3 rows have errors. Nothing can be imported until the file is corrected.",
+    "3 rows have errors: lines 10, 191 and 2001. Show only these. Nothing can be imported until the file is corrected.",
   );
   expect(screen.queryByRole("button", { name: /^Import/ })).toBeNull();
 
@@ -183,9 +183,9 @@ test("an error is beside its column, and the file cannot be imported", async () 
   await user.selectOptions(screen.getByLabelText("Show"), "Rows with errors");
   const shown = within(table).getAllByRole("row").slice(1);
   expect(shown.map((r) => within(r).getAllByRole("rowheader")[0]!.textContent)).toEqual([
-    "10",
-    "191",
-    "2001",
+    "10, has an error",
+    "191, has an error",
+    "2001, has an error",
   ]);
   // The message is in the cell of the column Type, the fifth after the line.
   const cells = within(shown[1]!).getAllByRole("cell");

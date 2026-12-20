@@ -6,8 +6,8 @@
 When rows of a file have errors, the message about them at the top of the check SHALL list the line numbers of those rows, in the order of the file. With more than 10 such rows, it SHALL list the first 10 and say how many more there are. The list SHALL follow every new check.
 
 #### Scenario: A few errors
-- **WHEN** a file of 600 rows has errors on lines 12, 450 and 803
-- **THEN** the message says that 3 rows have errors, on lines 12, 450 and 803
+- **WHEN** a file of 600 rows has errors on lines 12, 450 and 590
+- **THEN** the message says that 3 rows have errors, on lines 12, 450 and 590
 
 #### Scenario: Many errors
 - **WHEN** a file has 40 rows with errors

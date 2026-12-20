@@ -137,7 +137,11 @@ Possible duplicates are skipped, unless the user includes them on the Import pag
 
 ## Errors
 
-The check shows every error at its line and column. The ones met most often when converting:
+The check shows every error at its line and column. A row with an error is marked as a whole, with its line number in red, and the cell of each error carries its message.
+
+The message above the summary lists the lines of the rows with errors, such as "3 rows have errors: lines 12, 450 and 590." With more than 10, it lists the first 10 and says how many more there are. Choose a line number to go to its row: the page shows the rows up to it, also beyond the first 200, and switches to all rows of all accounts if the filters would hide it. **Show only these** shows only the rows with errors, of every account. The list follows each new check, so an error fixed on the page drops out of it.
+
+The ones met most often when converting:
 
 | Message | Cause |
 | --- | --- |

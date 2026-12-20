@@ -171,7 +171,7 @@ test("a long file on every screen: only the tables scroll sideways", async ({ pa
 
   await page.getByLabel("Show").selectOption("Rows with errors");
   await expect(table.locator("tbody tr")).toHaveCount(1);
-  await expect(table.locator("tbody tr th")).toHaveText("2001");
+  await expect(table.locator("tbody tr th")).toHaveText("2001, has an error");
   await expect(table.locator("tbody tr td").nth(3)).toHaveText("Enter a type.");
   if (process.env.SHOTS) {
     await page.screenshot({ path: `${process.env.SHOTS}/import-360-errors.png`, fullPage: true });

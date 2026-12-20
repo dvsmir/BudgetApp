@@ -20,9 +20,12 @@ test("accounts: add, change, update the value and archive", async ({ page }) => 
   await page.getByLabel("Worth now").fill("215000");
   await page.getByRole("button", { name: "Update value" }).click();
   await expect(page.locator(".title")).toContainText("€215,000.00");
-  // Now the account is used.
+  // Now the account is used, so it cannot be deleted. Its value update can.
   await expect(page.getByLabel("Currency")).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  const details = page.locator("form", { has: page.getByLabel("Currency") });
+  await expect(details.getByRole("button", { name: "Delete" })).toHaveCount(0);
+  const updates = page.getByRole("region", { name: "Value updates" });
+  await expect(updates.getByRole("button", { name: "Delete" })).toHaveCount(1);
 
   await page.getByRole("link", { name: "Show its transactions" }).click();
   await expect(page.getByRole("link", { name: /Value update/ })).toContainText("+€13,999.50");
