@@ -393,9 +393,10 @@ fn card(text: &str) -> Description {
             let shop = WHEN.replace(shop, "");
             payee = cleaned(&shop);
         } else if field.starts_with("NR:")
+            || field.starts_with("KAARTNUMMER:")
             || (WHEN.is_match(field) && WHEN.replace(field, "").trim().is_empty())
         {
-            // The number and the time of the payment.
+            // The number and the time of the payment, and the end of the card's number.
         } else {
             place.push(field);
         }
@@ -684,6 +685,15 @@ mod tests {
         assert_eq!(d.payee.as_deref(), Some("ALBERT HEIJN 1234"));
         assert_eq!(d.note.as_deref(), Some("AMSTERDAM"));
         assert_eq!(d.iban, None);
+
+        // With the card itself, the shop has no card number, and the card's number ends the text.
+        let d = describe(&lines(&[
+            "BEA, BETAALPAS                   BAKERY DE VRIES",
+            "NR:AB123456, 06.11.26/15:05      HAARLEM",
+            "KAARTNUMMER: **1234",
+        ]));
+        assert_eq!(d.payee.as_deref(), Some("BAKERY DE VRIES"));
+        assert_eq!(d.note.as_deref(), Some("HAARLEM"));
 
         // Lines that are not padded: the shop's card number does not join the next line.
         let d = describe(&lines(&[
