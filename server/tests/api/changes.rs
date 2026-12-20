@@ -583,3 +583,86 @@ async fn the_saved_csv_of_a_sorted_statement() {
     assert_eq!(tags[0]["name"], "Holiday");
     from_csv.check().await;
 }
+
+fn reason(line: u64, reason: &str) -> Value {
+    json!({ "line": line, "reason": reason })
+}
+
+const BROKER: &str = "2026-03-01,Mortgage,40,interest,,Broker,,,\n\
+                      2026-03-02,Mortgage,-2,costs,,Broker,,,\n\
+                      2026-03-03,Joint EUR,-5,expense,Groceries,Shop,,,\n";
+
+#[tokio::test]
+async fn the_reason_of_a_value_change() {
+    let s = setup().await;
+    // Without reasons, the file checks as before.
+    let checked = check(&s.app, BROKER, json!([])).await;
+    assert_eq!(checked["errors"], 0, "{checked:#}");
+    assert_eq!(row(&checked, 2)["categoryChoice"], "reason");
+    // A dividend fits money in, not money out, and no other row.
+    let fits = [2, 3, 4].map(|line| row(&checked, line)["dividendFits"].clone());
+    assert_eq!(fits, [true, false, false]);
+    assert_eq!(row(&checked, 2)["original"], Value::Null);
+
+    let checked = check(&s.app, BROKER, json!([reason(2, "dividend")])).await;
+    assert_eq!(sorted(row(&checked, 2)), ["dividend", "", ""]);
+    assert_eq!(row(&checked, 2)["original"][3], "interest");
+    // The same reason as in the file is no change.
+    let checked = check(&s.app, BROKER, json!([reason(3, "costs")])).await;
+    assert_eq!(row(&checked, 3)["original"], Value::Null);
+
+    import(
+        &s.app,
+        BROKER,
+        json!([reason(2, "dividend"), reason(3, "market")]),
+    )
+    .await;
+    let mortgage = s.app.get("/accounts").await;
+    let mortgage = mortgage
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "Mortgage")
+        .map(id)
+        .unwrap();
+    let list = s
+        .app
+        .get(&format!("/accounts/{mortgage}/value-updates"))
+        .await;
+    let reasons: Vec<&Value> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|u| &u["reason"])
+        .collect();
+    assert_eq!(reasons, ["market", "dividend"]);
+    s.app.check().await;
+}
+
+#[tokio::test]
+async fn reasons_that_do_not_fit() {
+    let s = setup().await;
+    for (changes, field) in [
+        // A dividend on money out.
+        (json!([reason(3, "dividend")]), "changes[0].reason"),
+        (json!([reason(4, "interest")]), "changes[0].reason"),
+        (json!([reason(2, "gift")]), "body"),
+        (
+            json!([{ "line": 2, "reason": "costs", "tags": ["Holiday"] }]),
+            "changes[0].tags",
+        ),
+        (
+            json!([{ "line": 2, "category": { "name": "Groceries", "type": "expense" } }]),
+            "changes[0].category",
+        ),
+    ] {
+        let found = s
+            .app
+            .call("POST", "/imports/check", file(BROKER, changes.clone()))
+            .await;
+        assert_eq!(found.status, 422, "{changes}");
+        if field != "body" {
+            assert_eq!(refused(&s.app, BROKER, changes).await, field);
+        }
+    }
+}

@@ -1,9 +1,20 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { type Account, ApiError, type AccountType, call, client, type Currency } from "../api";
+import {
+  type Account,
+  ApiError,
+  type AccountType,
+  call,
+  client,
+  type Currency,
+  type Reason,
+  type ValueUpdateItem,
+} from "../api";
 import { today } from "../dates";
 import { useChange, useFreshCopy, useLists } from "../data";
-import { parseAmount } from "../money";
+import { isPositive, parseAmount } from "../money";
+import { REASONS, reasonName } from "../reasons";
 import { AmountField, ConfirmButton, ErrorNote, Field, Loading, Money } from "../ui";
 
 const CURRENCIES: Currency[] = ["EUR", "USD", "RUB"];
@@ -34,40 +45,117 @@ export function AccountScreen() {
         <Link to={`/transactions?account=${account.id}`}>Show its transactions</Link>
       </p>
       {account.type === "tracking" && !account.archived && <ValueForm account={account} />}
+      {account.type === "tracking" && <ValueUpdates account={account} />}
       <AccountForm key={`${id}.${copy}`} account={account} onReload={reload} />
     </>
   );
 }
 
+function ReasonSelect(props: { value: Reason; onChange: (reason: Reason) => void }) {
+  return (
+    <Field label="Reason">
+      {(control) => (
+        <select
+          {...control}
+          value={props.value}
+          onChange={(event) => props.onChange(event.target.value as Reason)}
+        >
+          {REASONS.map(([reason, name]) => (
+            <option key={reason} value={reason}>
+              {name}
+            </option>
+          ))}
+        </select>
+      )}
+    </Field>
+  );
+}
+
+function TextField(props: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  max: number;
+}) {
+  return (
+    <Field label={props.label}>
+      {(control) => (
+        <input
+          {...control}
+          type="text"
+          maxLength={props.max}
+          value={props.value}
+          onChange={(event) => props.onChange(event.target.value)}
+        />
+      )}
+    </Field>
+  );
+}
+
+/** Records a value update: what the account is worth now, or the change itself. */
 function ValueForm({ account }: { account: Account }) {
-  const [value, setValue] = useState("");
+  const [way, setWay] = useState<"value" | "change">("value");
+  const [amount, setAmount] = useState("");
   const [date, setDate] = useState(today());
-  const parsed = parseAmount(value, true);
+  // Until the user chooses, a change is interest for money in and costs for money out.
+  const [chosen, setChosen] = useState<Reason | null>(null);
+  const [payee, setPayee] = useState("");
+  const [note, setNote] = useState("");
+  const [unchanged, setUnchanged] = useState(false);
+  const parsed = parseAmount(amount, true);
+  const reason: Reason =
+    chosen ??
+    (way === "value" ? "market" : parsed && !isPositive(parsed) ? "costs" : "interest");
   const save = useChange(
-    (value: string) =>
+    (amount: string) =>
       call(
         client.POST("/api/v1/accounts/{id}/value-updates", {
           params: { path: { id: account.id } },
-          body: { date, value },
+          body: {
+            date,
+            ...(way === "value" ? { value: amount } : { change: amount }),
+            reason,
+            ...(payee.trim() ? { payee } : {}),
+            ...(note.trim() ? { note } : {}),
+          },
         }),
       ),
-    () => setValue(""),
+    (answer) => {
+      setUnchanged(answer.balance === account.balance);
+      setAmount("");
+      setChosen(null);
+      setPayee("");
+      setNote("");
+    },
   );
+  const choose = (next: "value" | "change") => {
+    setWay(next);
+    setChosen(null);
+  };
   return (
     <form
-      className="panel"
+      className="panel value-form"
       aria-label="Update value"
       onSubmit={(event) => {
         event.preventDefault();
+        setUnchanged(false);
         if (parsed !== null) save.mutate(parsed);
       }}
     >
       <h2>Update value</h2>
+      <div role="group" aria-label="Enter" className="choice">
+        <button type="button" aria-pressed={way === "value"} onClick={() => choose("value")}>
+          New value
+        </button>
+        <button type="button" aria-pressed={way === "change"} onClick={() => choose("change")}>
+          Change
+        </button>
+      </div>
       <div className="pair">
         <AmountField
-          label="Worth now"
-          value={value}
-          onChange={setValue}
+          label={way === "value" ? "Worth now" : "Change"}
+          value={amount}
+          onChange={setAmount}
           parsed={parsed}
           currency={account.currency}
         />
@@ -82,13 +170,167 @@ function ValueForm({ account }: { account: Account }) {
             />
           )}
         </Field>
+        <ReasonSelect value={reason} onChange={setChosen} />
       </div>
-      <p className="hint">The difference is recorded. It does not count as income or spending.</p>
+      <div className="pair">
+        <TextField label="Payee" value={payee} onChange={setPayee} max={200} />
+        <TextField label="Note" value={note} onChange={setNote} max={2000} />
+      </div>
+      <p className="hint">
+        {way === "value"
+          ? "The difference from the balance on that date is recorded."
+          : "The balance changes by this amount, such as +12.34 interest or -2.50 costs."}{" "}
+        It does not count as income or spending.
+      </p>
+      {unchanged && (
+        <p className="hint" role="status">
+          The value is the balance on that date, so nothing was recorded.
+        </p>
+      )}
       <ErrorNote error={save.error} />
       <button type="submit" disabled={parsed === null || save.isPending}>
-        Update value
+        {way === "value" ? "Update value" : "Record change"}
       </button>
     </form>
+  );
+}
+
+/** The value updates of a tracking account, newest first, each of which can be changed. */
+function ValueUpdates({ account }: { account: Account }) {
+  const updates = useQuery({
+    queryKey: ["value-updates", account.id],
+    queryFn: () =>
+      call(
+        client.GET("/api/v1/accounts/{id}/value-updates", {
+          params: { path: { id: account.id } },
+        }),
+      ),
+  });
+  const [editing, setEditing] = useState<number | null>(null);
+  return (
+    <section className="panel" aria-labelledby="value-updates">
+      <h2 id="value-updates">Value updates</h2>
+      {!updates.data ? (
+        <Loading error={updates.error} />
+      ) : updates.data.length === 0 ? (
+        <p className="empty">No value updates yet.</p>
+      ) : (
+        <ul className="value-updates">
+          {updates.data.map((update) =>
+            editing === update.id ? (
+              <ValueUpdateEditor
+                key={update.id}
+                account={account}
+                update={update}
+                onDone={() => setEditing(null)}
+              />
+            ) : (
+              <ValueUpdateRow
+                key={update.id}
+                account={account}
+                update={update}
+                onEdit={() => setEditing(update.id)}
+              />
+            ),
+          )}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+const valuePath = (account: Account, update: ValueUpdateItem) => ({
+  params: {
+    path: { id: account.id, entryId: update.id },
+    query: { version: update.version },
+  },
+});
+
+function ValueUpdateRow(props: {
+  account: Account;
+  update: ValueUpdateItem;
+  onEdit: () => void;
+}) {
+  const { account, update } = props;
+  const remove = useChange(() =>
+    call(client.DELETE("/api/v1/accounts/{id}/value-updates/{entryId}", valuePath(account, update))),
+  );
+  const label = `${reasonName(update.reason)} on ${update.date}`;
+  return (
+    <li aria-label={label}>
+      <span className="date">{update.date}</span>
+      <span className="what">
+        <span className="reason">{reasonName(update.reason)}</span>
+        {update.payee && <span className="payee"> · {update.payee}</span>}
+        {update.note && <span className="note">{update.note}</span>}
+      </span>
+      <Money amount={update.amount} currency={account.currency} signed />
+      <span className="actions">
+        <button type="button" className="quiet" onClick={props.onEdit}>
+          Edit
+        </button>
+        <ConfirmButton
+          label="Delete"
+          question="Delete this value update?"
+          disabled={remove.isPending}
+          onConfirm={() => remove.mutate(undefined)}
+        />
+      </span>
+      <ErrorNote error={remove.error} />
+    </li>
+  );
+}
+
+/** Changes the reason, payee and note. The amount and the date stay. */
+function ValueUpdateEditor(props: {
+  account: Account;
+  update: ValueUpdateItem;
+  onDone: () => void;
+}) {
+  const { account, update } = props;
+  const [reason, setReason] = useState<Reason>(update.reason);
+  const [payee, setPayee] = useState(update.payee ?? "");
+  const [note, setNote] = useState(update.note ?? "");
+  const [, reload] = useFreshCopy();
+  const save = useChange(
+    () =>
+      call(
+        client.PATCH("/api/v1/accounts/{id}/value-updates/{entryId}", {
+          ...valuePath(account, update),
+          body: { reason, payee, note },
+        }),
+      ),
+    props.onDone,
+  );
+  return (
+    <li>
+      <form
+        className="value-editor"
+        aria-label={`Change the value update of ${update.date}`}
+        onSubmit={(event) => {
+          event.preventDefault();
+          save.mutate(undefined);
+        }}
+      >
+        <p>
+          {update.date} · <Money amount={update.amount} currency={account.currency} signed />
+        </p>
+        <div className="pair">
+          <ReasonSelect value={reason} onChange={setReason} />
+          <TextField label="Payee" value={payee} onChange={setPayee} max={200} />
+          <TextField label="Note" value={note} onChange={setNote} max={2000} />
+        </div>
+        <ErrorNote error={save.error} onReload={() => reload().then(props.onDone)} />
+        <div className="actions">
+          <button type="submit" disabled={save.isPending}>
+            Save
+          </button>
+          <button type="button" className="quiet" onClick={props.onDone}>
+            Cancel
+          </button>
+        </div>
+      </form>
+    </li>
   );
 }
 

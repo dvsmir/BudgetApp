@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use crate::date::Day;
-use crate::ledger::{MAX_NOTE, MAX_PAYEE};
+use crate::ledger::{MAX_NOTE, MAX_PAYEE, Reason};
 use crate::money::Amount;
 use crate::text::{self, Name};
 
@@ -65,6 +65,11 @@ pub enum Kind {
     Refund,
     Transfer,
     Value,
+    /// Value changes of a tracking account, by their reason.
+    Interest,
+    Dividend,
+    Costs,
+    Change,
 }
 
 impl Kind {
@@ -75,8 +80,53 @@ impl Kind {
             "refund" => Self::Refund,
             "transfer" => Self::Transfer,
             "value" => Self::Value,
+            "interest" => Self::Interest,
+            "dividend" => Self::Dividend,
+            "costs" => Self::Costs,
+            "change" => Self::Change,
             _ => return None,
         })
+    }
+
+    /// The type as the column Type writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Income => "income",
+            Self::Expense => "expense",
+            Self::Refund => "refund",
+            Self::Transfer => "transfer",
+            Self::Value => "value",
+            Self::Interest => "interest",
+            Self::Dividend => "dividend",
+            Self::Costs => "costs",
+            Self::Change => "change",
+        }
+    }
+
+    /// Interest, dividend, costs or change: a value update of its amount.
+    pub fn is_change(self) -> bool {
+        self.reason().is_some()
+    }
+
+    /// The reason of a value change.
+    pub fn reason(self) -> Option<Reason> {
+        match self {
+            Self::Interest => Some(Reason::Interest),
+            Self::Dividend => Some(Reason::Dividend),
+            Self::Costs => Some(Reason::Costs),
+            Self::Change => Some(Reason::Market),
+            _ => None,
+        }
+    }
+
+    /// The type of a value change with a reason.
+    pub fn of_reason(reason: Reason) -> Self {
+        match reason {
+            Reason::Interest => Self::Interest,
+            Reason::Dividend => Self::Dividend,
+            Reason::Costs => Self::Costs,
+            Reason::Market => Self::Change,
+        }
     }
 
     /// Income, expense or refund: a line of a transaction.
@@ -322,7 +372,7 @@ pub fn parse(line: u64, values: [String; 9]) -> Row {
         None if kind.is_empty() => row.error(Column::Type, "Enter a type."),
         None => row.error(
             Column::Type,
-            "The type is income, expense, refund, transfer or value.",
+            "The type is income, expense, refund, transfer, value, interest, dividend, costs or change.",
         ),
     }
 
@@ -376,6 +426,9 @@ fn type_rules(row: &mut Row, kind: Kind) {
             Kind::Refund => (!amount.is_positive()).then_some("A refund is above zero."),
             Kind::Transfer => (amount == Amount::ZERO).then_some("A transfer is not zero."),
             Kind::Value => None,
+            Kind::Dividend if !amount.is_positive() => Some("A dividend is above zero."),
+            _ if amount == Amount::ZERO => Some("A value change is not zero."),
+            _ => None,
         };
         if let Some(message) = wrong {
             row.error(Column::Amount, message);
@@ -403,13 +456,25 @@ fn type_rules(row: &mut Row, kind: Kind) {
             for (column, filled) in [
                 (Column::Category, row.category.is_some()),
                 (Column::Payee, row.payee.is_some()),
-                (Column::Note, row.note.is_some()),
                 (Column::Group, row.group.is_some()),
             ] {
                 if filled {
                     row.error(
                         column,
                         format!("A value update has no {}.", column.name().to_lowercase()),
+                    );
+                }
+            }
+        }
+        _ if kind.is_change() => {
+            for (column, filled) in [
+                (Column::Category, row.category.is_some()),
+                (Column::Group, row.group.is_some()),
+            ] {
+                if filled {
+                    row.error(
+                        column,
+                        format!("A value change has no {}.", column.name().to_lowercase()),
                     );
                 }
             }
@@ -424,6 +489,8 @@ pub enum Unit {
     Transaction(Vec<usize>),
     Transfer([usize; 2]),
     Value(usize),
+    /// Interest, dividend, costs or change.
+    Change(usize),
 }
 
 /// Puts rows together by their group and checks what the rows of a group must share.
@@ -436,6 +503,7 @@ pub fn group(rows: &mut [Row]) -> Vec<Unit> {
         let Some(kind) = row.kind else { continue };
         match (&row.group, kind) {
             (_, Kind::Value) => units.push((i, Unit::Value(i))),
+            (_, kind) if kind.is_change() => units.push((i, Unit::Change(i))),
             (None, Kind::Transfer) => {}
             (None, _) => units.push((i, Unit::Transaction(vec![i]))),
             (Some(group), _) => {
@@ -692,8 +760,35 @@ mod tests {
                 "A value update has no category.",
             ),
             ("2026-01-01,A,1,value,,P,,,", "Payee", "no payee"),
-            ("2026-01-01,A,1,value,,,N,,", "Note", "no note"),
             ("2026-01-01,A,1,value,,,,,G", "Group", "no group"),
+            ("2026-01-01,A,1,fee,,,,,", "Type", "costs or change."),
+            (
+                "2026-01-01,A,0,interest,,,,,",
+                "Amount",
+                "A value change is not zero.",
+            ),
+            ("2026-01-01,A,0,costs,,,,,", "Amount", "not zero"),
+            ("2026-01-01,A,0,change,,,,,", "Amount", "not zero"),
+            (
+                "2026-01-01,A,-5,dividend,,,,,",
+                "Amount",
+                "A dividend is above zero.",
+            ),
+            (
+                "2026-01-01,A,1,interest,B,,,,",
+                "Category",
+                "A value change has no category.",
+            ),
+            (
+                "2026-01-01,A,1,dividend,,,,x,",
+                "Tags",
+                "Only expenses and refunds",
+            ),
+            (
+                "2026-01-01,A,1,change,,,,,G",
+                "Group",
+                "A value change has no group.",
+            ),
         ] {
             let rows = rows(&format!("{row}\n"));
             let found = errors(&rows[0]);
@@ -828,6 +923,56 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn value_changes_with_payee_and_note() {
+        let rows = rows(
+            "2026-12-31,Savings,12.34,interest,,ABN AMRO,,,
+             2026-12-31,Brokerage,40,DIVIDEND,,Broker,Q4,,
+             2026-12-31,Brokerage,-2.50,Costs,,,,,
+             2026-12-31,Brokerage,-310,change,,,,,
+             2026-12-31,Mortgage,-310.25,interest,,,,,
+             2026-12-31,Brokerage,10800,value,,,Statement of March,,
+",
+        );
+        for row in &rows {
+            assert!(row.errors.is_empty(), "{}: {:?}", row.line, row.errors);
+        }
+        let kinds: Vec<Option<Kind>> = rows.iter().map(|r| r.kind).collect();
+        use Kind::*;
+        let expected = [Interest, Dividend, Costs, Change, Interest, Value].map(Some);
+        assert_eq!(kinds, expected);
+        assert_eq!(rows[0].payee.as_deref(), Some("ABN AMRO"));
+        assert_eq!(rows[1].note.as_deref(), Some("Q4"));
+        assert_eq!(rows[5].note.as_deref(), Some("Statement of March"));
+        let reasons: Vec<Option<Reason>> = rows.iter().map(|r| r.kind?.reason()).collect();
+        let expected = [
+            Some(Reason::Interest),
+            Some(Reason::Dividend),
+            Some(Reason::Costs),
+            Some(Reason::Market),
+            Some(Reason::Interest),
+            None,
+        ];
+        assert_eq!(reasons, expected);
+    }
+
+    #[test]
+    fn value_changes_are_units_of_their_own() {
+        let (_, units) = grouped(
+            "2026-12-31,Savings,12.34,interest,,,,,
+2026-12-31,Savings,13,value,,,,,
+",
+        );
+        assert_eq!(units, [Unit::Change(0), Unit::Value(1)]);
+        // Even with a group, which is an error.
+        let (rows, units) = grouped(
+            "2026-12-31,Savings,1,costs,,,,,G
+",
+        );
+        assert_eq!(units, [Unit::Change(0)]);
+        assert_eq!(rows[0].errors.len(), 1);
     }
 
     #[test]

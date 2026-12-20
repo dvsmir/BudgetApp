@@ -1,5 +1,14 @@
 import { Link, useSearchParams } from "react-router";
-import type { Account, CurrencyYear, Dashboard, MonthRow, Series, Source } from "../api";
+import type {
+  Account,
+  CurrencyYear,
+  Dashboard,
+  InvestmentColumns,
+  Investments,
+  MonthRow,
+  Series,
+  Source,
+} from "../api";
 import { type Lists, nameOf, useDashboard, useLists } from "../data";
 import { currentMonth, formatMonth, shortMonth } from "../dates";
 import {
@@ -78,14 +87,20 @@ export function DashboardScreen() {
           <span />
         )}
       </div>
-      {currencies.length === 0 ? (
+      {currencies.length === 0 && board.data.investments.length === 0 && (
         <p className="empty">Nothing was recorded in {year}.</p>
-      ) : (
+      )}
+      {currencies.length > 0 && (
+        <div className="overview">
+          <YearTable currencies={currencies} chosen={chosen} onChoose={choose} />
+          <FundsGraph year={year} currencies={currencies} chosen={chosen} current={current} />
+        </div>
+      )}
+      {board.data.investments.length > 0 && (
+        <InvestmentTable year={year} investments={board.data.investments} />
+      )}
+      {currencies.length > 0 && (
         <>
-          <div className="overview">
-            <YearTable currencies={currencies} chosen={chosen} onChoose={choose} />
-            <FundsGraph year={year} currencies={currencies} chosen={chosen} current={current} />
-          </div>
           <div className="period">
             <h2 id="period">By category</h2>
             <div role="group" aria-labelledby="period" className="choice">
@@ -310,6 +325,74 @@ function YearTable(props: {
         Costs include money moved to debts and assets, such as a mortgage payment, so they can be
         more than the spending on the Transactions page. Exchange is money moved between your own
         accounts, also into another currency.
+      </p>
+    </section>
+  );
+}
+
+const INVESTMENT_COLUMNS = [
+  ["start", "Start"],
+  ["transfers", "In/out"],
+  ["interest", "Interest"],
+  ["dividend", "Dividends"],
+  ["costs", "Costs"],
+  ["market", "Market change"],
+  ["end", "End"],
+  ["result", "Result"],
+] as const;
+
+/** Tracking accounts in the whole year, per currency, whatever month is chosen for the lists. */
+function InvestmentTable(props: { year: number; investments: Investments[] }) {
+  const cells = (row: InvestmentColumns, currency: Investments["currency"]) =>
+    INVESTMENT_COLUMNS.map(([key]) => (
+      <td key={key}>
+        {isZero(row[key]) && key !== "start" && key !== "end" ? (
+          <span className="money nil">·</span>
+        ) : (
+          <span className="money">{formatShown(row[key], currency)}</span>
+        )}
+      </td>
+    ));
+  return (
+    <section className="panel" aria-labelledby="investments">
+      <h2 id="investments">Investments and interest</h2>
+      <div className="scroll">
+        <table className="investments">
+          <thead>
+            <tr>
+              <th scope="col">
+                <span className="unseen">Account</span>
+              </th>
+              {INVESTMENT_COLUMNS.map(([key, title]) => (
+                <th key={key} scope="col">
+                  {title}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          {props.investments.map((section) => (
+            <tbody key={section.currency} aria-label={section.currency}>
+              {section.rows.map((row) => (
+                <tr key={row.accountId}>
+                  <th scope="row">
+                    <Link to={`/accounts/${row.accountId}`}>{row.name}</Link>
+                    {row.archived && <span className="later"> (archived)</span>}
+                  </th>
+                  {cells(row, section.currency)}
+                </tr>
+              ))}
+              <tr className="total">
+                <th scope="row">Total {section.currency}</th>
+                {cells(section.total, section.currency)}
+              </tr>
+            </tbody>
+          ))}
+        </table>
+      </div>
+      <p className="hint">
+        The tracking accounts in {props.year}. End is Start with In/out and Result, and Result is
+        interest, dividends, costs and market changes together. None of it counts as income or
+        costs above.
       </p>
     </section>
   );

@@ -15,6 +15,10 @@
 //!
 //! Value updates exist only in tracking accounts. The income and costs of the dashboard are wider
 //! than the income and spending elsewhere in the app, which never include transfers.
+//!
+//! The section Investments and interest has a row per tracking account. Its lines are only an
+//! opening balance, transfers and value updates, so for each row
+//! `end = start + transfers + interest + dividend + costs + market`.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -53,6 +57,162 @@ pub struct Dashboard {
     now: Vec<Now>,
     /// Currencies with entries in on-budget accounts in the year or funds at its start.
     currencies: Vec<CurrencyYear>,
+    /// Tracking accounts in the year, per currency. Empty when there are none.
+    investments: Vec<Investments>,
+}
+
+/// The tracking accounts of one currency in the year, sorted by name.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Investments {
+    currency: Currency,
+    rows: Vec<Investment>,
+    /// The sum of the rows in each column.
+    total: InvestmentColumns,
+}
+
+/// A tracking account with entries in the year, or a balance other than zero at its start or end.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Investment {
+    account_id: i64,
+    name: String,
+    archived: bool,
+    #[serde(flatten)]
+    columns: InvestmentColumns,
+}
+
+#[derive(Clone, Copy, Default, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct InvestmentColumns {
+    /// The balance at the end of the previous year, with the opening balance when the account
+    /// was opened in the year.
+    start: Amount,
+    /// The account's sides of transfers in the year.
+    transfers: Amount,
+    /// Value updates of the year by reason.
+    interest: Amount,
+    dividend: Amount,
+    costs: Amount,
+    market: Amount,
+    /// The balance at the end of the year: start, transfers and result together.
+    end: Amount,
+    /// Interest, dividend, costs and market together.
+    result: Amount,
+}
+
+impl InvestmentColumns {
+    fn plus(self, other: Self) -> Self {
+        Self {
+            start: self.start.plus(other.start),
+            transfers: self.transfers.plus(other.transfers),
+            interest: self.interest.plus(other.interest),
+            dividend: self.dividend.plus(other.dividend),
+            costs: self.costs.plus(other.costs),
+            market: self.market.plus(other.market),
+            end: self.end.plus(other.end),
+            result: self.result.plus(other.result),
+        }
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct InvestmentRow {
+    account_id: i64,
+    name: String,
+    currency: Currency,
+    archived: bool,
+    start: Amount,
+    transfers: Amount,
+    interest: Amount,
+    dividend: Amount,
+    costs: Amount,
+    market: Amount,
+    /// Lines dated in the year.
+    lines: i64,
+}
+
+/// The columns of each tracking account for the year from `?1` to before `?2`.
+const INVESTMENTS: &str = "
+    SELECT a.id AS account_id, a.name, a.currency, a.archived,
+        coalesce(sum(l.amount) FILTER (
+            WHERE t.date < ?1 OR (l.kind = 'opening' AND t.date < ?2)), 0) AS start,
+        coalesce(sum(l.amount) FILTER (
+            WHERE l.kind = 'transfer' AND t.date >= ?1 AND t.date < ?2), 0) AS transfers,
+        coalesce(sum(l.amount) FILTER (
+            WHERE l.reason = 'interest' AND t.date >= ?1 AND t.date < ?2), 0) AS interest,
+        coalesce(sum(l.amount) FILTER (
+            WHERE l.reason = 'dividend' AND t.date >= ?1 AND t.date < ?2), 0) AS dividend,
+        coalesce(sum(l.amount) FILTER (
+            WHERE l.reason = 'costs' AND t.date >= ?1 AND t.date < ?2), 0) AS costs,
+        coalesce(sum(l.amount) FILTER (
+            WHERE l.reason = 'market' AND t.date >= ?1 AND t.date < ?2), 0) AS market,
+        count(*) FILTER (WHERE t.date >= ?1 AND t.date < ?2) AS lines
+    FROM accounts a
+    JOIN transactions t ON t.account_id = a.id
+    JOIN transaction_lines l ON l.transaction_id = t.id
+    WHERE a.type = 'tracking'
+    GROUP BY a.id
+    ORDER BY a.name_key, a.id";
+
+async fn investments(
+    conn: &mut SqliteConnection,
+    from: &str,
+    to: &str,
+) -> sqlx::Result<Vec<Investments>> {
+    let found: Vec<InvestmentRow> = sqlx::query_as(INVESTMENTS)
+        .bind(from)
+        .bind(to)
+        .fetch_all(conn)
+        .await?;
+    let rows: Vec<(Currency, Investment)> = found
+        .into_iter()
+        .filter_map(|r| {
+            let result = [r.interest, r.dividend, r.costs]
+                .into_iter()
+                .fold(r.market, Amount::plus);
+            let end = r.start.plus(r.transfers).plus(result);
+            let listed = r.lines > 0 || r.start != Amount::ZERO || end != Amount::ZERO;
+            let columns = InvestmentColumns {
+                start: r.start,
+                transfers: r.transfers,
+                interest: r.interest,
+                dividend: r.dividend,
+                costs: r.costs,
+                market: r.market,
+                end,
+                result,
+            };
+            listed.then_some((
+                r.currency,
+                Investment {
+                    account_id: r.account_id,
+                    name: r.name,
+                    archived: r.archived,
+                    columns,
+                },
+            ))
+        })
+        .collect();
+    let mut sections = vec![];
+    let mut rows = rows;
+    for currency in Currency::ALL {
+        let (mine, rest): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(c, _)| *c == currency);
+        rows = rest;
+        if mine.is_empty() {
+            continue;
+        }
+        let rows: Vec<Investment> = mine.into_iter().map(|(_, row)| row).collect();
+        let total = rows.iter().fold(InvestmentColumns::default(), |sum, row| {
+            sum.plus(row.columns)
+        });
+        sections.push(Investments {
+            currency,
+            rows,
+            total,
+        });
+    }
+    Ok(sections)
 }
 
 #[derive(Serialize, ToSchema)]
@@ -262,6 +422,7 @@ async fn dashboard(
         last_year,
         now: now(conn).await?,
         currencies,
+        investments: investments(conn, &from, &to).await?,
     })
 }
 

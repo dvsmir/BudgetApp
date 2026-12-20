@@ -11,6 +11,7 @@ import {
   type ImportFile,
   type ImportResult,
   type Result,
+  type Reason,
   type RowChange,
 } from "../api";
 import { type Lists, useChange, useLists } from "../data";
@@ -18,6 +19,7 @@ import { formatDate, today } from "../dates";
 import { useKeep } from "../keep";
 import { parseAmount } from "../money";
 import { CategoryPicker, type NamedCategory, TagPicker } from "../pickers";
+import { REASONS, reasonName } from "../reasons";
 import { AmountField, ConfirmButton, ErrorNote, Field, LoadMore, Money } from "../ui";
 
 /** The largest file that the service reads. */
@@ -49,6 +51,25 @@ interface Job {
 }
 
 const COLUMN = { type: 3, category: 4, payee: 5, tags: 7, group: 8 } as const;
+
+/** The type of a value change row for each reason, as the column Type writes it. */
+const TYPE_OF: Record<Reason, string> = {
+  interest: "interest",
+  dividend: "dividend",
+  costs: "costs",
+  market: "change",
+};
+
+/** The reason of a value change row: the change, or else its own type. */
+function reasonOf(row: Row, changes: Changes): Reason {
+  const change = changes.get(row.line)?.reason;
+  if (change) return change;
+  const type = (row.values[COLUMN.type] ?? "").trim().toLowerCase();
+  return (Object.keys(TYPE_OF) as Reason[]).find((r) => TYPE_OF[r] === type) ?? "market";
+}
+
+/** A dividend is only offered where the check says it fits: for money in. */
+const fitsReason = (row: Row, reason: Reason) => reason !== "dividend" || row.dividendFits;
 
 /** The tags of a row, as its values have them. */
 function tagsOf(row: Row): string[] {
@@ -764,7 +785,7 @@ function Summary({ checked }: { checked: ImportCheck }) {
             <th scope="col">Expenses</th>
             <th scope="col">Refunds</th>
             <th scope="col">Transfers</th>
-            <th scope="col">Values</th>
+            <th scope="col">Value updates</th>
             <th scope="col">Balance now</th>
             <th scope="col">After the import</th>
             {banks && <th scope="col">At the bank</th>}
@@ -1001,7 +1022,9 @@ function RowOfFile(props: {
   const { row } = props;
   const status = row.errors.length > 0 ? "error" : row.duplicate ? "duplicate" : undefined;
   const editable = row.categoryChoice != null && !row.added;
-  const tagged = editable && hasTags(row, categoryOf(row));
+  // A value change has a reason, which is its type, instead of a category.
+  const reasoned = editable && row.categoryChoice === "reason";
+  const tagged = editable && !reasoned && hasTags(row, categoryOf(row));
   return (
     <tr data-status={status} data-changed={props.changed || undefined}>
       <th scope="row">{row.line}</th>
@@ -1012,7 +1035,9 @@ function RowOfFile(props: {
         const was = row.original?.[index];
         const differs = was != null && was !== value;
         const button =
-          (column === "Category" && editable) || (column === "Tags" && tagged) ? (
+          (column === "Category" && editable && !reasoned) ||
+          (column === "Type" && reasoned) ||
+          (column === "Tags" && tagged) ? (
             <button
               type="button"
               className="cell"
@@ -1078,6 +1103,21 @@ function samePayee(row: Row, rows: Row[], changes: Changes, category: NamedCateg
   });
 }
 
+/** The rows that choosing a reason offers to change too: the same payee, no change, a fit. */
+function samePayeeReason(row: Row, rows: Row[], changes: Changes, reason: Reason): Row[] {
+  if (!row.payeeKey) return [];
+  return rows.filter(
+    (other) =>
+      other !== row &&
+      !other.added &&
+      other.categoryChoice === "reason" &&
+      other.payeeKey === row.payeeKey &&
+      !changes.has(other.line) &&
+      fitsReason(other, reason) &&
+      reasonOf(other, changes) !== reason,
+  );
+}
+
 /** The rows that one change of a transfer goes to: both of its sides that the file has. */
 function sidesOf(row: Row, rows: Row[]): Row[] {
   const group = row.values[COLUMN.group];
@@ -1099,6 +1139,7 @@ function RowEditor(
   const file = row.original ?? row.values;
   const choice = row.categoryChoice;
   if (!choice) return null;
+  if (choice === "reason") return <ReasonEditor {...props} />;
   const sides = sidesOf(row, rows);
   const changed = sides.some((side) => changes.has(side.line));
 
@@ -1183,6 +1224,82 @@ function RowEditor(
             onClick={() => {
               setOffer(null);
               props.onUndo(sides.map((side) => side.line));
+            }}
+          >
+            Undo change
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Chooses the reason of a value change row, which becomes its type. */
+function ReasonEditor(props: { row: Row; rows: Row[]; onClose: () => void } & Editing) {
+  const { row, rows, changes } = props;
+  const [offer, setOffer] = useState<{ reason: Reason; rows: Row[] } | null>(null);
+  const id = useId();
+  const reason = reasonOf(row, changes);
+  const changed = changes.has(row.line);
+  const was = (row.original ?? row.values)[COLUMN.type] ?? "";
+  const choose = (next: Reason) => {
+    props.onEdit([{ line: row.line, reason: next }]);
+    const others = samePayeeReason(row, rows, changes, next);
+    setOffer(others.length > 0 ? { reason: next, rows: others } : null);
+  };
+  const apply = (offered: { reason: Reason; rows: Row[] }) => {
+    props.onEdit(offered.rows.map((other) => ({ line: other.line, reason: offered.reason })));
+    setOffer(null);
+  };
+  const payee = row.values[COLUMN.payee] || "this payee";
+  const others = offer?.rows.length ?? 0;
+  return (
+    <div
+      className="row-editor"
+      role="group"
+      aria-label={`Line ${row.line}`}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") props.onClose();
+      }}
+    >
+      <div className="field">
+        <label htmlFor={id}>Reason</label>
+        <select id={id} value={reason} onChange={(event) => choose(event.target.value as Reason)}>
+          {REASONS.filter(([r]) => fitsReason(row, r)).map(([r, name]) => (
+            <option key={r} value={r}>
+              {name}
+            </option>
+          ))}
+        </select>
+        <p className="hint">A value change of a tracking account. A dividend is above zero.</p>
+      </div>
+      {changed && !sameName(was, TYPE_OF[reason]) && (
+        <small className="was">Type in the file: {was || "none"}</small>
+      )}
+      {offer && (
+        <div className="question" role="group" aria-label="Same payee">
+          <p>
+            Apply “{reasonName(offer.reason)}” to{" "}
+            {others === 1 ? "the other row" : `the ${others} other rows`} of {payee}?
+          </p>
+          <button type="button" className="primary" onClick={() => apply(offer)}>
+            Apply
+          </button>
+          <button type="button" className="quiet" onClick={() => setOffer(null)}>
+            No
+          </button>
+        </div>
+      )}
+      <div className="actions">
+        <button type="button" className="primary" onClick={props.onClose}>
+          Done
+        </button>
+        {changed && (
+          <button
+            type="button"
+            onClick={() => {
+              setOffer(null);
+              props.onUndo([row.line]);
             }}
           >
             Undo change

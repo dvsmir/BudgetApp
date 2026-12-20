@@ -30,6 +30,7 @@ function row(line: number, values: string, more: Partial<Row> = {}): Row {
     newNames: false,
     recorded: null,
     added: false,
+    dividendFits: false,
     original: null,
     payeeKey: null,
     categoryChoice: null,

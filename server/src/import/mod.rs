@@ -27,7 +27,7 @@ use crate::date::Day;
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody};
 use crate::extract::{Json, Path};
-use crate::ledger;
+use crate::ledger::{self, Reason};
 use crate::money::{Amount, Currency};
 use crate::tags;
 
@@ -103,6 +103,8 @@ pub struct CheckedRow {
     pub payee_key: Option<String>,
     /// Which categories the Import page offers for the row. None when it cannot be changed.
     pub category_choice: Option<CategoryChoice>,
+    /// For a value change: whether a dividend fits its amount, which is above zero.
+    pub dividend_fits: bool,
 }
 
 /// The categories that a row can get on the Import page.
@@ -115,6 +117,9 @@ pub enum CategoryChoice {
     Both,
     /// A transfer that may have a category: an expense category or none.
     Transfer,
+    /// A value change of a tracking account: a reason instead of a category. A dividend only
+    /// for money in.
+    Reason,
 }
 
 /// The bank's balance at the end of the latest statement of an account in the file.
@@ -267,7 +272,7 @@ fn rows_of(unit: &Unit) -> Vec<usize> {
     match unit {
         Unit::Transaction(rows) => rows.clone(),
         Unit::Transfer(pair) => pair.to_vec(),
-        Unit::Value(row) => vec![*row],
+        Unit::Value(row) | Unit::Change(row) => vec![*row],
     }
 }
 
@@ -277,6 +282,7 @@ fn category_choice(checked: &Checked, unit: &Unit, row: usize) -> Option<Categor
     let data = &checked.rows[row];
     match unit {
         Unit::Value(_) => None,
+        Unit::Change(_) => Some(CategoryChoice::Reason),
         Unit::Transfer([a, b]) => {
             let (from, to) = (checked.account_of(*a)?, checked.account_of(*b)?);
             let allowed = ledger::transfer_allows_category(
@@ -327,6 +333,7 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
                 .map(connect::stem)
                 .filter(|key| !key.is_empty()),
             category_choice: None,
+            dividend_fits: false,
         })
         .collect();
 
@@ -364,6 +371,8 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
             rows[*row].included = planned.included;
             rows[*row].recorded = planned.difference;
             rows[*row].category_choice = category_choice(checked, &planned.unit, *row);
+            rows[*row].dividend_fits = matches!(planned.unit, Unit::Change(_))
+                && checked.rows[*row].amount.is_some_and(Amount::is_positive);
         }
         if planned.duplicate {
             duplicates += 1;
@@ -391,7 +400,9 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
                 Kind::Expense => &mut summary.expenses,
                 Kind::Refund => &mut summary.refunds,
                 Kind::Transfer => &mut summary.transfers,
-                Kind::Value => &mut summary.values,
+                Kind::Value | Kind::Interest | Kind::Dividend | Kind::Costs | Kind::Change => {
+                    &mut summary.values
+                }
             };
             *total = total.plus(amount);
             summary.balance_after = summary.balance_after.plus(amount);
@@ -530,6 +541,8 @@ struct NewLine {
     category: Option<i64>,
     transfer: Option<i64>,
     note: Option<String>,
+    /// Of a value update.
+    reason: Option<Reason>,
 }
 
 struct NewTransfer {
@@ -644,6 +657,7 @@ async fn save(
                         category: checked.resolved[*row].category.map(category),
                         transfer: None,
                         note: if single { None } else { data.note.clone() },
+                        reason: None,
                     });
                     line_tags.extend(
                         checked.resolved[*row]
@@ -682,6 +696,7 @@ async fn save(
                         category: None,
                         transfer: Some(next_transfer),
                         note: None,
+                        reason: None,
                     });
                     next_line += 1;
                 }
@@ -691,7 +706,8 @@ async fn save(
                 let difference = planned
                     .difference
                     .expect("a saved value row has a difference");
-                let id = entry(account(*row), date(*row), difference, None, None);
+                let note = checked.rows[*row].note.clone();
+                let id = entry(account(*row), date(*row), difference, None, note);
                 lines.push(NewLine {
                     id: next_line,
                     entry: id,
@@ -701,6 +717,24 @@ async fn save(
                     category: None,
                     transfer: None,
                     note: None,
+                    reason: Some(Reason::Market),
+                });
+                next_line += 1;
+            }
+            Unit::Change(row) => {
+                let data = &checked.rows[*row];
+                let (payee, note) = (data.payee.clone(), data.note.clone());
+                let id = entry(account(*row), date(*row), amount(*row), payee, note);
+                lines.push(NewLine {
+                    id: next_line,
+                    entry: id,
+                    position: 0,
+                    kind: "revaluation",
+                    amount: amount(*row),
+                    category: None,
+                    transfer: None,
+                    note: None,
+                    reason: data.kind.and_then(Kind::reason),
                 });
                 next_line += 1;
             }
@@ -740,7 +774,8 @@ async fn save(
     for part in lines.chunks(BATCH) {
         QueryBuilder::new(
             "INSERT INTO transaction_lines
-                 (id, transaction_id, position, kind, amount, category_id, transfer_id, note) ",
+                 (id, transaction_id, position, kind, amount, category_id, transfer_id, note,
+                  reason) ",
         )
         .push_values(part, |mut row, l| {
             row.push_bind(l.id)
@@ -750,7 +785,8 @@ async fn save(
                 .push_bind(l.amount)
                 .push_bind(l.category)
                 .push_bind(l.transfer)
-                .push_bind(l.note.clone());
+                .push_bind(l.note.clone())
+                .push_bind(l.reason);
         })
         .build()
         .execute(&mut *conn)

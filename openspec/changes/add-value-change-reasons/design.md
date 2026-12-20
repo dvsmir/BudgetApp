@@ -58,7 +58,7 @@ The page shows no totals. They are on the dashboard (decision 4).
 
 ### 4. The dashboard section
 
-`server/src/dashboard.rs` calculates the section, as it calculates everything else on the dashboard, and the web app only shows amounts. The answer gets `investments: [{ currency, rows: [Investment], total: Investment }]`, where `Investment` is `{ accountId, name, archived, start, transfers, interest, dividend, costs, market, end, result }`.
+`server/src/dashboard.rs` calculates the section, as it calculates everything else on the dashboard, and the web app only shows amounts. The answer gets `investments: [{ currency, rows: [Investment], total: InvestmentColumns }]`, where `InvestmentColumns` is `{ start, transfers, interest, dividend, costs, market, end, result }` and `Investment` is `{ accountId, name, archived }` with those columns. The total has no account, so it has only the columns.
 
 The lines of a tracking account are only opening balances, transfers and value updates, which the database check already enforces. So one query over the lines of tracking accounts, grouped by account, kind, reason and "before the year" or "in the year", gives every column:
 
@@ -69,7 +69,7 @@ The lines of a tracking account are only opening balances, transfers and value u
 
 A row is listed when the account has a line in the year, or `start` or `end` is not zero. Rows are sorted by the account's name, and archived accounts are marked as in "What there is now". Currencies come in the dashboard's order.
 
-The web app shows the section below "Month by month" and above the lists by category, as a table whose first column, the account, stays in place when the table scrolls sideways on a phone, like the months. RUB amounts are whole, as elsewhere on the dashboard. The choice of a month does not change it.
+The web app shows the section below "Month by month" and above the lists by category, also in a year that has entries only in tracking accounts, which then shows no table of months, as a table whose first column, the account, stays in place when the table scrolls sideways on a phone, like the months. RUB amounts are whole, as elsewhere on the dashboard. The choice of a month does not change it.
 
 *Alternative:* Extending the "now" panels with these amounts. They show balances now whatever the year, and these amounts belong to the viewed year. Next to each other they would mix two periods.
 
@@ -91,7 +91,7 @@ Only the same account counts, because the same bank pays interest on savings and
 
 ### 7. The reason on the Import page
 
-The `changes` of `edit-import-categories` get an optional `reason` for change rows, which rewrites `values[Type]`, so the row is parsed again with the type rules of decision 5. `CheckedRow.categoryChoice` gets the value `"reason"` for these rows, together with whether a dividend fits. The editor then shows a reason select in place of the category, and no tags. The offer for the same payee counts change rows with the same `payeeKey` that the user has not changed and where the reason fits.
+The `changes` of `edit-import-categories` get an optional `reason` for change rows, which rewrites `values[Type]`, so the row is parsed again with the type rules of decision 5. `CheckedRow.categoryChoice` gets the value `"reason"` for these rows, and `CheckedRow.dividendFits` says whether a dividend fits, so that the page does not judge amounts itself. The editor then shows a reason select in place of the category, and no tags. The offer for the same payee counts change rows with the same `payeeKey` that the user has not changed and where the reason fits.
 
 ### 8. Documentation
 

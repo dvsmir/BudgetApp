@@ -1471,18 +1471,22 @@ summary {
 }
 
 .year-table,
+.investments,
 .sources {
   width: 100%;
   border-collapse: collapse;
   font: 400 0.8125rem/1.5 var(--mono);
 }
 
-.year-table {
+.year-table,
+.investments {
   min-width: 34rem;
 }
 
 .year-table th,
+.investments th,
 .year-table td,
+.investments td,
 .sources th,
 .sources td {
   padding: 0.35rem 0.45rem;
@@ -1491,13 +1495,15 @@ summary {
 }
 
 .year-table thead th,
+.investments thead th,
 .sources thead th {
   font-weight: 400;
   color: var(--ink-2);
   white-space: nowrap;
 }
 
-.year-table th[scope="row"] {
+.year-table th[scope="row"],
+.investments th[scope="row"] {
   white-space: nowrap;
   position: sticky;
   left: 0;
@@ -1507,39 +1513,49 @@ summary {
   background: var(--surface);
 }
 
-.year-table th[scope="row"] .bare {
+.year-table th[scope="row"] .bare,
+.investments th[scope="row"] .bare {
   white-space: nowrap;
   min-height: 0;
   padding: 0;
   font: inherit;
 }
 
-.year-table td .money {
+.year-table td .money,
+.investments td .money {
   display: block;
 }
 
-.year-table tbody tr {
+.year-table tbody tr,
+.investments tbody tr {
   border-top: 1px solid var(--rule);
 }
 
 .year-table tfoot tr,
+.investments tfoot tr,
 .sources tfoot tr {
   border-top: 1px solid var(--edge);
 }
 
 .year-table tfoot th,
+.investments tfoot th,
 .year-table tfoot td,
+.investments tfoot td,
 .sources tfoot {
   font-weight: 500;
 }
 
 .year-table tr[aria-current],
-.year-table tr[aria-current] th[scope="row"] {
+.investments tr[aria-current],
+.year-table tr[aria-current] th[scope="row"],
+.investments tr[aria-current] th[scope="row"] {
   background: var(--wash);
 }
 
 .year-table .start,
+.investments .start,
 .year-table .later,
+.investments .later,
 .nil,
 .sources .average {
   color: var(--ink-2);
@@ -2040,4 +2056,95 @@ main:has(> .import) {
 
 .import .filters .checking {
   margin-left: auto;
+}
+
+/* Investments and interest: long account names wrap in the column that stays in place. */
+.investments {
+  min-width: 46rem;
+}
+
+.investments th[scope="row"] {
+  white-space: normal;
+  min-width: 8rem;
+  max-width: 11rem;
+  overflow-wrap: break-word;
+}
+
+.investments th[scope="row"] a {
+  color: inherit;
+}
+
+.investments .total {
+  border-top: 1px solid var(--edge);
+  font-weight: 500;
+}
+
+.investments .total th[scope="row"] {
+  font-weight: 500;
+}
+
+/* Value updates of a tracking account */
+
+.value-updates {
+  list-style: none;
+  display: grid;
+}
+
+.value-updates > li {
+  display: grid;
+  grid-template-columns: 5.75rem minmax(0, 1fr) auto;
+  grid-template-areas:
+    "date what amount"
+    "actions actions actions";
+  gap: 0.15rem 0.75rem;
+  align-items: baseline;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--rule);
+}
+
+.value-updates > li:first-child {
+  border-top: 0;
+}
+
+.value-updates .date {
+  grid-area: date;
+  font: 400 0.8125rem/1.5 var(--mono);
+  color: var(--ink-2);
+}
+
+.value-updates .what {
+  grid-area: what;
+  overflow-wrap: anywhere;
+}
+
+.value-updates .note {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+
+.value-updates > li > .money {
+  grid-area: amount;
+  text-align: right;
+}
+
+.value-updates > li > .actions {
+  grid-area: actions;
+}
+
+.value-updates > li > .error,
+.value-updates > li > form {
+  grid-column: 1 / -1;
+}
+
+.value-editor {
+  display: grid;
+  gap: 0.75rem;
+}
+
+@media (min-width: 48rem) {
+  .value-updates > li {
+    grid-template-columns: 5.75rem minmax(0, 1fr) auto auto;
+    grid-template-areas: "date what amount actions";
+  }
 }

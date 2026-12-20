@@ -10,6 +10,16 @@ use crate::budget::view;
 use crate::support::{App, id};
 
 const CURRENCIES: [&str; 3] = ["EUR", "USD", "RUB"];
+const COLUMNS: [&str; 8] = [
+    "start",
+    "transfers",
+    "interest",
+    "dividend",
+    "costs",
+    "market",
+    "end",
+    "result",
+];
 /// Budgeting starts in June 2026.
 const FIRST: u32 = 6;
 
@@ -104,11 +114,13 @@ async fn run(seed: u64) {
     m.app.ok("PUT", "/budget/first-month", start).await;
 
     for step in 0..200 {
-        match m.random.random_range(0..18) {
+        match m.random.random_range(0..20) {
             0..=1 => m.delete().await,
             14..=15 => m.import(step).await,
             16..=17 => m.mt940(step).await,
             2 => m.state_value().await,
+            18 => m.value_change().await,
+            19 => m.edit_value_change().await,
             3..=5 => m.transfer().await,
             6..=8 => m.transaction(income, tags).await,
             9..=10 => m.assign().await,
@@ -150,6 +162,70 @@ impl Model {
         let body = json!({ "date": "2027-01-01", "value": text(value) });
         self.app.post(&path, body).await;
         self.balances[account] = value;
+    }
+
+    /// A reason that fits the amount of a value update.
+    fn reason(&mut self, amount: i64) -> &'static str {
+        let reasons: &[&str] = if amount > 0 {
+            &["interest", "dividend", "costs", "market"]
+        } else {
+            &["interest", "costs", "market"]
+        };
+        reasons[self.random.random_range(0..reasons.len())]
+    }
+
+    /// Interest, a dividend, costs or a market change in a tracking account.
+    async fn value_change(&mut self) {
+        let account = self.random.random_range(0..3) * 3 + 2;
+        let magnitude = self.random.random_range(1..50_000);
+        let amount = if self.random.random_bool(0.5) {
+            magnitude
+        } else {
+            -magnitude
+        };
+        let reason = self.reason(amount);
+        let date = self.date();
+        let path = format!("/accounts/{}/value-updates", self.accounts[account]);
+        let body = json!({
+            "date": date, "change": text(amount), "reason": reason, "payee": "Bank", "note": "Random",
+        });
+        self.app.post(&path, body).await;
+        let listed = self.app.get(&path).await;
+        let entry = listed.as_array().unwrap().iter().map(id).max().unwrap();
+        self.balances[account] += amount;
+        self.saved.push(Saved {
+            path: format!("{path}/{entry}"),
+            version: 1,
+            effect: Effect {
+                balances: vec![(account, amount)],
+                currency: account / 3,
+                ..Effect::default()
+            },
+        });
+        self.compare().await;
+    }
+
+    /// Changes the reason, payee or note of a value change, after a try with an old version.
+    async fn edit_value_change(&mut self) {
+        let found: Vec<usize> = (0..self.saved.len())
+            .filter(|i| self.saved[*i].path.contains("/value-updates/"))
+            .collect();
+        if found.is_empty() {
+            return;
+        }
+        let index = found[self.random.random_range(0..found.len())];
+        let amount = self.saved[index].effect.balances[0].1;
+        let reason = self.reason(amount);
+        let body = json!({ "reason": reason, "payee": "", "note": "Changed" });
+        let record = &self.saved[index];
+        if record.version > 1 {
+            let old = format!("{}?version={}", record.path, record.version - 1);
+            assert_eq!(self.app.call("PATCH", &old, body.clone()).await.status, 409);
+        }
+        let path = format!("{}?version={}", record.path, record.version);
+        self.app.ok("PATCH", &path, body).await;
+        self.saved[index].version += 1;
+        self.compare().await;
     }
 
     async fn transfer(&mut self) {
@@ -601,6 +677,7 @@ impl Model {
         assert_eq!(self.app.totals("").await, expected);
 
         self.compare_dashboard().await;
+        self.compare_investments().await;
         for (currency, code) in CURRENCIES.into_iter().enumerate() {
             for viewed in [FIRST, 9, 12] {
                 let budget = view(&self.app, &month(viewed), code).await;
@@ -617,6 +694,72 @@ impl Model {
 }
 
 impl Model {
+    /// Checks that each row of investments adds up, that a year ends where the next one starts,
+    /// and that the last year ends with the balance of each tracking account.
+    async fn compare_investments(&self) {
+        // Entries are dated in 2026, and stated values on 2027-01-01.
+        let mut ends: HashMap<i64, i64> = HashMap::new();
+        for year in 2025..=2028 {
+            let board = self
+                .app
+                .get(&format!("/dashboard?year={year}&month=2026-12"))
+                .await;
+            let mut next: HashMap<i64, i64> = HashMap::new();
+            for section in board["investments"].as_array().unwrap() {
+                let mut sum = [0; 8];
+                for row in section["rows"].as_array().unwrap() {
+                    let [
+                        start,
+                        transfers,
+                        interest,
+                        dividend,
+                        costs,
+                        market,
+                        end,
+                        result,
+                    ] = COLUMNS.map(|c| minor(&row[c]));
+                    assert_eq!(result, interest + dividend + costs + market);
+                    assert_eq!(end, start + transfers + result);
+                    let account = row["accountId"].as_i64().unwrap();
+                    // The year an account is opened starts with its opening balance.
+                    if let Some(before) = ends.get(&account) {
+                        assert_eq!(start, *before, "{year}");
+                    }
+                    next.insert(account, end);
+                    for (at, column) in COLUMNS.iter().enumerate() {
+                        sum[at] += minor(&row[*column]);
+                    }
+                }
+                assert_eq!(COLUMNS.map(|c| minor(&section["total"][c])), sum);
+            }
+            // End is the sum of all lines of the account up to 31 December.
+            for (account, end) in &next {
+                let sum: i64 = sqlx::query_scalar(
+                    "SELECT coalesce(sum(l.amount), 0) FROM transaction_lines l
+                     JOIN transactions t ON t.id = l.transaction_id
+                     WHERE t.account_id = ? AND t.date <= ?",
+                )
+                .bind(account)
+                .bind(format!("{year}-12-31"))
+                .fetch_one(self.app.db.reader())
+                .await
+                .unwrap();
+                assert_eq!(*end, sum, "{year}");
+            }
+            // An account without a row starts and ends the year at zero.
+            for (account, end) in &ends {
+                assert!(next.contains_key(account) || *end == 0);
+            }
+            ends = next;
+        }
+        for (index, account) in self.accounts.iter().enumerate() {
+            if index % 3 == 2 {
+                let end = ends.get(account).copied().unwrap_or(0);
+                assert_eq!(end, self.balances[index]);
+            }
+        }
+    }
+
     /// Checks that the amounts of the dashboard add up to the balances of the accounts.
     async fn compare_dashboard(&self) {
         let board = self.app.get("/dashboard?year=2026&month=2026-12").await;

@@ -184,11 +184,19 @@ pub async fn check(
                             Column::Account,
                             "This is a tracking account. It has no income, expenses or refunds.",
                         );
-                    } else if kind == Kind::Value && account.r#type == AccountType::OnBudget {
-                        row.error(
-                            Column::Account,
-                            "Only a tracking account has value updates.",
-                        );
+                    } else if account.r#type == AccountType::OnBudget {
+                        let message = match kind {
+                            Kind::Value => Some("Only a tracking account has value updates."),
+                            Kind::Interest | Kind::Dividend => {
+                                Some("Interest and dividends in an on-budget account are income.")
+                            }
+                            Kind::Costs => Some("Costs in an on-budget account are an expense."),
+                            Kind::Change => Some("Only a tracking account has value changes."),
+                            _ => None,
+                        };
+                        if let Some(message) = message {
+                            row.error(Column::Account, message);
+                        }
                     }
                     let at = *account_at.entry(account.id).or_insert_with(|| {
                         accounts.push(account.clone());
@@ -207,7 +215,7 @@ pub async fn check(
             match names.categories.get(&(wanted, name.key.clone())) {
                 Some((_, true)) => row.error(Column::Category, "This category is archived."),
                 Some((id, false)) => resolved[i].category = Some(Named::Existing(*id)),
-                None if kind == Kind::Value => {}
+                None if kind == Kind::Value || kind.is_change() => {}
                 None => {
                     let at = missing_categories
                         .iter()
@@ -448,6 +456,24 @@ async fn duplicates(
             .or_default() += 1;
     }
 
+    // Value updates, whatever their reason: a reason corrected since still matches.
+    let existing: Vec<(i64, Day, Amount, Option<String>)> = sqlx::query_as(
+        "SELECT t.account_id, t.date, t.amount, t.payee FROM transactions t
+         WHERE t.account_id IN (SELECT value FROM json_each(?1)) AND t.date BETWEEN ?2 AND ?3
+           AND EXISTS (SELECT 1 FROM transaction_lines l WHERE l.transaction_id = t.id
+                       AND l.kind = 'revaluation')",
+    )
+    .bind(&ids)
+    .bind(*first)
+    .bind(*last)
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut changes: HashMap<(i64, Day, Amount, String), usize> = HashMap::new();
+    for (account, date, amount, payee) in existing {
+        let payee = payee.map(|p| p.trim().to_lowercase()).unwrap_or_default();
+        *changes.entry((account, date, amount, payee)).or_default() += 1;
+    }
+
     let existing: Vec<(i64, Day, Amount, i64, Day, Amount)> = sqlx::query_as(
         "SELECT f.account_id, f.date, -f.amount, t.account_id, t.date, t.amount
          FROM transaction_lines lf JOIN transactions f ON f.id = lf.transaction_id
@@ -512,6 +538,10 @@ async fn duplicates(
                 (found, pair.to_vec())
             }
             Unit::Value(_) => (None, Vec::new()),
+            Unit::Change(row) => {
+                let found = total(checked, &[*row]).and_then(|key| take(&mut changes, key));
+                (found, vec![*row])
+            }
         };
         if found.is_some() {
             let included = lines
@@ -560,6 +590,7 @@ async fn bank_balances(
             let sides: Vec<(i64, Day, Amount)> = match &unit.unit {
                 Unit::Transaction(rows) => rows.iter().filter_map(|r| side(checked, *r)).collect(),
                 Unit::Transfer(pair) => pair.iter().filter_map(|r| side(checked, *r)).collect(),
+                Unit::Change(row) => side(checked, *row).into_iter().collect(),
                 Unit::Value(row) => side(checked, *row)
                     .zip(unit.difference)
                     .map(|((account, date, _), difference)| (account, date, difference))
@@ -606,6 +637,7 @@ async fn values(conn: &mut SqliteConnection, checked: &mut Checked) -> sqlx::Res
         let rows: Vec<usize> = match &unit.unit {
             Unit::Transaction(rows) => rows.clone(),
             Unit::Transfer(pair) => pair.to_vec(),
+            Unit::Change(row) => vec![*row],
             Unit::Value(_) => continue,
         };
         added.extend(rows.iter().filter_map(|r| side(checked, *r)));
@@ -649,7 +681,7 @@ fn keep_used_names(checked: &mut Checked, categories: Vec<(CategoryType, Name)>,
         let rows: Vec<usize> = match &unit.unit {
             Unit::Transaction(rows) => rows.clone(),
             Unit::Transfer(pair) => pair.to_vec(),
-            Unit::Value(row) => vec![*row],
+            Unit::Value(row) | Unit::Change(row) => vec![*row],
         };
         for row in rows {
             if let Some(Named::New(at)) = checked.resolved[row].category {

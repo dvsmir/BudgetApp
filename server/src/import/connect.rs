@@ -7,12 +7,12 @@ use std::collections::{HashMap, HashSet};
 use sqlx::SqliteConnection;
 
 use super::check::MissingAccount;
-use super::file::{self, Column, Row};
+use super::file::{self, Column, Kind, Row};
 use super::mt940::{Entry, Statement};
 use crate::accounts::AccountType;
 use crate::bank_number;
 use crate::date::Day;
-use crate::ledger::transfer_allows_category;
+use crate::ledger::{Reason, transfer_allows_category};
 use crate::money::{Amount, Currency};
 
 /// The category of rows that history does not explain.
@@ -191,6 +191,7 @@ pub async fn connect(
 
     pair_transfers(&mut drafts, &accounts);
     let learned = learn(conn, &drafts).await?;
+    let reasons = learn_reasons(conn).await?;
     let transfer_categories = transfer_categories(conn).await?;
 
     let mut rows = Vec::with_capacity(drafts.len());
@@ -210,6 +211,20 @@ pub async fn connect(
             let category =
                 transfer_category(&transfer_categories, &accounts[own], &accounts[other]);
             ("transfer", category.unwrap_or_default())
+        } else if let Some(account) = account.filter(|a| a.r#type == AccountType::Tracking) {
+            // A value change: interest for money in and costs for money out, unless the same
+            // account had a value update with this payee whose reason fits.
+            let stem = draft.payee.as_deref().map(stem).unwrap_or_default();
+            let fits = |reason: &&Reason| **reason != Reason::Dividend || money_in;
+            let learned = reasons
+                .get(&(account.id, stem))
+                .and_then(|found| found.iter().find(fits));
+            let reason = match learned {
+                Some(reason) => *reason,
+                None if money_in => Reason::Interest,
+                None => Reason::Costs,
+            };
+            (Kind::of_reason(reason).name(), String::new())
         } else {
             let stem = draft.payee.as_deref().map(stem).unwrap_or_default();
             match learned.get(&(stem, money_in)) {
@@ -469,6 +484,29 @@ async fn learn(
         }
     }
     Ok(learned)
+}
+
+/// The reasons of value updates by account and the stem of their payee, newest first. Market
+/// changes are left out: a bank does not write them.
+async fn learn_reasons(
+    conn: &mut SqliteConnection,
+) -> sqlx::Result<HashMap<(i64, String), Vec<Reason>>> {
+    let found: Vec<(i64, String, Reason)> = sqlx::query_as(
+        "SELECT t.account_id, t.payee, l.reason FROM transactions t
+         JOIN transaction_lines l ON l.transaction_id = t.id
+         WHERE l.kind = 'revaluation' AND l.reason <> 'market' AND t.payee IS NOT NULL
+         ORDER BY t.date DESC, t.id DESC",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let mut reasons: HashMap<(i64, String), Vec<Reason>> = HashMap::new();
+    for (account, payee, reason) in found {
+        let stem = stem(&payee);
+        if !stem.is_empty() {
+            reasons.entry((account, stem)).or_default().push(reason);
+        }
+    }
+    Ok(reasons)
 }
 
 /// The category of the latest transfer between each two accounts, keyed by their ids in order,

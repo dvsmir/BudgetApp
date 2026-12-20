@@ -80,15 +80,16 @@ test("a file is checked, imported, skipped the second time, and undone", async (
       "Travel expense",
     ]);
     const rows = page.getByRole("table", { name: "Rows of the file" }).locator("tbody tr");
-    await expect(rows).toHaveCount(12);
-    await expect(rows.nth(11)).toContainText("records 800.00");
+    await expect(rows).toHaveCount(13);
+    // The value row counts the dividend before it.
+    await expect(rows.nth(12)).toContainText("records 760.00");
     // Nothing is saved by a check.
     expect(await balances(page)).toEqual(before);
   });
 
   await test.step("the import adds everything else at once", async () => {
-    await page.getByRole("button", { name: "Import 8 transactions" }).click();
-    await expect(page.locator(".done")).toContainText("Imported 8 transactions.");
+    await page.getByRole("button", { name: "Import 9 transactions" }).click();
+    await expect(page.locator(".done")).toContainText("Imported 9 transactions.");
     expect(await balances(page)).toEqual({
       "Joint EUR": "2417.90",
       "Rubles cash": "25500.00",
@@ -98,7 +99,7 @@ test("a file is checked, imported, skipped the second time, and undone", async (
     const list = page.getByRole("region", { name: "Earlier imports" });
     await expect(list.getByRole("listitem")).toHaveCount(1);
     await expect(list.getByRole("listitem")).toContainText("example.csv");
-    await expect(list.getByRole("listitem")).toContainText("8 transactions");
+    await expect(list.getByRole("listitem")).toContainText("9 transactions");
   });
 
   await test.step("the dashboard counts the imported money", async () => {
@@ -111,7 +112,7 @@ test("a file is checked, imported, skipped the second time, and undone", async (
   await test.step("the same file again adds nothing", async () => {
     await page.goto(`${URL}/import`);
     await choose(page);
-    await expect(page.getByText("8 transactions are possible duplicates")).toBeVisible();
+    await expect(page.getByText("9 transactions are possible duplicates")).toBeVisible();
     await expect(page.getByRole("button", { name: "Import 0 transactions" })).toBeDisabled();
     await expect(page.getByText("Everything in the file is a possible duplicate.")).toBeVisible();
   });
@@ -120,7 +121,7 @@ test("a file is checked, imported, skipped the second time, and undone", async (
     const item = page.getByRole("region", { name: "Earlier imports" }).getByRole("listitem");
     await item.getByRole("button", { name: "Undo" }).click();
     await expect(item.getByRole("group")).toHaveAccessibleName(
-      "Undo this import and delete its 8 transactions?",
+      "Undo this import and delete its 9 transactions?",
     );
     await item.getByRole("group").getByRole("button", { name: "Undo" }).click();
     await expect(page.getByRole("region", { name: "Earlier imports" })).toHaveCount(0);

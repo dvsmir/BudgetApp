@@ -23,7 +23,8 @@ Date,Account,Amount,Type,Category,Payee,Note,Tags,Group
 2026-03-12,Rubles cash,-1500,expense,Eating out,Кофейня,,,
 2026-03-15,Joint EUR,-1250.00,transfer,Housing,,March mortgage payment,,T2
 2026-03-15,Mortgage,1250.00,transfer,,,,,T2
-2026-03-31,Brokerage USD,10800.00,value,,,,,
+2026-03-31,Brokerage USD,40.00,dividend,,Broker,first quarter,,
+2026-03-31,Brokerage USD,10800.00,value,,,Statement of March,,
 ```
 
 This file adds:
@@ -33,7 +34,8 @@ This file adds:
 - a flight with the tag Holiday, and a refund of part of it with the tags Holiday and Kids;
 - an exchange of 300.00 EUR into 27000 RUB (group `T1`), which is neither income nor spending;
 - a mortgage payment from "Joint EUR" to "Mortgage", spent from the category Housing (group `T2`);
-- a value of 10800.00 USD for "Brokerage USD" at the end of March. The difference from its balance on that date is recorded.
+- a dividend of 40.00 USD in "Brokerage USD", which is not income;
+- a value of 10800.00 USD for "Brokerage USD" at the end of March, with a note. The difference from its balance on that date, after the dividend, is recorded as a market change.
 
 ## The file
 
@@ -53,7 +55,7 @@ The names of the columns are matched without regard to letter case, in any order
 | Date | yes | The date in the form `2026-03-02`: year, month and day with leading zeros. |
 | Account | yes | The name of an account in the app. |
 | Amount | yes | The amount in the currency of the account, such as `-1234.56` or `27000`. A dot for decimals, at most two decimals, no thousands separator, no currency sign. Money that leaves the account is below zero. |
-| Type | yes | `income`, `expense`, `refund`, `transfer` or `value`, in any letter case. |
+| Type | yes | `income`, `expense`, `refund`, `transfer`, `value`, `interest`, `dividend`, `costs` or `change`, in any letter case. |
 | Category | for income, expense and refund | The name of a category. |
 | Payee | no | Who was paid or who paid, at most 200 characters. |
 | Note | no | Free text, at most 2000 characters. |
@@ -71,14 +73,19 @@ Names of accounts, categories and tags have at most 100 characters. Spaces at th
 | `refund` | above zero | an expense category, required | allowed | allowed | for a split |
 | `transfer` | not zero | see transfers | none | none | required |
 | `value` | the value | none | none | none | none |
+| `interest` | not zero | none | allowed | none | none |
+| `dividend` | above zero | none | allowed | none | none |
+| `costs` | not zero | none | allowed | none | none |
+| `change` | not zero | none | allowed | none | none |
 
-- **income** is money earned: salary, rent received, interest.
+- **income** is money earned: salary, rent received, interest paid into a budget account.
 - **expense** is money spent.
 - **refund** is money back for an earlier expense. It returns money to the expense category.
 - **transfer** is money that moves between two of the household's own accounts, including exchanges between currencies, savings, investments and payments on a loan. It is neither income nor spending.
 - **value** states what a tracking account, such as an investment or a property, is worth at the end of a date.
+- **interest**, **dividend**, **costs** and **change** are what a tracking account changed by, and why: interest on savings or on a loan, a dividend of stocks, the costs of the bank or the broker, and a market change.
 
-Budget accounts have income, expenses, refunds and transfers. Tracking accounts have only transfers and values.
+Every row may have a note. Budget accounts have income, expenses, refunds and transfers. Tracking accounts have transfers, values and value changes.
 
 ## Split transactions
 
@@ -101,7 +108,18 @@ A transfer has a category only when it changes what the money is for: between a 
 
 ## Value rows
 
-A value row is for a tracking account only, and has only Date, Account, Amount and Type. The amount is the value at the end of that date. The import records the difference from the balance of that date, counting the other rows of the file, also those on the same date. A value equal to the balance records nothing.
+A value row is for a tracking account only, and has only Date, Account, Amount, Type and an optional Note. The amount is the value at the end of that date. The import records the difference from the balance of that date as a market change, counting the other rows of the file, also those on the same date. A value equal to the balance records nothing.
+
+## Value changes
+
+A row of the type `interest`, `dividend`, `costs` or `change` records a value update of its amount in a tracking account, with that reason: `change` is a market change. Use them when a statement says what changed, such as `2026-12-31,Savings,12.34,interest,,ABN AMRO,,,`, and a value row when it only says what the account is worth.
+
+- The amount is not zero, and a dividend is above zero. Interest on a loan is below zero, because it adds to the debt.
+- A payee and a note are allowed. A category, tags and a group are not.
+- In a budget account these rows are errors: interest and dividends paid there are income, and costs are an expense.
+- A value row on the same date counts them, so `interest` of 12.34 and a value row for the end of that day record the interest and the rest of the difference.
+
+None of them is income or spending. The dashboard shows them under Investments and interest.
 
 ## Names
 
@@ -113,7 +131,7 @@ Accounts, categories and tags are found by name, without regard to letter case a
 
 ## Possible duplicates
 
-The check marks a transaction of the file as a possible duplicate when the app already has one in the same account with the same date, the same total and the same payee, regardless of letter case. A transfer is a possible duplicate when the app has one between the same accounts with the same dates and amounts. Each existing transaction matches only one of the file.
+The check marks a transaction of the file as a possible duplicate when the app already has one in the same account with the same date, the same total and the same payee, regardless of letter case. A transfer is a possible duplicate when the app has one between the same accounts with the same dates and amounts. A value change is a possible duplicate when the account already has a value update with the same date, amount and payee, whatever its reason, so interest that was corrected to a dividend is still found. Each existing transaction or value update matches only one row of the file. Value rows are never duplicates, because a value equal to the balance records nothing.
 
 Possible duplicates are skipped, unless the user includes them on the Import page. So a file that overlaps an earlier one can be imported again: only what is new is added.
 
@@ -127,7 +145,9 @@ The check shows every error at its line and column. The ones met most often when
 | Write the amount like -1234.56: a dot for decimals, no thousands separator and no currency. | `1.234,56`, `1,234.56` or `€5.00`. |
 | An expense is below zero. | An expense written as a positive amount. Income and refunds are above zero. |
 | There is no account with this name. | The account does not exist in the app, or its name is spelled differently. Create it on the Import page, or correct the name. |
-| This is a tracking account. … | Income, an expense or a refund in a tracking account: use a transfer or a value instead. |
+| This is a tracking account. … | Income, an expense or a refund in a tracking account: use a transfer, a value or a value change instead. |
+| Interest and dividends in an on-budget account are income. | A value change in a budget account: use income, or the costs as an expense. |
+| A dividend is above zero. | A dividend written as money out. Use `costs` for what the broker charged. |
 | Enter a category. | An income, expense or refund row without a category. |
 | A transfer needs two rows with this group. | A transfer whose other side is missing, or has another group. |
 | A transfer has two rows, but 3 rows have this group. | Two transfers share a group. Each transfer needs its own. |
@@ -135,13 +155,14 @@ The check shows every error at its line and column. The ones met most often when
 
 ## Changing categories on the Import page
 
-Before importing, the category and tags of a row can be changed on the Import page, for a CSV file and for an MT940 statement alike. Choose the Category or the Tags of a row in the table. An editor opens below the row. Nothing else of a row can be changed there: correct the date, account, amount, payee, note or group in the file.
+Before importing, the category and tags of a row can be changed on the Import page, for a CSV file and for an MT940 statement alike, and the reason of a value change. Choose the Category, the Tags or, for a value change, the Type of a row in the table. An editor opens below the row. Nothing else of a row can be changed there: correct the date, account, amount, payee, note or group in the file.
 
 - **Money out** gets an expense category, and an expense or a refund gets tags.
 - **Money in** gets an income category, which makes the row income, or an expense category, which makes it a refund, such as money back from a shop. Income has no tags, so they are removed when a refund becomes income.
 - **A transfer** gets an expense category, or none, only where a transfer can have one: between a budget account and a tracking account, or between budget accounts in two currencies. Value rows keep what the file says.
+- **A value change** gets a reason: interest, dividend, costs or market change, which becomes its type. A dividend is only offered for money in.
 - **New names.** A category or tag that does not exist can be typed in. It is not created then: the check lists it with the other new names, the import creates it, and undoing the import deletes it again when nothing else uses it. A name that exists in other letter case is that one.
-- **The same payee.** After a category is chosen for a row, the page offers to apply it to the other rows with the same payee that were not changed by hand, such as every "ALBERT HEIJN" row. Payees are compared by their letters only, as learning compares them, and the offer says how many rows it changes. Money out is left out when the category is an income category, and so are transfers.
+- **The same payee.** After a category is chosen for a row, the page offers to apply it to the other rows with the same payee that were not changed by hand, such as every "ALBERT HEIJN" row. Payees are compared by their letters only, as learning compares them, and the offer says how many rows it changes. Money out is left out when the category is an income category, and so are transfers. A reason is offered for the other value changes of the payee that it fits.
 - **Checking again.** Each change checks the file again, without saving anything, so a category that is archived can be fixed on the page. Changes made while a check runs wait for it and are checked together.
 - **Changed cells** are marked with the file's own value. **Undo change** brings back the file's value of one row, and **Undo all changes** of all rows.
 - **Keeping changes.** The changes are kept only on the page. It asks before they are dropped by leaving the page, closing the tab or choosing another file. Showing only some rows keeps them. **Save as CSV** writes the rows with the changes.
@@ -181,6 +202,14 @@ A statement does not say what money was for. Each row gets the type and the cate
 - A category that is archived, or is "To sort", is skipped, and the transaction before it counts.
 
 A row whose payee has no usable history, or that has no payee, is an expense or income in the category **"To sort"**. The import creates "To sort" when it is missing. Sort them on the Import page before importing, as [Changing categories on the Import page](#changing-categories-on-the-import-page) describes, or give them their real category in the app after the import. The next import learns from that, so fewer rows land in "To sort" each time. The check shows every category before anything is saved.
+
+### Statements of tracking accounts
+
+A statement of a tracking account, such as a savings account or a loan, has no income or expenses. An entry that is not a transfer between own accounts becomes a value change: `interest` for money in and `costs` for money out, with the payee and note read as for other entries, and no category.
+
+When the same account has a value update with the same payee, compared as for categories, the reason of the latest one that fits the amount is used instead: a broker whose payout was corrected to a dividend once pays dividends from then on. Market changes are not learned, because a bank does not write them, and only the same account counts, because the same bank pays interest on savings and charges it on a loan. The reason can be changed on the Import page.
+
+An entry of a tracking account is a possible duplicate under the rule for value changes, so statements that overlap find each other's interest and costs.
 
 ### Transfers between own accounts
 

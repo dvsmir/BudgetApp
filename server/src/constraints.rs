@@ -143,6 +143,24 @@ async fn the_check_finds_every_kind_of_damage() {
         ),
         ("INSERT INTO line_tags VALUES (1, 1)", "have tags"),
         (
+            "INSERT INTO transactions (account_id, date, amount, created_by)
+                 VALUES (2, '2026-01-04', 100, 1);
+             INSERT INTO transaction_lines (transaction_id, position, kind, amount)
+                 VALUES (6, 0, 'revaluation', 100)",
+            "have a reason",
+        ),
+        (
+            "UPDATE transaction_lines SET reason = 'interest' WHERE transaction_id = 5",
+            "have a reason",
+        ),
+        (
+            "INSERT INTO transactions (account_id, date, amount, created_by)
+                 VALUES (2, '2026-01-04', -100, 1);
+             INSERT INTO transaction_lines (transaction_id, position, kind, amount, reason)
+                 VALUES (6, 0, 'revaluation', -100, 'dividend')",
+            "dividend is above zero",
+        ),
+        (
             "INSERT INTO imports (file_name, created_by) VALUES ('a.csv', 1);
              UPDATE transactions SET import_id = 1 WHERE id = 3",
             "same import",

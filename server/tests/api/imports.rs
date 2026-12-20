@@ -829,7 +829,7 @@ async fn the_example_of_the_documentation() {
     let file = json!({ "fileName": "example.csv", "content": example });
     let checked = app.post("/imports/check", file.clone()).await;
     assert_eq!(checked["errors"], 0, "{checked:#}");
-    assert_eq!(checked["transactions"], 9);
+    assert_eq!(checked["transactions"], 10);
     let names = |list: &Value| {
         let mut names: Vec<String> = list
             .as_array()
@@ -854,6 +854,21 @@ async fn the_example_of_the_documentation() {
     assert_eq!(app.balance(rubles).await, "25500.00");
     assert_eq!(app.balance(brokerage).await, "10800.00");
     assert_eq!(app.balance(mortgage).await, "-98750.00");
+    // The dividend, and the rest of the difference with the note of the value row.
+    assert_eq!(
+        listed_updates(&app, brokerage).await,
+        [
+            "2026-03-31 760.00 market - Statement of March",
+            "2026-03-31 40.00 dividend Broker first quarter",
+        ]
+    );
+    // Neither is income.
+    let totals = app.totals("").await;
+    assert!(
+        totals
+            .iter()
+            .all(|t| !t.starts_with("USD") || t.ends_with("+0.00 -0.00"))
+    );
     app.check().await;
 }
 
@@ -919,4 +934,148 @@ async fn missing_accounts_are_listed_and_never_created() {
         "Account",
         "There is no account with this name.",
     );
+}
+
+/// Date, amount, reason, payee and note of each value update of an account, newest first.
+async fn listed_updates(app: &App, account: i64) -> Vec<String> {
+    let list = app.get(&format!("/accounts/{account}/value-updates")).await;
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|u| {
+            let text = |v: &Value| v.as_str().unwrap_or("-").to_owned();
+            let parts = [
+                &u["date"],
+                &u["amount"],
+                &u["reason"],
+                &u["payee"],
+                &u["note"],
+            ];
+            parts.map(text).join(" ")
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn value_changes_in_a_tracking_account() {
+    let app = App::new().await;
+    app.account("Joint EUR", "EUR", "onBudget", "1000").await;
+    let savings = app.account("Savings", "EUR", "tracking", "5000").await;
+    let body = "2026-12-31,Savings,12.34,interest,,ABN AMRO,,,\n\
+                2026-12-31,Savings,5100,value,,,Statement of December,,\n\
+                2026-12-15,Savings,-1.50,costs,,,,,\n\
+                2026-12-20,Savings,40,dividend,,Broker,Q4,,\n\
+                2026-12-21,Savings,-0.50,change,,,,,\n";
+    let checked = check(&app, body).await;
+    assert_eq!(checked["errors"], 0, "{checked:#}");
+    // The value counts the changes of the file before it, also on the same date.
+    assert_eq!(row(&checked, 3)["recorded"], "49.66");
+    assert_eq!(row(&checked, 2)["categoryChoice"], "reason");
+    assert_eq!(row(&checked, 3)["categoryChoice"], Value::Null);
+    let account = summary(&checked, "Savings");
+    assert_eq!(account["values"], "100.00");
+    assert_eq!(account["transactions"], 5);
+    assert_eq!(account["balanceAfter"], "5100.00");
+    assert_eq!(checked["transactions"], 5);
+
+    let imported = import(&app, body).await;
+    assert_eq!(imported["transactions"], 5);
+    assert_eq!(app.balance(savings).await, "5100.00");
+    assert_eq!(
+        listed_updates(&app, savings).await,
+        [
+            "2026-12-31 49.66 market - Statement of December",
+            "2026-12-31 12.34 interest ABN AMRO -",
+            "2026-12-21 -0.50 market - -",
+            "2026-12-20 40.00 dividend Broker Q4",
+            "2026-12-15 -1.50 costs - -",
+        ]
+    );
+    assert_eq!(app.totals("").await, ["EUR +0.00 -0.00"]);
+    app.check().await;
+
+    // Undo removes them all.
+    let path = format!("/imports/{}", imported["id"]);
+    assert_eq!(app.call("DELETE", &path, Value::Null).await.status, 204);
+    assert_eq!(app.balance(savings).await, "5000.00");
+    assert!(listed_updates(&app, savings).await.is_empty());
+    app.check().await;
+}
+
+#[tokio::test]
+async fn value_changes_in_a_bank_account() {
+    let app = App::new().await;
+    app.account("Joint EUR", "EUR", "onBudget", "1000").await;
+    let body = "2026-12-31,Joint EUR,1,interest,,,,,\n\
+                2026-12-31,Joint EUR,1,dividend,,,,,\n\
+                2026-12-31,Joint EUR,-1,costs,,,,,\n\
+                2026-12-31,Joint EUR,1,change,,,,,\n";
+    let checked = check(&app, body).await;
+    has_error(
+        &checked,
+        2,
+        "Account",
+        "Interest and dividends in an on-budget account are income.",
+    );
+    has_error(&checked, 3, "Account", "are income");
+    has_error(
+        &checked,
+        4,
+        "Account",
+        "Costs in an on-budget account are an expense.",
+    );
+    has_error(
+        &checked,
+        5,
+        "Account",
+        "Only a tracking account has value changes.",
+    );
+    assert_eq!(checked["errors"], 4);
+}
+
+#[tokio::test]
+async fn duplicates_of_value_changes() {
+    let app = App::new().await;
+    let savings = app.account("Savings", "EUR", "tracking", "5000").await;
+    let brokerage = app.account("Brokerage", "EUR", "tracking", "1000").await;
+    // Interest entered by hand, without a payee.
+    let hand = json!({ "date": "2026-12-31", "change": "12.34", "reason": "interest" });
+    app.post(&format!("/accounts/{savings}/value-updates"), hand)
+        .await;
+    // Imported interest from the broker, which is corrected to a dividend since.
+    import(&app, "2026-11-30,Brokerage,40,interest,,Broker,,,\n").await;
+    let list = app
+        .get(&format!("/accounts/{brokerage}/value-updates"))
+        .await;
+    let path = format!(
+        "/accounts/{brokerage}/value-updates/{}?version=1",
+        list[0]["id"]
+    );
+    app.ok("PATCH", &path, json!({ "reason": "dividend" }))
+        .await;
+
+    let body = "2026-12-31,Savings,12.34,interest,,,,,\n\
+                2026-12-31,Savings,12.34,interest,,,,,\n\
+                2026-11-30,Brokerage,40,interest,, broker ,,,\n\
+                2026-11-30,Brokerage,40,interest,,Other bank,,,\n\
+                2026-11-29,Brokerage,40,interest,,Broker,,,\n";
+    let checked = check(&app, body).await;
+    let duplicates: Vec<u64> = (2..=6)
+        .filter(|line| row(&checked, *line)["duplicate"] == true)
+        .collect();
+    // Each existing value update matches one row, whatever its reason.
+    assert_eq!(duplicates, [2, 4]);
+    assert_eq!(checked["duplicates"], 2);
+    import(&app, body).await;
+    assert_eq!(app.balance(savings).await, "5024.68");
+    assert_eq!(app.balance(brokerage).await, "1120.00");
+
+    // The same file again adds no value update.
+    let checked = check(&app, body).await;
+    assert_eq!(checked["duplicates"], 5);
+    assert_eq!(import(&app, body).await["transactions"], 0);
+    // Unless the user includes one.
+    import_with(&app, body, &[2]).await;
+    assert_eq!(app.balance(savings).await, "5037.02");
+    app.check().await;
 }

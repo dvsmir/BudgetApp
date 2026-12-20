@@ -175,11 +175,52 @@
       }
     },
     "/api/v1/accounts/{id}/value-updates": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "The value updates of an account, newest first.",
+        "operationId": "list_value_updates",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ValueUpdateItem"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "accounts"
         ],
-        "summary": "State what a tracking account is worth. Records the difference from its balance, if any.",
+        "summary": "Record a value update of a tracking account: state what it is worth, which records the\ndifference from its balance if there is one, or give the change itself.",
         "operationId": "add_value_update",
         "parameters": [
           {
@@ -259,6 +300,64 @@
             }
           }
         ],
+        "responses": {
+          "204": {},
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Change the reason, payee or note of a value update. Its amount and date stay.",
+        "operationId": "change_value_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValueUpdateChange"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {},
           "default": {
@@ -2230,7 +2329,8 @@
         "enum": [
           "expense",
           "both",
-          "transfer"
+          "transfer",
+          "reason"
         ]
       },
       "CategoryGroup": {
@@ -2324,7 +2424,8 @@
           "duplicate",
           "included",
           "newNames",
-          "added"
+          "added",
+          "dividendFits"
         ],
         "properties": {
           "accountId": {
@@ -2348,6 +2449,10 @@
                 "type": "null"
               }
             ]
+          },
+          "dividendFits": {
+            "type": "boolean",
+            "description": "For a value change: whether a dividend fits its amount, which is above zero."
           },
           "duplicate": {
             "type": "boolean",
@@ -2588,7 +2693,8 @@
           "firstYear",
           "lastYear",
           "now",
-          "currencies"
+          "currencies",
+          "investments"
         ],
         "properties": {
           "currencies": {
@@ -2602,6 +2708,13 @@
             "type": "integer",
             "format": "int32",
             "description": "The year of the first entry, or the current year when there is none."
+          },
+          "investments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Investments"
+            },
+            "description": "Tracking accounts in the year, per currency. Empty when there are none."
           },
           "lastYear": {
             "type": "integer",
@@ -3011,6 +3124,102 @@
           }
         }
       },
+      "Investment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/InvestmentColumns"
+          },
+          {
+            "type": "object",
+            "required": [
+              "accountId",
+              "name",
+              "archived"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "archived": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "A tracking account with entries in the year, or a balance other than zero at its start or end."
+      },
+      "InvestmentColumns": {
+        "type": "object",
+        "required": [
+          "start",
+          "transfers",
+          "interest",
+          "dividend",
+          "costs",
+          "market",
+          "end",
+          "result"
+        ],
+        "properties": {
+          "costs": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "dividend": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "end": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The balance at the end of the year: start, transfers and result together."
+          },
+          "interest": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Value updates of the year by reason."
+          },
+          "market": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "result": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Interest, dividend, costs and market together."
+          },
+          "start": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The balance at the end of the previous year, with the opening balance when the account\nwas opened in the year."
+          },
+          "transfers": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The account's sides of transfers in the year."
+          }
+        }
+      },
+      "Investments": {
+        "type": "object",
+        "description": "The tracking accounts of one currency in the year, sorted by name.",
+        "required": [
+          "currency",
+          "rows",
+          "total"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Investment"
+            }
+          },
+          "total": {
+            "$ref": "#/components/schemas/InvestmentColumns",
+            "description": "The sum of the rows in each column."
+          }
+        }
+      },
       "Line": {
         "type": "object",
         "required": [
@@ -3403,9 +3612,19 @@
           }
         }
       },
+      "Reason": {
+        "type": "string",
+        "description": "Why a value update changed a tracking account.",
+        "enum": [
+          "interest",
+          "dividend",
+          "costs",
+          "market"
+        ]
+      },
       "RowChange": {
         "type": "object",
-        "description": "The category and tags that the user chose for one row.",
+        "description": "The category and tags, or the reason, that the user chose for one row.",
         "required": [
           "line"
         ],
@@ -3426,6 +3645,17 @@
             "format": "int64",
             "description": "The line of the row, as the check gives it.",
             "minimum": 0
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Reason",
+                "description": "For an interest, dividend, costs or change row: its reason, which becomes its type. Such a\nrow has no category and no tags."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "tags": {
             "type": "array",
@@ -3749,20 +3979,132 @@
       },
       "ValueUpdate": {
         "type": "object",
+        "description": "A value update of a tracking account: either the value at the end of the date, whose\ndifference from the balance is recorded, or the change itself.",
         "required": [
-          "date",
-          "value"
+          "date"
         ],
         "properties": {
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "The change itself, such as interest of 12.34."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "date": {
-            "$ref": "#/components/schemas/Day",
-            "description": "The value at the end of this date."
+            "$ref": "#/components/schemas/Day"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Reason",
+                "description": "Required with a change. A stated value is a market change unless another is given."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "value": {
-            "$ref": "#/components/schemas/Amount"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "What the account is worth at the end of the date."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
+      },
+      "ValueUpdateChange": {
+        "type": "object",
+        "description": "What can be changed of a value update. An empty payee or note removes it.",
+        "properties": {
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Reason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ValueUpdateItem": {
+        "type": "object",
+        "description": "A value update as the page of its account lists it.",
+        "required": [
+          "id",
+          "date",
+          "amount",
+          "reason",
+          "version"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "date": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "payee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "$ref": "#/components/schemas/Reason"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       }
     }
   }

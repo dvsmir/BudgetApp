@@ -959,21 +959,147 @@ async fn import_and_undo_a_statement() {
     app.check().await;
 }
 
+/// The bank's own entries, such as interest and costs: the payee, then the note after wide spaces.
+fn bank(note: &str) -> Vec<String> {
+    vec![format!("ABN AMRO BANK N.V.               {note}")]
+}
+
+const BROKER: &str = "NL55INGB0000000001";
+
+/// Type, payee and amount of each row.
+fn kinds(checked: &Value) -> Vec<String> {
+    checked["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let v = |at: usize| r["values"][at].as_str().unwrap().to_owned();
+            format!("{} {} {} {}", v(1), v(3), v(2), v(5))
+                .trim_end()
+                .to_owned()
+        })
+        .collect()
+}
+
 #[tokio::test]
-async fn a_card_payment_in_a_tracking_account() {
+async fn entries_of_a_tracking_account() {
     let app = App::new().await;
-    account(&app, "Brokerage", "EUR", "tracking", Some(JOINT)).await;
+    let joint = account(&app, "Joint EUR", "EUR", "onBudget", Some(JOINT)).await;
+    let savings = account(&app, "Savings", "EUR", "tracking", Some(SAVINGS)).await;
     let content = statement(
-        "417164300",
+        SAVINGS,
         "EUR",
-        ("2024-12-02", "100.00"),
-        &[entry("2024-12-03", "-5.00", &card("SHOP", "CITY"))],
+        ("2024-12-01", "0.00"),
+        &[
+            entry("2024-12-02", "500.00", &sepa("J DE VRIES", JOINT, "Saving")),
+            entry("2024-12-03", "-5.00", &card("SHOP", "CITY")),
+            entry("2024-12-31", "-1.50", &bank("KOSTEN")),
+            entry("2024-12-31", "12.34", &bank("RENTE")),
+        ],
+    );
+    let checked = check(&app, &content).await;
+    assert_eq!(checked["errors"], 0, "{checked:#}");
+    assert_eq!(
+        kinds(&checked),
+        [
+            "Savings transfer 500.00",
+            "Joint EUR transfer -500.00",
+            "Savings costs -5.00 SHOP",
+            "Savings costs -1.50 ABN AMRO BANK N.V.",
+            "Savings interest 12.34 ABN AMRO BANK N.V.",
+        ]
+    );
+    // No category, and the reason can be changed on the Import page.
+    assert_eq!(checked["rows"][4]["values"][4], "");
+    assert_eq!(checked["rows"][4]["categoryChoice"], "reason");
+    assert_eq!(summary(&checked, "Savings")["values"], "5.84");
+
+    import(&app, &content).await;
+    assert_eq!(app.balance(savings).await, "505.84");
+    assert_eq!(app.balance(joint).await, "-500.00");
+    assert_eq!(app.totals("").await, ["EUR +0.00 -0.00"]);
+    let list = app.get(&format!("/accounts/{savings}/value-updates")).await;
+    assert_eq!(list[0]["reason"], "interest");
+    assert_eq!(list[0]["payee"], "ABN AMRO BANK N.V.");
+    assert_eq!(list[0]["note"], "RENTE");
+    app.check().await;
+}
+
+#[tokio::test]
+async fn reasons_from_the_history_of_the_same_account() {
+    let app = App::new().await;
+    let brokerage = account(&app, "Brokerage", "EUR", "tracking", Some(SAVINGS)).await;
+    let other = account(&app, "Other savings", "EUR", "tracking", None).await;
+    let record = |account: i64, date: &str, change: &str, reason: &str, payee: &str| {
+        let body = json!({
+            "date": date, "change": change, "reason": reason, "payee": payee,
+        });
+        let path = format!("/accounts/{account}/value-updates");
+        let app = &app;
+        async move { app.post(&path, body).await }
+    };
+    record(brokerage, "2024-09-30", "38", "dividend", "Broker N.V.").await;
+    // A market change is not learned, and neither is another account.
+    record(brokerage, "2024-10-31", "-120", "market", "Broker N.V.").await;
+    record(other, "2024-11-30", "7", "costs", "Broker N.V.").await;
+    let content = statement(
+        SAVINGS,
+        "EUR",
+        ("2024-12-01", "0.00"),
+        &[
+            entry(
+                "2024-12-02",
+                "40.00",
+                &sepa("BROKER N.V.", BROKER, "Dividend"),
+            ),
+            entry("2024-12-03", "-2.00", &sepa("BROKER N.V.", BROKER, "Fee")),
+        ],
     );
     let checked = check(&app, &content).await;
     assert_eq!(
-        errors(&checked, 0),
-        ["Account: This is a tracking account. It has no income, expenses or refunds."]
+        kinds(&checked),
+        [
+            "Brokerage dividend 40.00 BROKER N.V.",
+            // A dividend does not fit money out.
+            "Brokerage costs -2.00 BROKER N.V.",
+        ]
     );
+}
+
+#[tokio::test]
+async fn overlapping_statements_of_a_tracking_account() {
+    let app = App::new().await;
+    account(&app, "Savings", "EUR", "tracking", Some(SAVINGS)).await;
+    let november = statement(
+        SAVINGS,
+        "EUR",
+        ("2024-11-01", "0.00"),
+        &[
+            entry("2024-11-15", "-1.50", &bank("KOSTEN")),
+            entry("2024-11-30", "12.34", &bank("RENTE")),
+        ],
+    );
+    import(&app, &november).await;
+    let overlap = statement(
+        SAVINGS,
+        "EUR",
+        ("2024-11-15", "0.00"),
+        &[
+            entry("2024-11-15", "-1.50", &bank("KOSTEN")),
+            entry("2024-11-30", "12.34", &bank("RENTE")),
+            entry("2024-12-15", "-1.50", &bank("KOSTEN")),
+        ],
+    );
+    let checked = check(&app, &overlap).await;
+    let duplicates: Vec<bool> = checked["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["duplicate"] == true)
+        .collect();
+    assert_eq!(duplicates, [true, true, false]);
+    assert_eq!(import(&app, &overlap).await["transactions"], 1);
+    app.check().await;
 }
 
 #[tokio::test]

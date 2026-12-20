@@ -17,6 +17,7 @@ import type {
   Source,
   Tag,
   Transfer,
+  ValueUpdateItem,
 } from "./api";
 import { App } from "./App";
 import { createQueryClient } from "./data";
@@ -40,6 +41,7 @@ export class FakeServer {
     lastYear: year,
     now: [],
     currencies: [],
+    investments: [],
   });
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
@@ -51,6 +53,8 @@ export class FakeServer {
   read: string[] = [];
   /** Changes that arrived, in order. */
   received: { method: string; path: string; body: any }[] = [];
+  /** Value updates by the id of their account, newest first. */
+  valueUpdates: Record<number, ValueUpdateItem[]> = {};
   /** Answers to the next changes, instead of saving them. */
   refusals: { status: number; code: string; message: string }[] = [];
 
@@ -75,6 +79,8 @@ export class FakeServer {
       }
       if (path === "/summary") return json(200, []);
       if (path === "/imports") return json(200, this.imports);
+      const updates = path.match(/^\/accounts\/(\d+)\/value-updates$/);
+      if (updates) return json(200, this.valueUpdates[Number(updates[1])] ?? []);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
       const entry = this.entries.find((entry) => path === `/transactions/${entry.id}`);
       if (entry) return json(200, entry);

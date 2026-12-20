@@ -295,7 +295,7 @@ test("on a phone only the table of months scrolls", async ({ page }) => {
   }
 
   // Scroll the table to the funds: the names of the months stay, the page does not move.
-  const frame = page.locator(".scroll");
+  const frame = page.getByRole("region", { name: "Month by month" }).locator(".scroll");
   await frame.evaluate((frame) => frame.scrollTo({ left: frame.scrollWidth }));
   await expect.poll(() => frame.evaluate((frame) => frame.scrollLeft)).toBeGreaterThan(0);
   const july = page.locator(".year-table").getByRole("button", { name: "July" });

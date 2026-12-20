@@ -1,4 +1,4 @@
-//! Changes of categories and tags made on the Import page. A change rewrites the values of its
+//! Changes of categories, tags and reasons made on the Import page. A change rewrites the values of its
 //! row before the row is read again, so it goes through exactly the checks that the same value
 //! in the file would.
 
@@ -10,8 +10,9 @@ use utoipa::ToSchema;
 use super::file::{self, Column, Kind, Row};
 use crate::categories::CategoryType;
 use crate::error::{ApiError, ApiResult};
+use crate::ledger::Reason;
 
-/// The category and tags that the user chose for one row.
+/// The category and tags, or the reason, that the user chose for one row.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RowChange {
@@ -23,6 +24,9 @@ pub struct RowChange {
     #[serde(default)]
     #[schema(required = false)]
     pub tags: Vec<String>,
+    /// For an interest, dividend, costs or change row: its reason, which becomes its type. Such a
+    /// row has no category and no tags.
+    pub reason: Option<Reason>,
 }
 
 /// A category by its name, which may be new. Money in becomes income with an income category
@@ -66,6 +70,21 @@ pub fn apply(rows: &mut [Row], changes: &[RowChange]) -> ApiResult<()> {
                 ));
             }
         };
+        if kind.is_change() {
+            if change.category.is_some() {
+                return Err(invalid("category", "A value change has no category."));
+            }
+            if !change.tags.is_empty() {
+                return Err(invalid("tags", "A value change has no tags."));
+            }
+        } else if change.reason.is_some() {
+            return Err(invalid("reason", "Only a value change has a reason."));
+        }
+        if change.reason == Some(Reason::Dividend)
+            && rows[row].amount.is_some_and(|a| !a.is_positive())
+        {
+            return Err(invalid("reason", "A dividend is above zero."));
+        }
         let money_in = matches!(kind, Kind::Income | Kind::Refund)
             && rows[row].amount.is_some_and(|a| a.is_positive());
         let changed = match &change.category {
@@ -100,7 +119,9 @@ pub fn apply(rows: &mut [Row], changes: &[RowChange]) -> ApiResult<()> {
             .map(|c| c.name.clone())
             .unwrap_or_default();
         values[Column::Tags as usize] = change.tags.join(";");
-        if changed != kind {
+        if let Some(reason) = change.reason {
+            values[Column::Type as usize] = Kind::of_reason(reason).name().to_owned();
+        } else if changed != kind {
             values[Column::Type as usize] = match changed {
                 Kind::Income => "income",
                 _ => "refund",

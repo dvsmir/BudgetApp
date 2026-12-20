@@ -649,49 +649,207 @@ pub async fn delete_opening(conn: &mut SqliteConnection, account: i64) -> ApiRes
     Ok(())
 }
 
-/// Records the difference between the stated value and the balance at the end of the date.
+/// Why a value update changed a tracking account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, sqlx::Type, ToSchema)]
+#[serde(rename_all = "lowercase")]
+#[sqlx(rename_all = "lowercase")]
+pub enum Reason {
+    Interest,
+    Dividend,
+    Costs,
+    /// Market change: what the account is worth changed by itself.
+    Market,
+}
+
+impl Reason {
+    /// The rule of the reason for the amount of a value update, as a message.
+    pub fn refuses(self, amount: Amount) -> Option<&'static str> {
+        if amount == Amount::ZERO {
+            Some("A value update is not zero.")
+        } else if self == Self::Dividend && amount.is_negative() {
+            Some("A dividend is above zero.")
+        } else {
+            None
+        }
+    }
+}
+
+/// How the amount of a value update is given.
+#[derive(Debug, Clone, Copy)]
+pub enum ValueAmount {
+    /// What the account is worth at the end of the date. The difference is recorded.
+    Stated(Amount),
+    /// The change itself.
+    Change(Amount),
+}
+
+pub struct ValueChange {
+    pub date: Day,
+    pub amount: ValueAmount,
+    pub reason: Reason,
+    pub payee: Option<String>,
+    pub note: Option<String>,
+}
+
+/// Records a value update, from a stated value or a change. A stated value equal to the
+/// balance at the end of the date records nothing.
 pub async fn add_value_update(
     db: &Db,
     user: i64,
     account_id: i64,
-    date: &Day,
-    value: Amount,
+    change: ValueChange,
 ) -> ApiResult<()> {
+    let field = match change.amount {
+        ValueAmount::Stated(_) => "value",
+        ValueAmount::Change(_) => "change",
+    };
+    let payee = text::optional("payee", &change.payee, MAX_PAYEE)?;
+    let note = text::optional("note", &change.note, MAX_NOTE)?;
     let mut tx = db.write().await?;
     let account = Account::find(&mut tx, account_id)
         .await?
         .ok_or(ApiError::NotFound)?;
     if account.r#type != AccountType::Tracking {
         return Err(ApiError::invalid(
-            "value",
-            "Only a tracking account can have its value updated.",
+            field,
+            "Only a tracking account has value updates.",
         ));
     }
     if account.archived {
-        return Err(ApiError::invalid("value", "This account is archived."));
+        return Err(ApiError::invalid(field, "This account is archived."));
     }
-    let balance: Amount = sqlx::query_scalar(
-        "SELECT coalesce(sum(amount), 0) FROM transactions WHERE account_id = ? AND date <= ?",
-    )
-    .bind(account_id)
-    .bind(date)
-    .fetch_one(&mut *tx)
-    .await?;
-    let difference = value
-        .minus(balance)
-        .ok_or_else(|| ApiError::invalid("value", "The value is too large."))?;
-    if difference == Amount::ZERO {
-        return Ok(());
+    let amount = match change.amount {
+        ValueAmount::Change(amount) => {
+            if amount == Amount::ZERO {
+                return Err(ApiError::invalid(field, "A change is not zero."));
+            }
+            amount
+        }
+        ValueAmount::Stated(value) => {
+            let balance: Amount = sqlx::query_scalar(
+                "SELECT coalesce(sum(amount), 0) FROM transactions
+                 WHERE account_id = ? AND date <= ?",
+            )
+            .bind(account_id)
+            .bind(&change.date)
+            .fetch_one(&mut *tx)
+            .await?;
+            let difference = value
+                .minus(balance)
+                .ok_or_else(|| ApiError::invalid(field, "The value is too large."))?;
+            if difference == Amount::ZERO {
+                return Ok(());
+            }
+            difference
+        }
+    };
+    if let Some(message) = change.reason.refuses(amount) {
+        return Err(ApiError::invalid("reason", message));
     }
     let entry = NewEntry {
         account: account_id,
-        date,
-        amount: difference,
-        payee: None,
-        note: None,
+        date: &change.date,
+        amount,
+        payee,
+        note,
     };
     let id = insert_entry(&mut tx, user, entry).await?;
-    insert_plain_line(&mut tx, id, "revaluation", difference).await?;
+    sqlx::query(
+        "INSERT INTO transaction_lines (transaction_id, position, kind, amount, reason)
+         VALUES (?, 0, 'revaluation', ?, ?)",
+    )
+    .bind(id)
+    .bind(amount)
+    .bind(change.reason)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A value update as the page of its account lists it.
+#[derive(Serialize, sqlx::FromRow, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ValueUpdateItem {
+    pub id: i64,
+    pub date: Day,
+    pub amount: Amount,
+    pub reason: Reason,
+    pub payee: Option<String>,
+    pub note: Option<String>,
+    pub version: i64,
+}
+
+/// The value updates of an account, newest first. An on-budget account has none.
+pub async fn value_updates(db: &Db, account: i64) -> ApiResult<Vec<ValueUpdateItem>> {
+    let mut conn = db.reader().acquire().await?;
+    if Account::find(&mut conn, account).await?.is_none() {
+        return Err(ApiError::NotFound);
+    }
+    Ok(sqlx::query_as(
+        "SELECT t.id, t.date, t.amount, l.reason, t.payee, t.note, t.version
+         FROM transactions t JOIN transaction_lines l ON l.transaction_id = t.id
+         WHERE t.account_id = ? AND l.kind = 'revaluation'
+         ORDER BY t.date DESC, t.id DESC",
+    )
+    .bind(account)
+    .fetch_all(&mut *conn)
+    .await?)
+}
+
+/// Changes the reason, payee and note of a value update. Its amount and date stay. A payee or
+/// note that is given replaces the one there, and an empty one removes it.
+pub async fn change_value_update(
+    db: &Db,
+    account: i64,
+    entry: i64,
+    version: i64,
+    reason: Option<Reason>,
+    payee: Option<String>,
+    note: Option<String>,
+) -> ApiResult<()> {
+    let payee = payee
+        .map(|p| text::optional("payee", &Some(p), MAX_PAYEE))
+        .transpose()?;
+    let note = note
+        .map(|n| text::optional("note", &Some(n), MAX_NOTE))
+        .transpose()?;
+    let mut tx = db.write().await?;
+    let amount: Option<Amount> = sqlx::query_scalar(
+        "SELECT t.amount FROM transactions t
+         JOIN transaction_lines l ON l.transaction_id = t.id
+         WHERE t.id = ? AND t.account_id = ? AND l.kind = 'revaluation'",
+    )
+    .bind(entry)
+    .bind(account)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let amount = amount.ok_or(ApiError::NotFound)?;
+    claim(&mut tx, Table::Transactions, entry, version).await?;
+    if let Some(reason) = reason {
+        if let Some(message) = reason.refuses(amount) {
+            return Err(ApiError::invalid("reason", message));
+        }
+        sqlx::query("UPDATE transaction_lines SET reason = ? WHERE transaction_id = ?")
+            .bind(reason)
+            .bind(entry)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(payee) = payee {
+        sqlx::query("UPDATE transactions SET payee = ? WHERE id = ?")
+            .bind(payee)
+            .bind(entry)
+            .execute(&mut *tx)
+            .await?;
+    }
+    if let Some(note) = note {
+        sqlx::query("UPDATE transactions SET note = ? WHERE id = ?")
+            .bind(note)
+            .bind(entry)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -807,7 +965,7 @@ pub async fn check(db: &Db) -> sqlx::Result<Vec<String>> {
 
 /// The same check within a transaction, such as before an import is committed.
 pub async fn check_on(conn: &mut SqliteConnection) -> sqlx::Result<Vec<String>> {
-    const RULES: [(&str, &str); 11] = [
+    const RULES: [(&str, &str); 13] = [
         (
             "the lines of an entry add up to its amount",
             "SELECT id FROM transactions t WHERE amount IS NOT
@@ -830,6 +988,15 @@ pub async fn check_on(conn: &mut SqliteConnection) -> sqlx::Result<Vec<String>> 
             "transfers, opening balances and value updates have a single line",
             "SELECT transaction_id FROM transaction_lines GROUP BY transaction_id
              HAVING count(*) > 1 AND sum(kind IN ('transfer', 'opening', 'revaluation')) > 0",
+        ),
+        (
+            "value updates, and only they, have a reason",
+            "SELECT transaction_id FROM transaction_lines
+             WHERE (kind = 'revaluation') <> (reason IS NOT NULL)",
+        ),
+        (
+            "a dividend is above zero",
+            "SELECT transaction_id FROM transaction_lines WHERE reason = 'dividend' AND amount <= 0",
         ),
         (
             "a transfer takes money from one account and adds it to another",

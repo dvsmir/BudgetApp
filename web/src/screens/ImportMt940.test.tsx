@@ -31,6 +31,7 @@ function row(line: number, values: string, changes: Partial<Row> = {}): Row {
     newNames: false,
     recorded: null,
     added: false,
+    dividendFits: false,
     ...changes,
   };
 }

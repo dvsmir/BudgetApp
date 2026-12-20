@@ -39,8 +39,14 @@ fn protected() -> OpenApiRouter<Db> {
         .routes(routes!(auth::logout))
         .routes(routes!(accounts::list_accounts, accounts::add_account))
         .routes(routes!(accounts::change_account, accounts::delete_account))
-        .routes(routes!(accounts::add_value_update))
-        .routes(routes!(accounts::delete_value_update))
+        .routes(routes!(
+            accounts::list_value_updates,
+            accounts::add_value_update
+        ))
+        .routes(routes!(
+            accounts::change_value_update,
+            accounts::delete_value_update
+        ))
         .routes(routes!(
             categories::list_categories,
             categories::add_category

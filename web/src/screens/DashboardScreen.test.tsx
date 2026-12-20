@@ -47,7 +47,42 @@ function board(year: number, extra: CurrencyYear[] = []): Dashboard {
         costs: [source({ categoryId: 1 }, { 2: "100.50", 3: "100.50" }, "25.13")],
       }),
     ],
+    investments: [],
   };
+}
+
+type Row = Dashboard["investments"][number]["rows"][number];
+
+/** A row of investments from `start transfers interest dividend costs market`. */
+function investment(accountId: number, name: string, amounts: string, archived = false): Row {
+  const [start, transfers, interest, dividend, costs, market] = amounts.split(" ").map(Number);
+  const result = interest! + dividend! + costs! + market!;
+  const end = start! + transfers! + result;
+  const text = (n: number) => n.toFixed(2);
+  return {
+    accountId,
+    name,
+    archived,
+    start: text(start!),
+    transfers: text(transfers!),
+    interest: text(interest!),
+    dividend: text(dividend!),
+    costs: text(costs!),
+    market: text(market!),
+    end: text(end),
+    result: text(result),
+  };
+}
+
+function section(currency: "EUR" | "USD" | "RUB", rows: Row[]) {
+  const keys = ["start", "transfers", "interest", "dividend", "costs", "market", "end", "result"];
+  const total = Object.fromEntries(
+    keys.map((key) => [
+      key,
+      rows.reduce((sum, row) => sum + Number(row[key as keyof Row]), 0).toFixed(2),
+    ]),
+  ) as Dashboard["investments"][number]["total"];
+  return { currency, rows, total };
 }
 
 beforeEach(() => {
@@ -279,6 +314,105 @@ describe("graph of the funds", () => {
     expect(scaleOf([100, -200])).toEqual({ top: 100, bottom: -200 });
     expect(scaleOf([-50])).toEqual({ top: 0, bottom: -50 });
     expect(scaleOf([0, 0])).toEqual({ top: 1, bottom: 0 });
+  });
+});
+
+describe("investments and interest", () => {
+  const investments = () => document.querySelector<HTMLElement>(".investments")!;
+  /** The texts of the cells of a row of the section, by the name in its first cell. */
+  const line = (name: string) => {
+    const found = [...investments().querySelectorAll("tr")].find(
+      (row) => row.querySelector("th")?.textContent === name,
+    )!;
+    return [...found.querySelectorAll("td")].map((cell) => cell.textContent).join(" | ");
+  };
+
+  beforeEach(() => {
+    server.dashboard = (year) => ({
+      ...board(year),
+      investments: [
+        section("EUR", [
+          investment(9, "Brokerage", "8000 2000 0 40 -3.50 410.25"),
+          investment(5, "Mortgage", "-180000 9360 -3720 0 0 0"),
+          investment(10, "Savings", "5000 1000 148.20 0 -12 0"),
+        ]),
+        section("RUB", [investment(8, "Dacha", "4500000 0 0 0 0 -120000.40", true)]),
+      ],
+    });
+  });
+
+  test("a year with savings, a brokerage and a mortgage", async () => {
+    open("/?year=2026", server);
+    await heading();
+    const region = screen.getByRole("region", { name: "Investments and interest" });
+    expect([...region.querySelectorAll("thead th")].map((th) => th.textContent)).toEqual([
+      "Account",
+      "Start",
+      "In/out",
+      "Interest",
+      "Dividends",
+      "Costs",
+      "Market change",
+      "End",
+      "Result",
+    ]);
+    expect(line("Savings")).toBe(
+      "€5,000.00 | €1,000.00 | €148.20 | · | -€12.00 | · | €6,136.20 | €136.20",
+    );
+    expect(line("Mortgage")).toBe(
+      "-€180,000.00 | €9,360.00 | -€3,720.00 | · | · | · | -€174,360.00 | -€3,720.00",
+    );
+    expect(line("Total EUR")).toBe(
+      "-€167,000.00 | €12,360.00 | -€3,571.80 | €40.00 | -€15.50 | €410.25 | " +
+        "-€157,777.05 | -€3,137.05",
+    );
+    expect(within(region).getByRole("link", { name: "Savings" }).getAttribute("href")).toBe(
+      "/accounts/10",
+    );
+    // Below the months and above the lists by category.
+    const sections = [...document.querySelectorAll("h2")].map((h) => h.textContent);
+    const at = (title: string) => sections.indexOf(title);
+    expect(at("Month by month")).toBeLessThan(at("Investments and interest"));
+    expect(at("Investments and interest")).toBeLessThan(at("By category"));
+  });
+
+  test("rubles in whole rubles, and an archived account marked", async () => {
+    open("/?year=2026", server);
+    await heading();
+    expect(line("Dacha (archived)")).toBe(
+      "₽4,500,000 | · | · | · | · | -₽120,000 | ₽4,380,000 | -₽120,000",
+    );
+    expect(line("Total RUB")).toContain("₽4,380,000");
+  });
+
+  test("a year without tracking accounts has no section", async () => {
+    server.dashboard = (year) => board(year);
+    open("/?year=2026", server);
+    await heading();
+    await screen.findByRole("heading", { name: "Month by month" });
+    expect(screen.queryByRole("region", { name: "Investments and interest" })).toBeNull();
+  });
+
+  test("a year with only tracking accounts shows the section", async () => {
+    server.dashboard = (year) => ({
+      ...board(year),
+      currencies: [],
+      investments: [section("EUR", [investment(10, "Savings", "5000 0 12.34 0 0 0")])],
+    });
+    open("/?year=2026", server);
+    await heading();
+    expect(line("Savings")).toContain("€5,012.34");
+    expect(screen.queryByText("Nothing was recorded in 2026.")).toBeNull();
+  });
+
+  test("choosing a month does not change it", async () => {
+    const page = open("/?year=2026", server);
+    await heading();
+    const before = investments().textContent;
+    await user.click(screen.getByRole("button", { name: "Feb" }));
+    await waitFor(() => expect(page.address()).toBe("/?year=2026&detail=02"));
+    expect(investments().textContent).toBe(before);
+    expect(line("Savings")).toContain("€148.20");
   });
 });
 

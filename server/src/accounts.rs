@@ -13,7 +13,7 @@ use crate::date::Day;
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody, name_taken};
 use crate::extract::{Json, Path, Query, Version};
-use crate::ledger::{self, Table, claim};
+use crate::ledger::{self, Reason, Table, ValueAmount, ValueChange, ValueUpdateItem, claim};
 use crate::money::{Amount, Currency};
 use crate::text;
 
@@ -75,12 +75,29 @@ pub struct AccountChange {
     bank_number: Option<String>,
 }
 
+/// A value update of a tracking account: either the value at the end of the date, whose
+/// difference from the balance is recorded, or the change itself.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValueUpdate {
-    /// The value at the end of this date.
     date: Day,
-    value: Amount,
+    /// What the account is worth at the end of the date.
+    value: Option<Amount>,
+    /// The change itself, such as interest of 12.34.
+    change: Option<Amount>,
+    /// Required with a change. A stated value is a market change unless another is given.
+    reason: Option<Reason>,
+    payee: Option<String>,
+    note: Option<String>,
+}
+
+/// What can be changed of a value update. An empty payee or note removes it.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ValueUpdateChange {
+    reason: Option<Reason>,
+    payee: Option<String>,
+    note: Option<String>,
 }
 
 const SELECT: &str =
@@ -262,7 +279,20 @@ pub async fn delete_account(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// State what a tracking account is worth. Records the difference from its balance, if any.
+/// The value updates of an account, newest first.
+#[utoipa::path(
+    get, path = "/accounts/{id}/value-updates", tag = "accounts", params(("id" = i64, Path)),
+    responses((status = 200, body = Vec<ValueUpdateItem>), (status = "default", body = ErrorBody))
+)]
+pub async fn list_value_updates(
+    State(db): State<Db>,
+    Path(id): Path<i64>,
+) -> ApiResult<axum::Json<Vec<ValueUpdateItem>>> {
+    Ok(axum::Json(ledger::value_updates(&db, id).await?))
+}
+
+/// Record a value update of a tracking account: state what it is worth, which records the
+/// difference from its balance if there is one, or give the change itself.
 #[utoipa::path(
     post, path = "/accounts/{id}/value-updates", tag = "accounts",
     params(("id" = i64, Path)), request_body = ValueUpdate,
@@ -274,8 +304,58 @@ pub async fn add_value_update(
     Path(id): Path<i64>,
     Json(input): Json<ValueUpdate>,
 ) -> ApiResult<axum::Json<Account>> {
-    ledger::add_value_update(&db, user.id, id, &input.date, input.value).await?;
+    let amount = match (input.value, input.change) {
+        (Some(value), None) => ValueAmount::Stated(value),
+        (None, Some(change)) => ValueAmount::Change(change),
+        _ => {
+            return Err(ApiError::invalid(
+                "value",
+                "Give either the new value or the change.",
+            ));
+        }
+    };
+    let reason = match (amount, input.reason) {
+        (_, Some(reason)) => reason,
+        (ValueAmount::Stated(_), None) => Reason::Market,
+        (ValueAmount::Change(_), None) => {
+            return Err(ApiError::invalid("reason", "Choose a reason."));
+        }
+    };
+    let change = ValueChange {
+        date: input.date,
+        amount,
+        reason,
+        payee: input.payee,
+        note: input.note,
+    };
+    ledger::add_value_update(&db, user.id, id, change).await?;
     Ok(axum::Json(find(&db, id).await?))
+}
+
+/// Change the reason, payee or note of a value update. Its amount and date stay.
+#[utoipa::path(
+    patch, path = "/accounts/{id}/value-updates/{entryId}", tag = "accounts",
+    params(("id" = i64, Path), ("entryId" = i64, Path), Version),
+    request_body = ValueUpdateChange,
+    responses((status = 204), (status = "default", body = ErrorBody))
+)]
+pub async fn change_value_update(
+    State(db): State<Db>,
+    Path((id, entry)): Path<(i64, i64)>,
+    Query(Version { version }): Query<Version>,
+    Json(input): Json<ValueUpdateChange>,
+) -> ApiResult<StatusCode> {
+    ledger::change_value_update(
+        &db,
+        id,
+        entry,
+        version,
+        input.reason,
+        input.payee,
+        input.note,
+    )
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
