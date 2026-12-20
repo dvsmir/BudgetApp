@@ -1025,6 +1025,88 @@ async fn entries_of_a_tracking_account() {
     app.check().await;
 }
 
+/// A description in ABN AMRO's older SEPA layout, in cells of 33 characters.
+fn older_sepa(name: &str, iban: &str, note: Option<&str>) -> Vec<String> {
+    let mut lines = vec![
+        format!("{:<33}IBAN: {iban}", "SEPA OVERBOEKING"),
+        format!("{:<33}NAAM: {name}", "BIC: ABNANL2A"),
+    ];
+    lines.push(match note {
+        Some(note) => format!(
+            "{:<33}KENMERK: NOTPROVIDED",
+            format!("OMSCHRIJVING: {note}")
+        ),
+        None => "KENMERK: NOTPROVIDED".to_owned(),
+    });
+    lines
+}
+
+#[tokio::test]
+async fn transfers_in_the_older_layout() {
+    let app = App::new().await;
+    // Accounts with money in them, the savings as the statement opens.
+    let opened = |name: &str, kind: &str, balance: &str, number: &str| {
+        json!({
+            "name": name, "currency": "EUR", "type": kind, "openingBalance": balance,
+            "openingDate": "2026-01-01", "bankNumber": number,
+        })
+    };
+    let joint = id(&app
+        .post(
+            "/accounts",
+            opened("Joint EUR", "onBudget", "2500.00", JOINT),
+        )
+        .await);
+    let savings = id(&app
+        .post(
+            "/accounts",
+            opened("Savings", "tracking", "1000.00", SAVINGS),
+        )
+        .await);
+    let content = statement(
+        SAVINGS,
+        "EUR",
+        ("2026-11-01", "1000.00"),
+        &[
+            entry(
+                "2026-11-06",
+                "-200.00",
+                &older_sepa("J DE VRIES", JOINT, None),
+            ),
+            entry(
+                "2026-11-08",
+                "50.00",
+                &older_sepa("J DE VRIES", JOINT, Some("Back")),
+            ),
+            entry(
+                "2026-11-09",
+                "-25.00",
+                &older_sepa("SHOP B.V.", BROKER, Some("Order 12")),
+            ),
+        ],
+    );
+    let checked = check(&app, &content).await;
+    assert_eq!(checked["errors"], 0, "{checked:#}");
+    assert_eq!(
+        kinds(&checked),
+        [
+            "Savings transfer -200.00",
+            "Joint EUR transfer 200.00",
+            "Savings transfer 50.00",
+            "Joint EUR transfer -50.00",
+            "Savings costs -25.00 SHOP B.V.",
+        ]
+    );
+    assert_eq!(checked["rows"][4]["values"][6], "Order 12");
+
+    // The balances after the import are those of the statement.
+    assert_eq!(summary(&checked, "Savings")["balanceAfter"], "825.00");
+    import(&app, &content).await;
+    assert_eq!(app.balance(savings).await, "825.00");
+    assert_eq!(app.balance(joint).await, "2650.00");
+    app.check().await;
+}
+
 #[tokio::test]
 async fn reasons_from_the_history_of_the_same_account() {
     let app = App::new().await;

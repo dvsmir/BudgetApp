@@ -286,6 +286,13 @@ const KEYS: [&str; 16] = [
 static SPACES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s{2,}").unwrap());
 static WHEN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d{2}\.\d{2}\.\d{2}/\d{2}[.:]\d{2}").unwrap());
+/// Labels of ABN AMRO's older SEPA layout, such as `NAAM: J DE VRIES`.
+static LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(IBAN|BIC|NAAM|OMSCHRIJVING|KENMERK|MACHTIGING|INCASSANT|BETALINGSKENM\.):")
+        .unwrap()
+});
+/// The widest line of a field: 65 characters, of which the first line gives 4 to its tag.
+const FULL_LINE: usize = 65;
 static REMI_CODE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(USTD//|STRD/(ISSR/[^/]*/)?CUR/)").unwrap());
 
@@ -297,6 +304,8 @@ pub fn describe(lines: &[String]) -> Description {
         sepa(&lines.concat())
     } else if ["BEA", "GEA", "eCom"].iter().any(|p| first.starts_with(p)) {
         card(&lines.join("  "))
+    } else if first.starts_with("SEPA ") && LABEL.is_match(&lines.join(" ")) {
+        labelled(&unwrapped(lines))
     } else {
         other(&lines.join("  "))
     }
@@ -332,6 +341,39 @@ fn sepa(text: &str) -> Description {
         iban: get("IBAN")
             .map(|iban| iban.trim().to_owned())
             .filter(|iban| !iban.is_empty()),
+    }
+}
+
+/// The lines of a field as one text. A full line was wrapped, also inside a word, so it goes on
+/// without a space; a shorter one ended a part of its own.
+fn unwrapped(lines: &[String]) -> String {
+    let mut text = String::new();
+    for (at, line) in lines.iter().enumerate() {
+        text.push_str(line);
+        let width = if at == 0 { FULL_LINE - 4 } else { FULL_LINE };
+        if line.chars().count() < width {
+            text.push(' ');
+        }
+    }
+    text
+}
+
+/// ABN AMRO's older SEPA layout: the kind, such as "SEPA OVERBOEKING", then labelled parts such
+/// as `IBAN: NL02RABO0123456789`, `NAAM: J DE VRIES` and `OMSCHRIJVING: Rent December`.
+fn labelled(text: &str) -> Description {
+    let labels: Vec<_> = LABEL.captures_iter(text).collect();
+    let get = |key: &str| {
+        let at = labels.iter().position(|found| &found[1] == key)?;
+        let start = labels[at].get(0).unwrap().end();
+        let end = labels
+            .get(at + 1)
+            .map_or(text.len(), |next| next.get(0).unwrap().start());
+        cleaned(&text[start..end])
+    };
+    Description {
+        payee: get("NAAM"),
+        note: get("OMSCHRIJVING"),
+        iban: get("IBAN").map(|iban| iban.replace(' ', "")),
     }
 }
 
@@ -782,6 +824,75 @@ mod tests {
             d.note.as_deref(),
             Some("0050001234567890 1234567890123456 Order 42")
         );
+    }
+
+    /// The lines of a made-up description in the older layout, in cells of 33 characters.
+    fn cells(rows: &[&[&str]]) -> Vec<String> {
+        rows.iter()
+            .map(|cells| {
+                let (last, before) = cells.split_last().unwrap();
+                before
+                    .iter()
+                    .map(|c| format!("{c:<33}"))
+                    .collect::<String>()
+                    + last
+            })
+            .collect()
+    }
+
+    #[test]
+    fn older_sepa_descriptions() {
+        // A transfer without a description, as from a savings account.
+        let d = describe(&cells(&[
+            &["SEPA OVERBOEKING", "IBAN: NL02RABO0123456789"],
+            &["BIC: RABONL2U", "NAAM: J DE VRIES"],
+            &["KENMERK: NOTPROVIDED"],
+        ]));
+        assert_eq!(d.payee.as_deref(), Some("J DE VRIES"));
+        assert_eq!(d.note, None);
+        assert_eq!(d.iban.as_deref(), Some("NL02RABO0123456789"));
+
+        let d = describe(&cells(&[
+            &["SEPA OVERBOEKING", "IBAN: NL02RABO0123456789"],
+            &["BIC: RABONL2U", "NAAM: J DE VRIES"],
+            &["OMSCHRIJVING: Rent December", "KENMERK: 1234567"],
+        ]));
+        assert_eq!(d.payee.as_deref(), Some("J DE VRIES"));
+        assert_eq!(d.note.as_deref(), Some("Rent December"));
+
+        // A direct debit: the creditor's id and the mandate are not kept.
+        let d = describe(&cells(&[
+            &[
+                "SEPA INCASSO ALGEMEEN DOORLOPEND",
+                "INCASSANT: NL00ZZZ000000000000",
+            ],
+            &["NAAM: ENERGY B.V.", "MACHTIGING: 123"],
+            &["OMSCHRIJVING: December - January"],
+            &["IBAN: NL44RABO0987654321", "KENMERK: 0042"],
+        ]));
+        assert_eq!(d.payee.as_deref(), Some("ENERGY B.V."));
+        assert_eq!(d.note.as_deref(), Some("December - January"));
+        assert_eq!(d.iban.as_deref(), Some("NL44RABO0987654321"));
+
+        // A long description fills its line and goes on in the next one, inside a word.
+        let long = "OMSCHRIJVING: Order 1234 of the new garden furniture, deli";
+        let first = format!("{:<33}{}", "NAAM: WEBSHOP", &long[..32]);
+        let wrapped = vec![
+            format!("{:<33}{}", "SEPA IDEAL", "IBAN: NL44RABO0987654321"),
+            first,
+            format!("{}{}", &long[32..], "very in May"),
+        ];
+        assert_eq!(wrapped[1].chars().count(), FULL_LINE);
+        let d = describe(&wrapped);
+        assert_eq!(d.payee.as_deref(), Some("WEBSHOP"));
+        assert_eq!(
+            d.note.as_deref(),
+            Some("Order 1234 of the new garden furniture, delivery in May")
+        );
+
+        // Text that starts like it but has no labels is other text.
+        let d = describe(&lines(&["SEPA OVERBOEKING                 SHOP"]));
+        assert_eq!(d.payee.as_deref(), Some("SEPA OVERBOEKING"));
     }
 
     #[test]

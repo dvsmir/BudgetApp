@@ -70,11 +70,15 @@ Each entry SHALL become one row whose line is the line of its `:61:` in the file
 - **THEN** the row has the amount 25.00
 
 ### Requirement: Payee and note from ABN AMRO
-The system SHALL take the payee, the note and the other party's IBAN from the `:86:` of an entry. In a SEPA layout, the payee SHALL be its name, the note its description, and the IBAN its IBAN. For a card payment, the payee SHALL be the shop and the note its place. For any other text, the payee SHALL be its first part and the note the rest. Codes, references and card numbers MUST NOT be kept.
+The system SHALL take the payee, the note and the other party's IBAN from the `:86:` of an entry. In a SEPA layout, the newer one with `/NAME/` or the older one with `NAAM:`, the payee SHALL be its name, the note its description, and the IBAN its IBAN. For a card payment, the payee SHALL be the shop and the note its place. For any other text, the payee SHALL be its first part and the note the rest. Codes, references and card numbers MUST NOT be kept.
 
 #### Scenario: SEPA transfer
 - **WHEN** an entry's `:86:` is `/TRTP/SEPA OVERBOEKING/IBAN/NL02RABO0123456789/BIC/RABONL2U/NAME/J DE VRIES/REMI/Rent December/EREF/NOTPROVIDED`
 - **THEN** the payee is "J DE VRIES", the note is "Rent December", and the other party's IBAN is NL02RABO0123456789
+
+#### Scenario: SEPA transfer in the older layout
+- **WHEN** an entry's `:86:` has the lines `SEPA OVERBOEKING                 IBAN: NL02RABO0123456789`, `BIC: RABONL2U                    NAAM: J DE VRIES` and `KENMERK: NOTPROVIDED`
+- **THEN** the payee is "J DE VRIES", there is no note, and the other party's IBAN is NL02RABO0123456789, so a transfer to an own account with that IBAN is found
 
 #### Scenario: Description over several lines
 - **WHEN** an entry's `:86:` is `/TRTP/IDEAL/WERO/IBAN/NL02RABO0123456789/BIC/RABONL2U/NAME/BOL.C` with the next line `OM/REMI/Order 1234/EREF/NOTPROVIDED`

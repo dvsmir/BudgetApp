@@ -193,7 +193,7 @@ A statement in another currency than its account's is an error, and so is a stat
 
 ### Payee and note
 
-The description of each entry gives the payee and the note. For a transfer or a direct debit, the payee is the name of the other party and the note is its description. For a card payment, the payee is the shop and the note is its place. For the bank's own costs, the payee is the bank and the note lists what it charged. Card numbers, references and booking codes are left out.
+The description of each entry gives the payee and the note. For a transfer or a direct debit, the payee is the name of the other party and the note is its description. ABN AMRO writes these in two layouts, a newer one with `/NAME/` and an older one with `NAAM:`, and both are read, with the other party's IBAN. For a card payment, the payee is the shop and the note is its place. For the bank's own costs, the payee is the bank and the note lists what it charged. Card numbers, references and booking codes are left out.
 
 ABN AMRO wraps long descriptions at a fixed width, also inside words, and drops a space that falls on the wrap. So a name can read "AMAZONEU SARL". It reads the same way every time, so learning and duplicates still work. You can rename the payee of a transaction afterwards.
 
