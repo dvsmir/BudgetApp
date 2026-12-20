@@ -170,7 +170,7 @@ The page SHALL let the user show all rows, or only rows with errors, possible du
 - **THEN** the table lists those 3 rows, each with its line number
 
 ### Requirement: Errors block the import
-The system SHALL NOT import a file while any row or the file has an error. The page SHALL NOT let the user change rows, apart from their categories and tags. The user corrects every other error outside the app and chooses the file again.
+The system SHALL NOT import a file while any row or the file has an error. The page SHALL NOT let the user change rows, apart from their categories and tags. The user corrects every other error outside the app and chooses the file again. For a statement, the message about errors SHALL say that rows without a category are sorted on the page.
 
 #### Scenario: One wrong row
 - **WHEN** one of 2000 rows has an error
@@ -179,6 +179,10 @@ The system SHALL NOT import a file while any row or the file has an error. The p
 #### Scenario: Archived category fixed on the page
 - **WHEN** the only error of a file is an archived category on one row, and the user chooses another category for that row
 - **THEN** the file has no errors and can be imported
+
+#### Scenario: Rows of a statement to sort
+- **WHEN** 12 rows of a statement have no category
+- **THEN** the message says that 12 rows have errors, lists their lines, and says to choose a category for each row without one
 
 ### Requirement: Accounts missing from the app
 The import SHALL NOT create accounts by itself. When rows name an account that does not exist, the check SHALL list each such name once, with the number of its rows and its first date. An archived account is not missing.
@@ -290,11 +294,11 @@ The project SHALL describe the CSV format in a document with every column, every
 The Import page SHALL let the user choose the category of an income, expense, refund or transfer row, for a file in any format. Money out SHALL offer expense categories. Money in SHALL offer income and expense categories: an income category makes the row income, and an expense category makes it a refund. A transfer SHALL offer expense categories only where a transfer allows one, and no category. Value rows SHALL NOT change.
 
 #### Scenario: Sort a card payment
-- **WHEN** a row of -42.10 at "ALBERT HEIJN 1234" is in "To sort" and the user chooses "Groceries"
+- **WHEN** a row of -42.10 at "ALBERT HEIJN 1234" has no category and the user chooses "Groceries"
 - **THEN** the row is an expense in "Groceries", and importing saves it so
 
 #### Scenario: Money back
-- **WHEN** a row of +35.00 from "ZALANDO" is income in "To sort" and the user chooses the expense category "Clothes"
+- **WHEN** a row of +35.00 from "ZALANDO" is income without a category and the user chooses the expense category "Clothes"
 - **THEN** the row is a refund in "Clothes"
 
 #### Scenario: Transfer between two budget accounts
@@ -327,7 +331,7 @@ On the Import page, the user SHALL be able to type the name of a category or tag
 After the user chooses a category for a row, the page SHALL offer to apply it to the other rows of the file with the same payee that the user has not changed and that can have that category. Payees SHALL be compared ignoring letter case, digits, punctuation and repeated spaces. The offer SHALL say how many rows it changes. Rows without a payee SHALL NOT be offered.
 
 #### Scenario: Every visit to one shop
-- **WHEN** a file has 12 rows with payees such as "ALBERT HEIJN 1234" and "ALBERT HEIJN 1391", all in "To sort", and the user chooses "Groceries" for one of them
+- **WHEN** a file has 12 rows with payees such as "ALBERT HEIJN 1234" and "ALBERT HEIJN 1391", all without a category, and the user chooses "Groceries" for one of them
 - **THEN** the page offers to apply "Groceries" to the 11 other rows, and after the user accepts, all 12 are in "Groceries"
 
 #### Scenario: A row changed by hand
@@ -353,8 +357,8 @@ Each change of a category or tags SHALL check the file again, with the changes, 
 The page SHALL mark each changed category and tags cell, and SHALL show the file's own value of it. The user SHALL be able to undo the change of a row, which brings back the file's value, and to undo all changes at once.
 
 #### Scenario: Back to the file's value
-- **WHEN** the user changed a row from "To sort" to "Groceries" and undoes the change of that row
-- **THEN** the row is in "To sort" again and is not marked
+- **WHEN** the user changed a row without a category to "Groceries" and undoes the change of that row
+- **THEN** the row has no category again, with its error, and is not marked
 
 ### Requirement: Keep changes
 While a file has changes that are not imported, the page SHALL ask before the user leaves it, chooses another file, or closes the tab, as the transaction forms do with typed text. A filter or the choice of rows to show MUST NOT drop the changes.

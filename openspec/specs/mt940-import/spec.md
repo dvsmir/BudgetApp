@@ -97,7 +97,7 @@ The system SHALL take the payee, the note and the other party's IBAN from the `:
 - **THEN** its row has no payee and no note
 
 ### Requirement: Category from history
-A row that is not a transfer SHALL get its type and category from the latest transaction in the app with the same payee. Payees SHALL be compared ignoring letter case, digits, punctuation and repeated spaces. Money out SHALL be an expense in the category of that transaction's largest expense line. Money in SHALL be income in its income category, or a refund in its expense category when that transaction was an expense.
+A row that is not a transfer and that no keyword decides SHALL get its type and category from the latest transaction in the app with the same payee. Payees SHALL be compared ignoring letter case, digits, punctuation and repeated spaces. Money out SHALL be an expense in the category of that transaction's largest expense line. Money in SHALL be income in its income category, or a refund in its expense category when that transaction was an expense.
 
 #### Scenario: Shop seen before
 - **WHEN** the latest transaction with the payee "Albert Heijn 5678" is an expense in "Groceries", and a row of money out has the payee "ALBERT HEIJN 1234"
@@ -115,23 +115,12 @@ A row that is not a transfer SHALL get its type and category from the latest tra
 Learning SHALL skip a transaction whose category for the row's direction is archived or is "To sort", and use the latest one before it. Money out SHALL learn only from transactions with an expense line. Only transactions in the app count, not other rows of the file.
 
 #### Scenario: Still to sort
-- **WHEN** the latest transaction with the payee "Kruidvat" is in "To sort", and the one before it is in "Household"
+- **WHEN** the latest transaction with the payee "Kruidvat" is in "To sort", left by an earlier import, and the one before it is in "Household"
 - **THEN** a new row with the payee "Kruidvat" is in "Household"
 
 #### Scenario: Archived category
 - **WHEN** the only transaction with the payee "Gym" is in the archived category "Sport"
-- **THEN** a row with the payee "Gym" is in "To sort"
-
-### Requirement: To sort
-A row whose payee has no usable history, or that has no payee, SHALL be an expense in the expense category "To sort" for money out, and income in the income category "To sort" for money in. The import SHALL create a missing "To sort" like any other new category and list it in the check. An archived "To sort" SHALL be an error.
-
-#### Scenario: New shop
-- **WHEN** a row of money out has a payee that no transaction in the app has
-- **THEN** the row is an expense in "To sort"
-
-#### Scenario: First import
-- **WHEN** no category "To sort" exists and a file has rows without history
-- **THEN** the check lists "To sort" as a new category, and it is created when the user imports
+- **THEN** a row with the payee "Gym" has no category
 
 ### Requirement: Transfer between own accounts
 An entry whose other party's IBAN is the bank account number of another app account SHALL be one side of a transfer to or from that account, not income or spending. Its category SHALL be that of the latest transfer between the same two accounts when the transfer allows one, and none otherwise. Its note SHALL be the entry's note.
@@ -142,7 +131,7 @@ An entry whose other party's IBAN is the bank account number of another app acco
 
 #### Scenario: Unknown IBAN
 - **WHEN** an entry pays an IBAN that no app account has
-- **THEN** the row is an expense with a learned category or "To sort"
+- **THEN** the row is an expense with a learned category, or without a category to choose
 
 ### Requirement: Both sides in one file
 When the file holds statements of both accounts of a transfer, each side SHALL be paired with the side of the other account that has the opposite amount, names the first account's IBAN, and has the nearest date, at most 5 days apart. A side that finds no partner SHALL be handled as a transfer with one side in the file.
@@ -210,11 +199,11 @@ The Import page SHALL let the user save the rows of a checked MT940 file as a CS
 - **THEN** the CSV file has the included one and not the other 3
 
 ### Requirement: Description of MT940 import
-The import document SHALL describe how an MT940 file is read: how accounts are found by number, how payees and notes are taken, how types and categories are chosen, how transfers between own accounts are found, and what "To sort" is for.
+The import document SHALL describe how an MT940 file is read: how accounts are found by number, how payees and notes are taken, how types and categories are chosen, how transfers between own accounts are found, and how rows without a category are sorted on the Import page before the import.
 
 #### Scenario: Why a row is in To sort
-- **WHEN** a user reads the document after an import
-- **THEN** it says that rows without history are in "To sort", and that sorting them teaches the next import
+- **WHEN** a user reads the document after a check and wonders why a row has no category
+- **THEN** it says that rows without history have no category instead of going to a category "To sort", that each needs one before the file can be imported, and that sorting them teaches the next import
 
 ### Requirement: Entries of a tracking account
 In a statement of a tracking account, an entry that is not a transfer between own accounts SHALL become a change row of its amount, with the payee and note read as for other entries. Money in SHALL be interest and money out SHALL be costs, unless history gives another reason. Income, expenses and refunds SHALL NOT be made for a tracking account.
@@ -248,3 +237,22 @@ An entry of a tracking account SHALL be a possible duplicate under the rule for 
 #### Scenario: Overlapping statements of the savings account
 - **WHEN** a user imported the statement of "Savings" for November and then checks a statement of 15 November to 15 December
 - **THEN** the interest and costs of 15 to 30 November are possible duplicates
+
+### Requirement: Rows to sort
+A row whose payee has no usable history, or that has no payee, SHALL be an expense without a category for money out, and income without a category for money in. The import MUST NOT create a category for such rows. When the row is imported, its missing category SHALL be an error in its column Category, which the user fixes by choosing a category on the Import page. A row skipped as a possible duplicate SHALL have no such error.
+
+#### Scenario: New shop
+- **WHEN** a row of money out has a payee that no transaction in the app has
+- **THEN** the row is an expense without a category, with the error "Choose a category." in its column Category, and the file cannot be imported
+
+#### Scenario: Sorted on the page
+- **WHEN** the only error of a statement is a row of money out without a category, and the user chooses "Groceries" for it
+- **THEN** the file has no errors, and importing saves the row as an expense in "Groceries"
+
+#### Scenario: No category is created
+- **WHEN** no category "To sort" exists and a statement has rows without history, which the user sorts and imports
+- **THEN** the check lists no new category for them, and no category "To sort" is created
+
+#### Scenario: An overlapping statement
+- **WHEN** a statement has 3 rows without history that are skipped as possible duplicates of transactions entered by hand
+- **THEN** those 3 rows have no error, and when the user includes one of them, it has the error until it gets a category
