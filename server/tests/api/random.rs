@@ -52,7 +52,7 @@ struct Model {
     accounts: Vec<i64>,
     balances: Vec<i64>,
     saved: Vec<Saved>,
-    /// Food, Pets and "To sort", which only MT940 files use.
+    /// Food, Pets and "To sort", which MT940 rows choose when they are not sorted otherwise.
     expense: [i64; 3],
     /// The bank account number of each account.
     numbers: Vec<String>,
@@ -108,6 +108,11 @@ async fn run(seed: u64) {
         m.app.category("expense", "To sort").await,
     ];
     m.app.category("income", "To sort").await;
+    // Statements of on-budget accounts sort the shops of "Pets" by this keyword.
+    let path = format!("/categories/{}?version=1", m.expense[1]);
+    m.app
+        .ok("PATCH", &path, json!({ "keywords": ["PETSHOP"] }))
+        .await;
     let tags = [m.app.tag("Trip").await, m.app.tag("House").await];
 
     let start = json!({ "month": month(FIRST), "expected": null });
@@ -410,9 +415,10 @@ impl Model {
 
     /// Imports the MT940 statement of an on-budget account, sometimes with the statement of the
     /// other on-budget account of its currency. Its payees are new, so its income and expenses
-    /// are in "To sort", and its transfers are with the other account. Some rows are sorted on
+    /// wait for a category, and its transfers are with the other account. Each row is sorted on
     /// the Import page: money out into an expense category, and money in into income or a
-    /// refund.
+    /// refund. The categories "To sort" that earlier versions made can be chosen too. Some
+    /// shops are sorted by the keyword of "Pets" instead.
     async fn mt940(&mut self, step: usize) {
         const EXPENSE: [&str; 2] = ["Food", "Pets"];
         let currency = self.random.random_range(0..3);
@@ -465,32 +471,38 @@ impl Model {
                             effect.budget(Some(pick), currency, &date, amount);
                         }
                         changed => {
-                            if changed == 1 {
-                                let category = json!({ "name": "Salary", "type": "income" });
-                                changes.push((
-                                    mine.len() - 1,
-                                    json!({ "category": category, "tags": [] }),
-                                ));
-                            }
+                            let name = if changed == 1 { "Salary" } else { "To sort" };
+                            let category = json!({ "name": name, "type": "income" });
+                            changes.push((
+                                mine.len() - 1,
+                                json!({ "category": category, "tags": [] }),
+                            ));
                             effect.income += amount;
                             effect.budget(None, currency, &date, amount);
                         }
                     }
+                }
+                _ if self.random.random_range(0..4) == 0 => {
+                    // The keyword of "Pets" sorts it, without a change on the page.
+                    let shop = format!("Petshop {}  Payment", letters(step * 10 + unit));
+                    mine.push((date.clone(), -amount, shop));
+                    effect.balances.push((own, -amount));
+                    effect.spending += amount;
+                    effect.budget(Some(1), currency, &date, -amount);
                 }
                 _ => {
                     mine.push((date.clone(), -amount, format!("{payee}  Payment")));
                     effect.balances.push((own, -amount));
                     effect.spending += amount;
                     let pick = self.random.random_range(0..3);
-                    if pick < 2 {
-                        let category = json!({ "name": EXPENSE[pick], "type": "expense" });
-                        let tags =
-                            [json!([]), json!(["House"])][self.random.random_range(0..2)].clone();
-                        changes.push((
-                            mine.len() - 1,
-                            json!({ "category": category, "tags": tags }),
-                        ));
-                    }
+                    let name = ["Food", "Pets", "To sort"][pick];
+                    let category = json!({ "name": name, "type": "expense" });
+                    let tags =
+                        [json!([]), json!(["House"])][self.random.random_range(0..2)].clone();
+                    changes.push((
+                        mine.len() - 1,
+                        json!({ "category": category, "tags": tags }),
+                    ));
                     effect.budget(Some(pick), currency, &date, -amount);
                 }
             }

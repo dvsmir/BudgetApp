@@ -2,7 +2,9 @@
 
 use serde_json::{Value, json};
 
-use crate::mt940::{JOINT, SAVINGS, account, card, entry, ledger, saved_csv, sepa, statement};
+use crate::mt940::{
+    JOINT, SAVINGS, account, card, entry, ledger, saved_csv, sepa, sorting, statement,
+};
 use crate::support::{App, id};
 
 const HEADER: &str = "Date,Account,Amount,Type,Category,Payee,Note,Tags,Group\n";
@@ -546,7 +548,7 @@ async fn the_saved_csv_of_a_sorted_statement() {
     let checked = from_statement
         .post("/imports/check", body(&json!([])))
         .await;
-    let sorting = [
+    let by_payee = [
         ("albert heijn", ("Groceries", "expense"), vec!["Holiday"]),
         ("acme b v", ("Salary", "income"), vec![]),
         ("polder energie b v", ("Energy", "expense"), vec![]),
@@ -554,12 +556,19 @@ async fn the_saved_csv_of_a_sorted_statement() {
     let mut changes = vec![];
     for row in checked["rows"].as_array().unwrap() {
         if let Some((_, category, tags)) =
-            sorting.iter().find(|(key, _, _)| row["payeeKey"] == *key)
+            by_payee.iter().find(|(key, _, _)| row["payeeKey"] == *key)
         {
             changes.push(change(row["line"].as_u64().unwrap(), Some(*category), tags));
         }
     }
     assert_eq!(changes.len(), 4);
+    // The other rows without history go to "Shops" and "Gifts".
+    let rest = sorting(
+        &from_statement
+            .post("/imports/check", body(&json!(changes)))
+            .await,
+    );
+    changes.extend(rest.as_array().unwrap().iter().cloned());
     let changes = json!(changes);
 
     let checked = from_statement.post("/imports/check", body(&changes)).await;

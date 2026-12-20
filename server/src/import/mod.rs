@@ -4,7 +4,7 @@
 mod change;
 mod check;
 mod connect;
-mod file;
+pub(crate) mod file;
 mod mt940;
 
 use std::collections::HashSet;
@@ -105,6 +105,9 @@ pub struct CheckedRow {
     pub category_choice: Option<CategoryChoice>,
     /// For a value change: whether a dividend fits its amount, which is above zero.
     pub dividend_fits: bool,
+    /// The keyword of a category or account that sorted a row of a statement, unless the row
+    /// was changed on the Import page.
+    pub keyword: Option<String>,
 }
 
 /// The categories that a row can get on the Import page.
@@ -334,6 +337,7 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
                 .filter(|key| !key.is_empty()),
             category_choice: None,
             dividend_fits: false,
+            keyword: row.keyword.clone(),
         })
         .collect();
 

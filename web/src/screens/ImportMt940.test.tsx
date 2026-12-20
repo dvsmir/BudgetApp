@@ -68,7 +68,7 @@ function checkOf(changes: Partial<ImportCheck> = {}): ImportCheck {
     errors: 0,
     duplicates: 0,
     transactions: 1,
-    rows: [row(8, "2024-12-03,Main,-42.10,expense,To sort,ALBERT HEIJN 1234,AMSTERDAM,,")],
+    rows: [row(8, "2024-12-03,Main,-42.10,expense,Groceries,ALBERT HEIJN 1234,AMSTERDAM,,")],
     fingerprint: "abc",
     ...changes,
   };
@@ -140,8 +140,8 @@ function missingNumber() {
   };
   const error = { column: "Account", message: "No account has the number 417164300." };
   const rows = [
-    row(8, "2024-12-03,417164300,-42.10,expense,To sort,SHOP,,,"),
-    row(10, "2024-12-04,417164300,-1.00,expense,To sort,SHOP,,,"),
+    row(8, "2024-12-03,417164300,-42.10,expense,Groceries,SHOP,,,"),
+    row(10, "2024-12-04,417164300,-1.00,expense,Groceries,SHOP,,,"),
   ];
   server.answers["POST /imports/check"] = () =>
     found
@@ -164,6 +164,54 @@ function missingNumber() {
     return [200, { ...server.accounts[0], ...body, version: 2 }];
   };
 }
+
+test("the message of a statement says how its errors are solved", async () => {
+  const choose12 = { column: "Category", message: "Choose a category." };
+  const account = {
+    column: "Account",
+    message: "No account has the number 417164300.",
+  };
+  const missing = {
+    name: "417164300",
+    rows: 12,
+    firstDate: "2024-12-03",
+    number: "417164300",
+    currency: "EUR" as const,
+    openingBalance: "120.00",
+  };
+  const twelve = (errors: Row["errors"]) =>
+    Array.from({ length: 12 }, (_, at) =>
+      row(8 + 3 * at, "2024-12-03,Main,-1.00,expense,,NEW SHOP,,,", { errors }),
+    );
+  const csv = "save the rows as CSV, correct them and choose that file.";
+  const cases: [Partial<ImportCheck>, string][] = [
+    [{ rows: twelve([choose12]) }, `Choose a category for each row without one, or ${csv}`],
+    [
+      { rows: twelve([account, choose12]), missingAccounts: [missing] },
+      `Choose a category for each row without one, and create the missing accounts below, or ${csv}`,
+    ],
+    [
+      { rows: twelve([account]), missingAccounts: [missing] },
+      `Create the missing accounts below, or ${csv}`,
+    ],
+  ];
+  for (const [check, fixes] of cases) {
+    server.answers["POST /imports/check"] = () => [
+      200,
+      checkOf({ ...check, errors: 12, transactions: 12 }),
+    ];
+    open("/import", server);
+    await choose(new File([STATEMENT], "MT940241203.STA"));
+    const alert = await screen.findByText(/12 rows have errors/, {
+      selector: "p",
+    });
+    expect(alert.textContent).toContain(
+      ": lines 8, 11, 14, 17, 20, 23, 26, 29, 32, 35 and 2 more.",
+    );
+    expect(alert.textContent).toContain(`Nothing can be imported until they are solved. ${fixes}`);
+    cleanup();
+  }
+});
 
 test("an account is created from the statement, with its number", async () => {
   missingNumber();
@@ -284,11 +332,11 @@ test("a CSV check has no bank column and nothing to save", async () => {
 
 test("the rows are saved as CSV without the skipped duplicates", async () => {
   const rows = [
-    row(8, "2024-12-03,Main,-42.10,expense,To sort,ALBERT HEIJN 1234,AMSTERDAM,,"),
-    row(10, "2024-12-03,Main,-5.00,expense,To sort,SHOP,,,", { duplicate: true }),
-    row(12, "2024-12-04,Main,-6.00,expense,To sort,SHOP,,,", { duplicate: true, included: true }),
-    row(14, "2024-12-04,Main,-1.00,expense,To sort,SHOP,x,,", {
-      values: ["2024-12-04", "Main", "-1.00", "expense", "To sort", "J, DE VRIES", 'say "hi"', "", ""],
+    row(8, "2024-12-03,Main,-42.10,expense,Groceries,ALBERT HEIJN 1234,AMSTERDAM,,"),
+    row(10, "2024-12-03,Main,-5.00,expense,Groceries,SHOP,,,", { duplicate: true }),
+    row(12, "2024-12-04,Main,-6.00,expense,Groceries,SHOP,,,", { duplicate: true, included: true }),
+    row(14, "2024-12-04,Main,-1.00,expense,Groceries,SHOP,x,,", {
+      values: ["2024-12-04", "Main", "-1.00", "expense", "Groceries", "J, DE VRIES", 'say "hi"', "", ""],
       errors: [{ column: "Category", message: "This category is archived." }],
     }),
   ];
@@ -315,9 +363,9 @@ test("the rows are saved as CSV without the skipped duplicates", async () => {
   expect(await saved[0]!.text()).toBe(
     [
       "Date,Account,Amount,Type,Category,Payee,Note,Tags,Group",
-      "2024-12-03,Main,-42.10,expense,To sort,ALBERT HEIJN 1234,AMSTERDAM,,",
-      "2024-12-04,Main,-6.00,expense,To sort,SHOP,,,",
-      '2024-12-04,Main,-1.00,expense,To sort,"J, DE VRIES","say ""hi""",,',
+      "2024-12-03,Main,-42.10,expense,Groceries,ALBERT HEIJN 1234,AMSTERDAM,,",
+      "2024-12-04,Main,-6.00,expense,Groceries,SHOP,,,",
+      '2024-12-04,Main,-1.00,expense,Groceries,"J, DE VRIES","say ""hi""",,',
       "",
     ].join("\n"),
   );

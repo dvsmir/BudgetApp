@@ -113,21 +113,52 @@ pub async fn account(
     id(&app.post("/accounts", body).await)
 }
 
-async fn check_with(app: &App, content: &str, include: &[u64]) -> Value {
-    let file = json!({ "fileName": "MT940241203.STA", "content": content, "include": include });
+async fn check_changed(app: &App, content: &str, include: &[u64], changes: &Value) -> Value {
+    let file = json!({
+        "fileName": "MT940241203.STA", "content": content, "include": include, "changes": changes,
+    });
     app.post("/imports/check", file).await
+}
+
+async fn check_with(app: &App, content: &str, include: &[u64]) -> Value {
+    check_changed(app, content, include, &json!([])).await
+}
+
+/// Changes that sort each row waiting for a category: money out into the expense category
+/// "Shops", money in into the income category "Gifts".
+pub fn sorting(checked: &Value) -> Value {
+    let waiting = checked["rows"].as_array().unwrap().iter().filter(|r| {
+        r["errors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["column"] == "Category" && e["message"] == "Choose a category.")
+    });
+    let changes: Vec<Value> = waiting
+        .map(|r| {
+            let category = if r["values"][2].as_str().unwrap().starts_with('-') {
+                json!({ "name": "Shops", "type": "expense" })
+            } else {
+                json!({ "name": "Gifts", "type": "income" })
+            };
+            json!({ "line": r["line"], "category": category, "tags": [] })
+        })
+        .collect();
+    json!(changes)
 }
 
 async fn check(app: &App, content: &str) -> Value {
     check_with(app, content, &[]).await
 }
 
+/// Checks and imports, after sorting the rows that wait for a category.
 async fn import_with(app: &App, content: &str, include: &[u64]) -> Value {
-    let checked = check_with(app, content, include).await;
+    let changes = sorting(&check_with(app, content, include).await);
+    let checked = check_changed(app, content, include, &changes).await;
     assert_eq!(checked["errors"], 0, "{checked:#}");
     let body = json!({
         "fileName": "MT940241203.STA", "content": content, "include": include,
-        "fingerprint": checked["fingerprint"],
+        "changes": changes, "fingerprint": checked["fingerprint"],
     });
     app.post("/imports", body).await
 }
@@ -179,7 +210,7 @@ fn summary<'a>(checked: &'a Value, name: &str) -> &'a Value {
 }
 
 /// Adds a transaction with a payee and one line.
-async fn past(
+pub async fn past(
     app: &App,
     account: i64,
     date: &str,
@@ -211,7 +242,7 @@ async fn files_are_read_by_their_content() {
     let swift = "{1:F01ABNANL2AXXXX0000000000}{2:O940}{4:\n:20:X\n:25:NL91ABNA0417164300EUR\n:60F:C241202EUR10,\n:61:241203D1,N426NONREF\n:86:SHOP  CITY\n:62F:C241203EUR9,\n-}\n";
     let checked = check(&app, swift).await;
     assert_eq!(checked["format"], "mt940");
-    assert_eq!(checked["errors"], 0, "{checked:#}");
+    assert_eq!(errors(&checked, 0), ["Category: Choose a category."]);
 
     // CSV keeps its reader, also under the name of a statement.
     let document = std::fs::read_to_string("../docs/import.md").unwrap();
@@ -314,9 +345,9 @@ async fn rows_of_a_statement() {
     assert_eq!(
         rows(&checked),
         [
-            "2024-12-03,Joint EUR,-42.10,expense,To sort,ALBERT HEIJN 1234,AMSTERDAM,,",
-            "2024-12-03,Joint EUR,1000.00,income,To sort,J DE VRIES,Rent December,,",
-            "2024-12-03,Joint EUR,-1.00,expense,To sort,,,,",
+            "2024-12-03,Joint EUR,-42.10,expense,,ALBERT HEIJN 1234,AMSTERDAM,,",
+            "2024-12-03,Joint EUR,1000.00,income,,J DE VRIES,Rent December,,",
+            "2024-12-03,Joint EUR,-1.00,expense,,,,,",
         ]
     );
     // The line of each :61:, after the three header lines and four lines of the statement.
@@ -327,8 +358,114 @@ async fn rows_of_a_statement() {
         .map(|r| &r["line"])
         .collect();
     assert_eq!(lines, [8, 11, 13]);
-    assert_eq!(checked["errors"], 0, "{checked:#}");
+    // Without history, each row waits for a category, and none is created.
+    assert_eq!(checked["errors"], 3, "{checked:#}");
+    for at in 0..3 {
+        assert_eq!(errors(&checked, at), ["Category: Choose a category."]);
+    }
+    assert_eq!(checked["newCategories"], json!([]));
     app.check().await;
+}
+
+/// The changes that give one row a category and tags.
+fn choose(line: &Value, category: Option<(&str, &str)>, tags: &[&str]) -> Value {
+    let category = category.map(|(name, kind)| json!({ "name": name, "type": kind }));
+    json!([{ "line": line, "category": category, "tags": tags }])
+}
+
+#[tokio::test]
+async fn rows_to_sort() {
+    let app = App::new().await;
+    account(&app, "Joint EUR", "EUR", "onBudget", Some(JOINT)).await;
+    let groceries = app.category("expense", "Groceries").await;
+    let content = statement(
+        "417164300",
+        "EUR",
+        ("2024-12-02", "100.00"),
+        &[entry("2024-12-03", "-12.00", &card("NEW SHOP", "DELFT"))],
+    );
+
+    // A new shop waits for a category, and the file cannot be imported.
+    let checked = check(&app, &content).await;
+    assert_eq!(
+        rows(&checked),
+        ["2024-12-03,Joint EUR,-12.00,expense,,NEW SHOP,DELFT,,"]
+    );
+    assert_eq!(errors(&checked, 0), ["Category: Choose a category."]);
+    assert_eq!(checked["newCategories"], json!([]));
+    let body = json!({
+        "fileName": "MT940241203.STA", "content": content, "fingerprint": checked["fingerprint"],
+    });
+    let (status, _, field) = app.refused("POST", "/imports", body).await;
+    assert_eq!((status, field.as_str()), (422, "content"));
+
+    // Tags alone do not sort it, and undoing a category brings the error back.
+    let line = checked["rows"][0]["line"].clone();
+    for changes in [choose(&line, None, &["Trip"]), json!([])] {
+        let checked = check_changed(&app, &content, &[], &changes).await;
+        assert_eq!(errors(&checked, 0), ["Category: Choose a category."]);
+    }
+
+    // Sorted on the page, it is imported in that category, and nothing else is created.
+    let changes = choose(&line, Some(("Groceries", "expense")), &[]);
+    let checked = check_changed(&app, &content, &[], &changes).await;
+    assert_eq!(checked["errors"], 0, "{checked:#}");
+    assert_eq!(checked["newCategories"], json!([]));
+    let body = json!({
+        "fileName": "MT940241203.STA", "content": content, "changes": changes,
+        "fingerprint": checked["fingerprint"],
+    });
+    app.post("/imports", body).await;
+    let saved = ledger(&app).await;
+    let expense = saved.iter().find(|e| e["amount"] == "-12.00").unwrap();
+    assert_eq!(expense["lines"][0]["categoryId"], groceries);
+    let categories = app.get("/categories").await;
+    assert_eq!(categories.as_array().unwrap().len(), 1, "{categories:#}");
+    app.check().await;
+}
+
+#[tokio::test]
+async fn skipped_duplicates_need_no_category() {
+    let app = App::new().await;
+    let joint = account(&app, "Joint EUR", "EUR", "onBudget", Some(JOINT)).await;
+    // Entered by hand, or by an earlier version, in "To sort", which learning skips.
+    let to_sort = app.category("expense", "To sort").await;
+    for (shop, amount) in [("SHOP A", "1"), ("SHOP B", "2"), ("SHOP C", "3")] {
+        past(&app, joint, "2024-12-03", shop, "expense", amount, to_sort).await;
+    }
+    let entries: Vec<String> = [
+        ("SHOP A", "-1.00"),
+        ("SHOP B", "-2.00"),
+        ("SHOP C", "-3.00"),
+    ]
+    .iter()
+    .map(|(shop, amount)| entry("2024-12-03", amount, &card(shop, "DELFT")))
+    .collect();
+    let content = statement("417164300", "EUR", ("2024-12-02", "100.00"), &entries);
+    let checked = check(&app, &content).await;
+    assert_eq!(checked["duplicates"], 3, "{checked:#}");
+    assert_eq!(checked["errors"], 0, "{checked:#}");
+
+    // Included, a row needs a category like any other.
+    let line = checked["rows"][0]["line"].as_u64().unwrap();
+    let checked = check_with(&app, &content, &[line]).await;
+    assert_eq!(checked["errors"], 1, "{checked:#}");
+    assert_eq!(errors(&checked, 0), ["Category: Choose a category."]);
+    let changes = choose(&json!(line), Some(("To sort", "expense")), &[]);
+    let checked = check_changed(&app, &content, &[line], &changes).await;
+    assert_eq!(checked["errors"], 0, "{checked:#}");
+
+    // A CSV row keeps the rule of the file, also when it is skipped.
+    let csv =
+        "Date,Account,Amount,Type,Category,Payee\n2024-12-03,Joint EUR,-1.00,expense,,SHOP A\n";
+    let checked = app
+        .post(
+            "/imports/check",
+            json!({ "fileName": "a.csv", "content": csv }),
+        )
+        .await;
+    assert_eq!(checked["rows"][0]["duplicate"], true, "{checked:#}");
+    assert_eq!(errors(&checked, 0), ["Category: Enter a category."]);
 }
 
 #[tokio::test]
@@ -362,7 +499,10 @@ async fn the_account_of_a_statement() {
     .await;
     assert_eq!(
         errors(&checked, 0),
-        ["Account: The statement is in USD, but \"Joint EUR\" is in EUR."]
+        [
+            "Account: The statement is in USD, but \"Joint EUR\" is in EUR.",
+            "Category: Choose a category.",
+        ]
     );
 
     // An archived account with the number is not missing.
@@ -371,7 +511,13 @@ async fn the_account_of_a_statement() {
         &statement("123456789", "EUR", ("2024-12-02", "5"), &one),
     )
     .await;
-    assert_eq!(errors(&checked, 0), ["Account: This account is archived."]);
+    assert_eq!(
+        errors(&checked, 0),
+        [
+            "Account: This account is archived.",
+            "Category: Choose a category."
+        ]
+    );
     assert_eq!(checked["missingAccounts"], json!([]));
 
     // Three decimals are the CSV rule's error at Amount.
@@ -380,7 +526,10 @@ async fn the_account_of_a_statement() {
     let checked = check(&app, content).await;
     assert_eq!(
         errors(&checked, 0),
-        ["Amount: An amount has at most two decimals."]
+        [
+            "Amount: An amount has at most two decimals.",
+            "Category: Choose a category."
+        ]
     );
 }
 
@@ -409,14 +558,18 @@ async fn statements_without_an_account() {
     for at in 0..2 {
         assert_eq!(
             errors(&checked, at),
-            ["Account: No account has the number 417164300."]
+            [
+                "Account: No account has the number 417164300.",
+                "Category: Choose a category."
+            ]
         );
     }
 
     // Created from the Import page, with the number.
     let joint = account(&app, "Joint EUR", "EUR", "onBudget", Some("417164300")).await;
     let checked = check(&app, &content).await;
-    assert_eq!(checked["errors"], 0, "{checked:#}");
+    // Only the rows to sort.
+    assert_eq!(checked["errors"], 2, "{checked:#}");
     assert_eq!(checked["missingAccounts"], json!([]));
     assert_eq!(checked["rows"][0]["accountId"], joint);
 
@@ -440,7 +593,7 @@ async fn statements_without_an_account() {
     app.ok("PATCH", &path, json!({ "bankNumber": "417164300" }))
         .await;
     let checked = check(&app, &content).await;
-    assert_eq!(checked["errors"], 0, "{checked:#}");
+    assert_eq!(checked["errors"], 2, "{checked:#}");
     assert!(rows(&checked)[0].starts_with("2024-12-04,Cash,"));
 
     // A currency that the app does not have is not offered.
@@ -457,6 +610,7 @@ async fn statements_without_an_account() {
         [
             "Account: The statement is in GBP. Accounts are in EUR, USD or RUB.",
             "Account: No account has the number 999.",
+            "Category: Choose a category.",
         ]
     );
     app.check().await;
@@ -592,17 +746,17 @@ async fn categories_from_history() {
             "refund Clothes",
             "income Salary",
             "expense Household",
-            "expense To sort",
-            "expense To sort",
-            "income To sort",
+            "expense ",
+            "expense ",
+            "income ",
         ]
     );
-    // The expense "To sort" exists. The income one is new.
-    assert_eq!(
-        checked["newCategories"],
-        json!([{ "name": "To sort", "type": "income" }])
-    );
-    assert_eq!(checked["errors"], 0, "{checked:#}");
+    // An existing "To sort" is skipped too, and no category is created for the others.
+    assert_eq!(checked["newCategories"], json!([]));
+    assert_eq!(checked["errors"], 3, "{checked:#}");
+    for at in 4..7 {
+        assert_eq!(errors(&checked, at), ["Category: Choose a category."]);
+    }
     app.check().await;
 }
 
@@ -639,10 +793,8 @@ async fn the_largest_line_of_a_split_and_an_archived_to_sort() {
     );
     let checked = check(&app, &content).await;
     assert!(rows(&checked)[0].contains(",expense,Food,"), "{checked:#}");
-    assert_eq!(
-        errors(&checked, 1),
-        ["Category: This category is archived."]
-    );
+    assert!(rows(&checked)[1].contains(",expense,,"), "{checked:#}");
+    assert_eq!(errors(&checked, 1), ["Category: Choose a category."]);
 }
 
 #[tokio::test]
@@ -688,8 +840,8 @@ async fn transfers_between_own_accounts() {
         [
             "2024-12-03,Joint EUR,-500.00,transfer,,,Saving,,T8",
             "2024-12-03,Savings,500.00,transfer,,,,,T8",
-            "2024-12-03,Joint EUR,-20.00,expense,To sort,SOMEONE,Gift,,",
-            "2024-12-03,Joint EUR,-30.00,expense,To sort,ME,Dollars,,",
+            "2024-12-03,Joint EUR,-20.00,expense,,SOMEONE,Gift,,",
+            "2024-12-03,Joint EUR,-30.00,expense,,ME,Dollars,,",
         ]
     );
     let added: Vec<&Value> = checked["rows"]
@@ -702,7 +854,10 @@ async fn transfers_between_own_accounts() {
     assert_eq!(checked["rows"][1]["line"], 8);
     assert_eq!(
         errors(&checked, 3),
-        ["Account: This is a transfer with \"Dollars\", which is in USD. Add it by hand."]
+        [
+            "Account: This is a transfer with \"Dollars\", which is in USD. Add it by hand.",
+            "Category: Choose a category.",
+        ]
     );
 
     // Both statements in one file: the sides are paired, one day apart.
@@ -732,11 +887,13 @@ async fn transfers_between_own_accounts() {
         rows(&checked),
         [
             "2024-12-03,Joint EUR,-500.00,transfer,,,Saving,,T8",
-            "2024-12-03,Joint EUR,-20.00,expense,To sort,SOMEONE,Gift,,",
+            "2024-12-03,Joint EUR,-20.00,expense,,SOMEONE,Gift,,",
             "2024-12-04,Savings,500.00,transfer,,,Saving,,T8",
         ]
     );
-    assert_eq!(checked["errors"], 0, "{checked:#}");
+    // Only the gift waits for a category.
+    assert_eq!(checked["errors"], 1, "{checked:#}");
+    assert_eq!(errors(&checked, 1), ["Category: Choose a category."]);
 
     // Importing adds one transfer, which is not income or spending.
     import(&app, &both).await;
@@ -930,19 +1087,13 @@ async fn import_and_undo_a_statement() {
     let first = check(&app, &content).await;
     let second = check(&app, &content).await;
     assert_eq!(first["fingerprint"], second["fingerprint"]);
-    let names: Vec<&Value> = first["newCategories"].as_array().unwrap().iter().collect();
-    assert_eq!(
-        names,
-        [
-            &json!({ "name": "To sort", "type": "expense" }),
-            &json!({ "name": "To sort", "type": "income" })
-        ]
-    );
+    assert_eq!(first["newCategories"], json!([]));
 
     let imported = import(&app, &content).await;
     assert_eq!(imported["transactions"], 3);
     assert_eq!(app.balance(joint).await, "-498.00");
     assert_eq!(app.balance(savings).await, "500.00");
+    // "Shops" and "Gifts", chosen on the page.
     assert_eq!(app.get("/categories").await.as_array().unwrap().len(), 2);
 
     let reply = app
@@ -1200,10 +1351,7 @@ async fn money_out_does_not_learn_from_a_refund() {
         ],
     );
     let checked = check(&app, &content).await;
-    assert!(
-        rows(&checked)[0].contains(",expense,To sort,"),
-        "{checked:#}"
-    );
+    assert!(rows(&checked)[0].contains(",expense,,"), "{checked:#}");
     assert!(
         rows(&checked)[1].contains(",refund,Clothes,"),
         "{checked:#}"
@@ -1399,7 +1547,8 @@ async fn the_example_of_the_documentation() {
     let (statement, rows_of_it) = example();
     let app = example_app().await;
     let checked = check(&app, &statement).await;
-    assert_eq!(checked["errors"], 0, "{checked:#}");
+    // The three rows that are not the transfer wait for a category.
+    assert_eq!(checked["errors"], 3, "{checked:#}");
     assert_eq!(checked["transactions"], 4);
     assert_eq!(saved_csv(&checked), rows_of_it);
     assert_eq!(summary(&checked, "Joint EUR")["bank"]["difference"], "0.00");
@@ -1436,7 +1585,8 @@ async fn the_saved_csv_imports_the_same_transactions() {
         .await;
     }
     let include = [17];
-    let checked = check_with(&from_csv, &statement, &include).await;
+    let changes = sorting(&check_with(&from_csv, &statement, &include).await);
+    let checked = check_changed(&from_csv, &statement, &include, &changes).await;
     assert_eq!(checked["duplicates"], 2, "{checked:#}");
     let csv = saved_csv(&checked);
     assert_eq!(csv.lines().count(), 1 + 4);
@@ -1487,7 +1637,12 @@ async fn the_fixture_of_an_abn_amro_export() {
     let leaked =
         regex::Regex::new(r"PAS\d|NR:|/TRTP|/IBAN|/BIC|/REMI|/EREF|\d\d\.\d\d\.\d\d/").unwrap();
     let look = |checked: &Value| {
-        assert_eq!(checked["errors"], 0, "{checked:#}");
+        // Rows without history wait for a category, and nothing else is wrong.
+        for row in checked["rows"].as_array().unwrap() {
+            for error in row["errors"].as_array().unwrap() {
+                assert_eq!(error["message"], "Choose a category.", "{row:#}");
+            }
+        }
         for row in rows(checked) {
             let values: Vec<&str> = row.split(',').collect();
             if values[3] != "transfer" {

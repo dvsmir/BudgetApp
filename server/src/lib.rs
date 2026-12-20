@@ -16,6 +16,7 @@ pub mod entries;
 pub mod error;
 pub mod extract;
 pub mod import;
+pub mod keywords;
 pub mod ledger;
 pub mod money;
 pub mod summary;

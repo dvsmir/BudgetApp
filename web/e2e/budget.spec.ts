@@ -240,7 +240,7 @@ test("groups and order are the same everywhere, also with the keyboard", async (
   ] as const) {
     await page.getByRole("button", { name: `Edit ${name}` }).click();
     await page.getByLabel("Group", { exact: true }).selectOption({ label: group });
-    await page.getByRole("button", { name: "Save" }).click();
+    await page.getByRole("button", { name: "Save", exact: true }).click();
     await expect(page.getByRole("region", { name: group }).getByText(name)).toBeVisible();
   }
   // Only with the keyboard, which stays on the button.

@@ -5,6 +5,7 @@ import {
   type AccountType,
   ApiError,
   call,
+  type Category,
   client,
   type Currency,
   type ImportCheck,
@@ -20,7 +21,7 @@ import { useKeep } from "../keep";
 import { parseAmount } from "../money";
 import { CategoryPicker, type NamedCategory, TagPicker } from "../pickers";
 import { REASONS, reasonName } from "../reasons";
-import { AmountField, ConfirmButton, ErrorNote, Field, LoadMore, Money } from "../ui";
+import { AmountField, ConfirmButton, download, ErrorNote, Field, LoadMore, Money } from "../ui";
 
 /** The largest file that the service reads. */
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -48,6 +49,22 @@ const ALL_ROWS: View = { show: "all", account: null, limit: PART, open: null, ta
 const LISTED_LINES = 10;
 type Row = ImportCheck["rows"][number];
 type Missing = ImportCheck["missingAccounts"][number];
+
+/** What solves the errors of a statement: categories and accounts on the page, the rest in CSV. */
+function statementFixes(checked: ImportCheck): string {
+  const toSort = checked.rows.some((row) =>
+    row.errors.some((e) => e.column === "Category" && row.values[4] === ""),
+  );
+  const fixes = [
+    toSort && "choose a category for each row without one",
+    checked.missingAccounts.length > 0 && "create the missing accounts below",
+  ].filter((fix): fix is string => typeof fix === "string");
+  const csv = "save the rows as CSV, correct them and choose that file.";
+  if (fixes.length === 0) return csv.charAt(0).toUpperCase() + csv.slice(1);
+  const first = fixes.join(", and ");
+  return `${first.charAt(0).toUpperCase()}${first.slice(1)}, or ${csv}`;
+}
+
 const CURRENCIES: Currency[] = ["EUR", "USD", "RUB"];
 
 /** A chosen file, read as text. */
@@ -67,7 +84,7 @@ interface Job {
   number: number;
 }
 
-const COLUMN = { type: 3, category: 4, payee: 5, tags: 7, group: 8 } as const;
+const COLUMN = { type: 3, category: 4, payee: 5, note: 6, tags: 7, group: 8 } as const;
 
 /** The type of a value change row for each reason, as the column Type writes it. */
 const TYPE_OF: Record<Reason, string> = {
@@ -182,15 +199,6 @@ export function csvOf(checked: ImportCheck): string {
 /** The name of a statement with `.csv` in place of its extension. */
 function csvName(name: string): string {
   return `${name.replace(/\.[^./\\]*$/, "")}.csv`;
-}
-
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
 }
 
 async function checkFile(file: ImportFile): Promise<ImportCheck> {
@@ -392,6 +400,7 @@ export function ImportScreen() {
             for (const line of lines ?? [...changes.keys()]) next.delete(line);
             edit(next);
           }}
+          onRecheck={() => check(chosen, include, changes)}
           onAccountCreated={() => check(chosen, include, changes)}
           onImport={() =>
             save.mutate({
@@ -444,6 +453,8 @@ interface Editing {
   changes: Changes;
   onEdit: (changes: RowChange[]) => void;
   onUndo: (lines?: number[]) => void;
+  /** Checks the file again with the same changes, after something that it depends on changed. */
+  onRecheck: () => void;
 }
 
 function Checked(props: {
@@ -498,7 +509,7 @@ function Checked(props: {
             </>
           )}
           {statement
-            ? " Nothing can be imported until they are solved. Create the missing accounts below, or save the rows as CSV, correct them and choose that file."
+            ? ` Nothing can be imported until they are solved. ${statementFixes(checked)}`
             : " Nothing can be imported until the file is corrected. Correct it and choose it again."}
         </p>
       )}
@@ -544,9 +555,11 @@ function Checked(props: {
         onView={onView}
         busy={props.busy}
         onToggle={props.onToggle}
+        statement={statement}
         changes={props.changes}
         onEdit={props.onEdit}
         onUndo={props.onUndo}
+        onRecheck={props.onRecheck}
       />
     </section>
   );
@@ -961,6 +974,7 @@ function Rows(
     view: View;
     onView: (next: Partial<View>) => void;
     busy: boolean;
+    statement: boolean;
     onToggle: (lines: number[], on: boolean) => void;
   } & Editing,
 ) {
@@ -1074,9 +1088,11 @@ function Rows(
                       <RowEditor
                         row={row}
                         rows={rows}
+                        statement={props.statement}
                         changes={changes}
                         onEdit={props.onEdit}
                         onUndo={props.onUndo}
+                        onRecheck={props.onRecheck}
                         onClose={() => setOpen(null)}
                       />
                     }
@@ -1169,6 +1185,9 @@ function RowOfFile(props: {
           >
             {button ?? <span className="value">{value}</span>}
             {differs && <small className="was">in the file: {was || "none"}</small>}
+            {column === "Category" && row.keyword && (
+              <small className="by-keyword">by keyword “{row.keyword}”</small>
+            )}
             {recorded && <small className="recorded">records {row.recorded}</small>}
             {errors.map((e) => (
               <small key={e.message} className="problem">
@@ -1240,13 +1259,23 @@ function sidesOf(row: Row, rows: Row[]): Row[] {
   );
 }
 
+/**
+ * The keyword that a payee offers: the payee without the digits, spaces and signs at its end,
+ * such as "ALBERT HEIJN" from "ALBERT HEIJN 1391".
+ */
+export function keywordOfPayee(payee: string): string {
+  return payee.replace(/[\s\p{N}\p{P}\p{S}]+$/u, "").trim();
+}
+
 /** Chooses the category and tags of a row, below it in the table. */
 function RowEditor(
-  props: { row: Row; rows: Row[]; onClose: () => void } & Editing,
+  props: { row: Row; rows: Row[]; statement: boolean; onClose: () => void } & Editing,
 ) {
   const { row, rows, changes } = props;
   const { lists, error } = useLists();
   const [offer, setOffer] = useState<{ category: NamedCategory; rows: Row[] } | null>(null);
+  /** The category that a keyword can be added to, after the user chose it for this row. */
+  const [keywordFor, setKeywordFor] = useState<NamedCategory | null>(null);
   const state = stateOf(row, changes);
   const file = row.original ?? row.values;
   const choice = row.categoryChoice;
@@ -1262,6 +1291,9 @@ function RowEditor(
     );
     const others = category ? samePayee(row, rows, changes, category) : [];
     setOffer(category && others.length > 0 ? { category, rows: others } : null);
+    // Keywords sort money in and out of statements, not transfers.
+    const sorted = props.statement && (choice === "expense" || choice === "both");
+    setKeywordFor(sorted ? category : null);
   };
   const apply = (offered: { category: NamedCategory; rows: Row[] }) => {
     props.onEdit(
@@ -1289,6 +1321,10 @@ function RowEditor(
   };
   const payee = row.values[COLUMN.payee] || "this payee";
   const others = offer?.rows.length ?? 0;
+  // Only a category that exists has keywords. A new one is created by the import.
+  const owner =
+    keywordFor &&
+    lists?.categories.find((c) => c.type === keywordFor.type && sameName(c.name, keywordFor.name));
 
   return (
     <div
@@ -1326,6 +1362,15 @@ function RowEditor(
           </button>
         </div>
       )}
+      {owner && (
+        <AddKeyword
+          key={owner.id}
+          category={owner}
+          text={keywordOfPayee(row.values[COLUMN.payee] || row.values[COLUMN.note] || "")}
+          onAdded={props.onRecheck}
+          onClose={() => setKeywordFor(null)}
+        />
+      )}
       <div className="actions">
         <button type="button" className="primary" onClick={props.onClose}>
           Done
@@ -1335,6 +1380,7 @@ function RowEditor(
             type="button"
             onClick={() => {
               setOffer(null);
+              setKeywordFor(null);
               props.onUndo(sides.map((side) => side.line));
             }}
           >
@@ -1343,6 +1389,79 @@ function RowEditor(
         )}
       </div>
     </div>
+  );
+}
+
+/** Adds a keyword to a category that the user chose for a row, and checks the file again. */
+function AddKeyword(props: {
+  category: Category;
+  text: string;
+  onAdded: () => void;
+  onClose: () => void;
+}) {
+  const { category } = props;
+  const [text, setText] = useState(props.text);
+  const [added, setAdded] = useState<string | null>(null);
+  const add = useChange(
+    (keyword: string) =>
+      call(
+        client.PATCH("/api/v1/categories/{id}", {
+          params: { path: { id: category.id }, query: { version: category.version } },
+          body: { keywords: [...category.keywords, keyword] },
+        }),
+      ),
+    (_, keyword) => {
+      setAdded(keyword);
+      props.onAdded();
+    },
+  );
+  if (added) {
+    return (
+      <p className="keyword-added" role="status">
+        “{added}” is a keyword of {category.name}. The file is checked again.
+      </p>
+    );
+  }
+  const refused = add.error instanceof ApiError && add.error.field === "keywords";
+  return (
+    <form
+      className="add-keyword"
+      aria-label="Add a keyword"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (text.trim()) add.mutate(text.trim());
+      }}
+    >
+      <Field
+        label={`Keyword of ${category.name}`}
+        hint="Rows of statements with a word in the payee or note that starts with it get this category."
+      >
+        {(control) => (
+          <input
+            {...control}
+            value={text}
+            autoComplete="off"
+            spellCheck={false}
+            aria-invalid={refused || undefined}
+            onChange={(event) => setText(event.target.value)}
+          />
+        )}
+      </Field>
+      {refused && (
+        <p className="problem" role="alert">
+          {add.error!.message}
+        </p>
+      )}
+      <ErrorNote error={refused ? null : add.error} />
+      <div className="actions">
+        <button type="submit" disabled={add.isPending || !text.trim()}>
+          Add a keyword
+        </button>
+        <button type="button" className="quiet" onClick={props.onClose}>
+          No
+        </button>
+      </div>
+    </form>
   );
 }
 

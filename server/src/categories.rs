@@ -10,6 +10,7 @@ use crate::category_groups::place;
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody, name_taken};
 use crate::extract::{Json, Path, Query, Version};
+use crate::keywords::{self, Keywords, Owner};
 use crate::ledger::{Table, claim};
 use crate::text::Name;
 use crate::{budget, text};
@@ -33,6 +34,11 @@ pub struct Category {
     group_id: Option<i64>,
     /// Whether entries or the budget use it. Then it can be archived but not deleted.
     used: bool,
+    /// Words that sort rows of bank statements into it: money out for an expense category, and
+    /// money in for an income category.
+    #[sqlx(try_from = "String")]
+    #[schema(value_type = Vec<String>)]
+    keywords: Keywords,
     version: i64,
 }
 
@@ -59,6 +65,8 @@ pub struct CategoryChange {
     /// New place of an expense category in its group, counted from 0. Archived ones count too.
     #[schema(minimum = 0)]
     position: Option<usize>,
+    /// All its keywords, which replace the ones it has.
+    keywords: Option<Vec<String>>,
 }
 
 /// Tells `null` from a missing field.
@@ -68,14 +76,18 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Option<i
 
 /// Income categories by name, and expense categories in their groups and order. Those without a
 /// group come last.
-const SELECT: &str = "SELECT id, type, name, group_id, archived, version,
+const SELECT: &str = concat!(
+    "SELECT id, type, name, group_id, archived, version, ",
+    keywords::of_category!(),
+    " AS keywords,
     EXISTS (SELECT 1 FROM transaction_lines WHERE category_id = c.id)
         OR EXISTS (SELECT 1 FROM transfers WHERE category_id = c.id)
         OR EXISTS (SELECT 1 FROM budget_assignments WHERE category_id = c.id) AS used
     FROM categories c WHERE ?1 IS NULL OR id = ?1
     ORDER BY type DESC,
         (SELECT g.position FROM category_groups g WHERE g.id = c.group_id) NULLS LAST,
-        position, name_key";
+        position, name_key"
+);
 
 async fn find(db: &Db, id: i64) -> ApiResult<Category> {
     Ok(sqlx::query_as(SELECT)
@@ -153,8 +165,16 @@ pub async fn change_category(
 ) -> ApiResult<axum::Json<Category>> {
     let name = input.name.as_deref().map(text::name).transpose()?;
     let (shown, key) = name.map(|n| (n.shown, n.key)).unzip();
+    let words = input
+        .keywords
+        .as_deref()
+        .map(|list| keywords::clean(list, "category"))
+        .transpose()?;
     let mut tx = db.write().await?;
     claim(&mut tx, Table::Categories, id, version).await?;
+    if let Some(words) = &words {
+        keywords::replace(&mut tx, Owner::Category(id), words).await?;
+    }
     let current: Category = sqlx::query_as(SELECT).bind(id).fetch_one(&mut *tx).await?;
     if input.archived == Some(true) && !current.archived {
         let left = budget::left(&mut tx, id).await?;

@@ -144,6 +144,9 @@ pub fn apply(rows: &mut [Row], changes: &[RowChange]) -> ApiResult<()> {
         new.bank_number = old.bank_number.clone();
         new.added = old.added;
         new.original = Some(original);
+        if old.to_sort {
+            new.sort_later();
+        }
         for error in others {
             new.error(error.column, error.message);
         }

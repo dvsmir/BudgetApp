@@ -27,9 +27,9 @@ export class FakeServer {
   user: { id: number; name: string } | null = { id: 1, name: "Anna" };
   accounts: Account[] = [account(1, "Main", "EUR", "onBudget")];
   categories: Category[] = [
-    { id: 1, type: "expense", name: "Food", archived: false, used: false, version: 1 },
-    { id: 2, type: "expense", name: "Household", archived: false, used: false, version: 1 },
-    { id: 3, type: "income", name: "Salary", archived: false, used: false, version: 1 },
+    category(1, "expense", "Food"),
+    category(2, "expense", "Household"),
+    category(3, "income", "Salary"),
   ];
   groups: CategoryGroup[] = [];
   /** The budget of a month. */
@@ -46,6 +46,8 @@ export class FakeServer {
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
   imports: Import[] = [];
+  /** The CSV file that Save keywords gets. */
+  keywordsFile = "Type,Name,Keywords\n";
   transfers: Transfer[] = [];
   /** Answers to changes at these paths, by method and path, such as `POST /imports`. */
   answers: Record<string, (body: any) => [number, unknown] | Promise<[number, unknown]>> = {};
@@ -79,6 +81,7 @@ export class FakeServer {
       }
       if (path === "/summary") return json(200, []);
       if (path === "/imports") return json(200, this.imports);
+      if (path === "/keywords/csv") return json(200, { content: this.keywordsFile });
       const updates = path.match(/^\/accounts\/(\d+)\/value-updates$/);
       if (updates) return json(200, this.valueUpdates[Number(updates[1])] ?? []);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
@@ -125,7 +128,12 @@ export function account(
   archived = false,
 ): Account {
   const amounts = { openingBalance: "0.00", openingDate: "2026-01-01", balance };
-  return { id, name, currency, type, ...amounts, archived, used: true, version: 1 };
+  return { id, name, currency, type, ...amounts, archived, used: true, keywords: [], version: 1 };
+}
+
+/** A category that nothing uses, without keywords. */
+export function category(id: number, type: Category["type"], name: string): Category {
+  return { id, type, name, archived: false, used: false, keywords: [], version: 1 };
 }
 
 /** Amounts of a category. Those that are not given are zero. */

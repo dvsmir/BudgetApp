@@ -326,6 +326,7 @@ legend {
 
 input,
 select,
+textarea,
 button,
 .button {
   font: inherit;
@@ -336,12 +337,14 @@ button,
 
 /* An iPhone zooms in on smaller text. */
 input,
-select {
+select,
+textarea {
   font-size: 1rem;
 }
 
 input:not([type="checkbox"], [type="radio"]),
-select {
+select,
+textarea {
   width: 100%;
   min-width: 0;
   padding: 0.35rem 0.7rem;
@@ -360,8 +363,17 @@ select:disabled {
   opacity: 1;
 }
 
-input[aria-invalid="true"] {
+input[aria-invalid="true"],
+textarea[aria-invalid="true"] {
   border-color: var(--bad);
+}
+
+/* One keyword on each line, in the font of the bank's text. */
+.keywords-field {
+  font-family: var(--mono);
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  resize: vertical;
 }
 
 button,
@@ -693,6 +705,40 @@ a.row[aria-current] {
   min-width: 0;
   font-weight: 500;
   overflow-wrap: anywhere;
+}
+
+/* The keywords of a category, under its name. */
+.row .name .keywords {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  margin-top: 0.2rem;
+}
+
+.row .name .keywords span {
+  padding: 0 0.4rem;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--ink-2);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+}
+
+.row.edit > .keywords-edit {
+  flex: 1 0 100%;
+}
+
+.keywords-file {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 40rem;
+  margin-top: 2.5rem;
+}
+
+.keywords-file .error ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
 }
 
 .row .name .number {
@@ -2061,10 +2107,25 @@ main:has(> .import) {
 }
 
 .import-rows .was,
+.import-rows .by-keyword,
 .row-editor .was {
   display: block;
   color: var(--ink-2);
   font-family: var(--sans);
+}
+
+.import-rows .by-keyword {
+  max-width: 14rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* The keyword offered after a category is chosen, apart from the choices above it. */
+.row-editor .add-keyword {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--rule);
 }
 
 /* The editor of a row stays on the screen while the table scrolls sideways. */

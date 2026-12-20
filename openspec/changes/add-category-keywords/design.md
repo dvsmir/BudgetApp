@@ -28,7 +28,7 @@ Migration `0007_keywords.sql` adds `keywords (id, text, text_key, category_id, a
 - Both references use `ON DELETE CASCADE`, so deleting an unused category or account removes its keywords, which are part of it, not uses of it.
 - `text_key` is the lower-case text with single spaces, unique per category and per account.
 
-The database check gains rules for exactly one owner and unique keys.
+The schema itself refuses a keyword of two owners or none, a repeated key, and empty or padded text, so the database check needs no new rule for them.
 
 *Alternative:* a JSON column on categories and accounts. A table keeps the uniqueness in the database and is simple to read in one query per check.
 
@@ -72,9 +72,9 @@ After the user chooses a category in the editor of a row of money in or out, the
 
 ### 7. The file of keywords
 
-- `GET /keywords/csv` gives `Type,Name,Keywords`. It has one line for each category or account with keywords: categories in the order of the Categories page, then accounts, with the keywords joined by "; ".
-- `POST /keywords/csv` with `{ content }` reads the file with the same CSV reader as imports. Each line names an existing category of that type, or an account, ignoring letter case; an archived one is allowed. Each keyword is checked as on the page.
-- If any line is wrong, the answer is 422 with `{ errors: [{ line, column, message }] }` and nothing changes. Otherwise every keyword is replaced in one transaction, and the versions of the categories and accounts whose keywords change go up.
+- `GET /keywords/csv` gives `{ content }` with the columns `Type,Name,Keywords`. It has one line for each category or account with keywords: categories in the order of the Categories page, then accounts, with the keywords joined by "; ".
+- `POST /keywords/csv` with `{ content, apply }` reads the file with the same CSV reader as imports. Each line names an existing category of that type, or an account, ignoring letter case; an archived one is allowed. Each keyword is checked as on the page.
+- The answer is `{ errors: [{ line, column, message }], changed, cleared, applied }`: how many categories and accounts get other keywords, and how many lose theirs. With `apply: false` nothing changes, which gives the page its question. With `apply: true` and no errors, every keyword is replaced in one transaction, and the versions of the categories and accounts whose keywords change go up. With errors, nothing changes.
 
 The Categories page has **Save keywords** and **Load keywords**. Loading asks first, and says how many categories and accounts will change and how many will lose their keywords.
 

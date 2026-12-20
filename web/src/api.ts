@@ -25,6 +25,7 @@ export type CategoryType = Schemas["CategoryType"];
 export type Currency = Schemas["Currency"];
 export type Entry = Schemas["Entry"];
 export type Import = Schemas["Import"];
+export type KeywordsLoad = Schemas["KeywordsLoad"];
 export type ImportCheck = Schemas["ImportCheck"];
 export type ImportFile = Schemas["ImportFile"];
 export type ImportResult = Schemas["ImportResult"];

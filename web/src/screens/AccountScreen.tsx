@@ -12,6 +12,7 @@ import {
   type ValueUpdateItem,
 } from "../api";
 import { today } from "../dates";
+import { KeywordsField, keywordsOf } from "../keywords";
 import { useChange, useFreshCopy, useLists } from "../data";
 import { isPositive, parseAmount } from "../money";
 import { REASONS, reasonName } from "../reasons";
@@ -344,6 +345,7 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
   const [opening, setOpening] = useState(base?.openingBalance ?? "");
   const [openingDate, setOpeningDate] = useState(base?.openingDate ?? today());
   const [bankNumber, setBankNumber] = useState(base?.bankNumber ?? "");
+  const [keywords, setKeywords] = useState((base?.keywords ?? []).join("\n"));
   const parsed = parseAmount(opening, true);
   const fixed = account?.used ?? false;
 
@@ -352,7 +354,12 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
     (openingBalance: string) => {
       const body = { name, currency, type, openingBalance, openingDate, bankNumber };
       return at
-        ? call(client.PATCH("/api/v1/accounts/{id}", { params: at, body }))
+        ? call(
+            client.PATCH("/api/v1/accounts/{id}", {
+              params: at,
+              body: { ...body, keywords: keywordsOf(keywords) },
+            }),
+          )
         : call(client.POST("/api/v1/accounts", { body }));
     },
     () => navigate("/accounts"),
@@ -370,6 +377,9 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
   // A problem with the number is shown beside it, the others below the form.
   const numberError =
     save.error instanceof ApiError && save.error.field === "bankNumber" ? save.error : null;
+  const keywordsError =
+    save.error instanceof ApiError && save.error.field === "keywords" ? save.error : null;
+  const fieldError = numberError ?? keywordsError;
 
   return (
     <form
@@ -463,8 +473,22 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
           {numberError.message}
         </p>
       )}
+      {account && (
+        <KeywordsField
+          label="Keywords"
+          hint="One per line. A row of a bank statement becomes a transfer with this account when a keyword starts a word of its payee or note, and no IBAN shows another account."
+          value={keywords}
+          invalid={keywordsError !== null}
+          onChange={setKeywords}
+        />
+      )}
+      {keywordsError && (
+        <p className="problem" role="alert">
+          {keywordsError.message}
+        </p>
+      )}
       <ErrorNote
-        error={(numberError ? null : save.error) ?? archive.error ?? remove.error}
+        error={(fieldError ? null : save.error) ?? archive.error ?? remove.error}
         onReload={onReload}
       />
       <div className="actions">

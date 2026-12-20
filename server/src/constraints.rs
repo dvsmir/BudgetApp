@@ -104,6 +104,44 @@ async fn the_database_refuses_wrong_budget_data() {
 }
 
 #[tokio::test]
+async fn the_database_refuses_wrong_keywords() {
+    let (_dir, db) = database().await;
+    run(
+        &db,
+        "INSERT INTO keywords (text, text_key, category_id) VALUES ('JUMBO', 'jumbo', 2);
+         INSERT INTO keywords (text, text_key, category_id) VALUES ('JUMBO', 'jumbo', 1);
+         INSERT INTO keywords (text, text_key, account_id) VALUES ('ICS', 'ics', 1);",
+    )
+    .await
+    .unwrap();
+    for sql in [
+        // Two owners, or none.
+        "INSERT INTO keywords (text, text_key, category_id, account_id) VALUES ('A', 'a', 2, 1)",
+        "INSERT INTO keywords (text, text_key) VALUES ('A', 'a')",
+        // The same keyword twice for one owner.
+        "INSERT INTO keywords (text, text_key, category_id) VALUES ('Jumbo', 'jumbo', 2)",
+        "INSERT INTO keywords (text, text_key, account_id) VALUES ('ics', 'ics', 1)",
+        // Empty, padded, or of something that does not exist.
+        "INSERT INTO keywords (text, text_key, category_id) VALUES ('', '', 2)",
+        "INSERT INTO keywords (text, text_key, category_id) VALUES (' A', 'a', 2)",
+        "INSERT INTO keywords (text, text_key, category_id) VALUES ('A', 'a', 99)",
+    ] {
+        assert!(run(&db, sql).await.is_err(), "{sql}");
+    }
+
+    // Keywords go with their category or account.
+    run(&db, "DELETE FROM categories WHERE id = 1")
+        .await
+        .unwrap();
+    let mut conn = db.reader().acquire().await.unwrap();
+    let left: Vec<String> = sqlx::query_scalar("SELECT text FROM keywords ORDER BY id")
+        .fetch_all(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(left, ["JUMBO", "ICS"]);
+}
+
+#[tokio::test]
 async fn the_check_finds_every_kind_of_damage() {
     let (_dir, db) = database().await;
     assert_eq!(ledger::check(&db).await.unwrap(), Vec::<String>::new());

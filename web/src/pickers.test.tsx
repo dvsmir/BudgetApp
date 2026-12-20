@@ -24,7 +24,7 @@ function lists(): Lists {
     accounts: server.accounts,
     categories: [
       ...server.categories,
-      { id: 4, type: "expense", name: "Old", archived: true, used: true, version: 2 },
+      { id: 4, type: "expense", name: "Old", archived: true, used: true, keywords: [], version: 2 },
     ],
     groups: [],
     tags: [

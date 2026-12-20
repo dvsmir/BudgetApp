@@ -11,6 +11,7 @@ mod description;
 mod entries;
 mod imports;
 mod investments;
+mod keywords;
 mod mt940;
 mod random;
 mod search;

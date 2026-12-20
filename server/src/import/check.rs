@@ -316,10 +316,32 @@ pub async fn check(
         format: ImportFormat::Csv,
     };
     duplicates(conn, &mut checked, include).await?;
+    rows_to_sort(&mut checked);
     values(conn, &mut checked).await?;
     bank_balances(conn, &mut checked, &statements.closings).await?;
     keep_used_names(&mut checked, missing_categories, missing_tags);
     Ok(checked)
+}
+
+/// A row of a statement left to sort needs a category once it is known to be saved: a skipped
+/// possible duplicate needs none.
+fn rows_to_sort(checked: &mut Checked) {
+    let saved: Vec<usize> = checked
+        .units
+        .iter()
+        .filter(|u| u.saved())
+        .flat_map(|u| match &u.unit {
+            Unit::Transaction(rows) => rows.clone(),
+            Unit::Transfer(pair) => pair.to_vec(),
+            Unit::Value(row) | Unit::Change(row) => vec![*row],
+        })
+        .collect();
+    for row in saved {
+        let row = &mut checked.rows[row];
+        if row.to_sort && row.category.is_none() {
+            row.error(Column::Category, "Choose a category.");
+        }
+    }
 }
 
 /// What the two rows of a transfer must agree on, once their accounts are known.

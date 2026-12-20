@@ -139,7 +139,7 @@ Possible duplicates are skipped, unless the user includes them on the Import pag
 
 The check shows every error at its line and column. A row with an error is marked as a whole, with its line number in red, and the cell of each error carries its message.
 
-The message above the summary lists the lines of the rows with errors, such as "3 rows have errors: lines 12, 450 and 590." With more than 10, it lists the first 10 and says how many more there are. Choose a line number to go to its row: the page shows the rows up to it, also beyond the first 200, and switches to all rows of all accounts if the filters would hide it. **Show only these** shows only the rows with errors, of every account. The list follows each new check, so an error fixed on the page drops out of it.
+The message above the summary lists the lines of the rows with errors, such as "3 rows have errors: lines 12, 450 and 590." With more than 10, it lists the first 10 and says how many more there are. For a statement, it also says how they are solved: choose a category for each row without one, create the missing accounts below, or save the rows as CSV, correct them and choose that file. Choose a line number to go to its row: the page shows the rows up to it, also beyond the first 200, and switches to all rows of all accounts if the filters would hide it. **Show only these** shows only the rows with errors, of every account. The list follows each new check, so an error fixed on the page drops out of it.
 
 The ones met most often when converting:
 
@@ -153,6 +153,7 @@ The ones met most often when converting:
 | Interest and dividends in an on-budget account are income. | A value change in a budget account: use income, or the costs as an expense. |
 | A dividend is above zero. | A dividend written as money out. Use `costs` for what the broker charged. |
 | Enter a category. | An income, expense or refund row without a category. |
+| Choose a category. | A row of a statement without history. Choose its category on the Import page. |
 | A transfer needs two rows with this group. | A transfer whose other side is missing, or has another group. |
 | A transfer has two rows, but 3 rows have this group. | Two transfers share a group. Each transfer needs its own. |
 | In one currency, both rows of a transfer have the same amount. … | A fee was included in one side. |
@@ -197,15 +198,52 @@ The description of each entry gives the payee and the note. For a transfer or a 
 
 ABN AMRO wraps long descriptions at a fixed width, also inside words, and drops a space that falls on the wrap. So a name can read "AMAZONEU SARL". It reads the same way every time, so learning and duplicates still work. You can rename the payee of a transaction afterwards.
 
-### Type and category: "To sort"
+### Type and category
 
-A statement does not say what money was for. Each row gets the type and the category of the latest transaction in the app with the same payee. Payees count as the same when they differ only in letter case, digits and punctuation: "ALBERT HEIJN 1234" and "Albert Heijn 5678" are one payee.
+A statement does not say what money was for. The check decides each row of an on-budget account in this order:
+
+1. The other party's IBAN is the number of another account in the app: a transfer, as [Transfers between own accounts](#transfers-between-own-accounts) describes.
+2. A [keyword](#keywords) of a category or an account matches the payee or the note.
+3. The history of the payee, as below.
+4. Otherwise the row is left without a category, for you to choose.
+
+With history, a row gets the type and the category of the latest transaction in the app with the same payee. Payees count as the same when they differ only in letter case, digits and punctuation: "ALBERT HEIJN 1234" and "Albert Heijn 5678" are one payee.
 
 - Money out becomes an expense in the category of that transaction's largest expense.
 - Money in becomes income in its income category, or a refund in its expense category when the payee is one you pay, such as a shop that returns money.
-- A category that is archived, or is "To sort", is skipped, and the transaction before it counts.
+- A category that is archived, or is "To sort", which earlier versions of the app used, is skipped, and the transaction before it counts.
 
-A row whose payee has no usable history, or that has no payee, is an expense or income in the category **"To sort"**. The import creates "To sort" when it is missing. Sort them on the Import page before importing, as [Changing categories on the Import page](#changing-categories-on-the-import-page) describes, or give them their real category in the app after the import. The next import learns from that, so fewer rows land in "To sort" each time. The check shows every category before anything is saved.
+A row whose payee has no usable history, or that has no payee, is an expense or income **without a category**. It does not go to a category "To sort", and the import creates no category for it. Until it gets one, it has the error "Choose a category.", and the file cannot be imported. Choose its category on the Import page, as [Changing categories on the Import page](#changing-categories-on-the-import-page) describes: the offer for the same payee sorts every visit to a shop at once. The next import learns from what you chose, so fewer rows wait each time.
+
+A row that is skipped as a possible duplicate needs no category, so statements that overlap do not ask twice. Include it, and it needs one like any other row. **Save as CSV** writes a row without a category with an empty Category, which is the error "Enter a category." in the CSV file.
+
+### Keywords
+
+Keywords sort the rows of statements by what their payee or note says, before history. Give them to a category with **Edit** on the Categories page, and to an account on its page, one per line.
+
+- A keyword matches when it starts a word of the payee or of the note, ignoring letter case. A word starts at the beginning of the text or after a character that is not a letter or a digit. "AMAZON" matches "AMAZONPAYMENTS EUROPE" and "www.amazon.nl", but "AVIA" does not match "STRAWBERRYAVIA".
+- A keyword of several words matches them in a row, with any number of spaces between them: "ALBERT HEIJN" matches "ALBERT  HEIJN 1234".
+- The keywords of an expense category sort money out into it, and those of an income category money in. A keyword of an expense category does not make money in a refund: the tax office that you pay can also pay you back.
+- The keywords of an account make a row a transfer with that account, in both directions, as if the row had the account's IBAN. "ICS" on the account "Credit card" makes paying the card's bill a transfer instead of an expense. The keywords of the statement's own account are not used.
+- When several keywords match, the longest one decides: "ALBERT HEIJN ONLINE" of "Delivery" comes before "ALBERT HEIJN" of "Groceries". Between keywords of the same length, categories come first in the order of the Categories page, then accounts.
+- A keyword is at most 100 characters and has no semicolon. A category or account cannot have the same keyword twice, ignoring letter case and repeated spaces, but several can share one.
+
+Keywords apply only to statements of on-budget accounts. A statement of a tracking account, a CSV file, an archived category or account, and a row that the IBAN makes a transfer do not use them.
+
+On the Import page, a row that a keyword sorted says "by keyword “ALBERT HEIJN”" under its category, and your own choice for a row always wins. After you choose a category for money in or out, the editor offers **Add a keyword**, filled in with the payee without the digits and signs at its end. Shorten it to the part that names the payee, such as "JUMBO" from "JUMBO AMSTELVEEN BUITE", and add it: the file is checked again, and every row of money out with that word that you did not change follows.
+
+**Save keywords** on the Categories page saves all keywords as a CSV file, and **Load keywords** replaces all of them with a file. The file has the columns `Type`, `Name` and `Keywords`: the type `expense`, `income` or `account`, the name of the category or account, and its keywords separated by semicolons. Loading checks the whole file first and changes nothing while any line has an error, such as a name that the app does not have. Otherwise it asks before it changes anything, because categories and accounts that the file does not name lose their keywords. Save the file to keep your keywords outside the app, or to move them to another one.
+
+This made-up file fits an app with these categories and accounts:
+
+```csv keywords
+Type,Name,Keywords
+expense,Groceries,ALBERT HEIJN; JUMBO; LIDL
+expense,Delivery,ALBERT HEIJN ONLINE
+expense,Transport,NS GROEP; WWW.OVPAY.NL
+income,Salary,ACME B.V.
+account,Credit card,ICS
+```
 
 ### Statements of tracking accounts
 
@@ -262,11 +300,11 @@ Without history, it becomes these rows:
 
 ```csv
 Date,Account,Amount,Type,Category,Payee,Note,Tags,Group
-2024-12-03,Joint EUR,-42.10,expense,To sort,ALBERT HEIJN 1234,AMSTERDAM,,
+2024-12-03,Joint EUR,-42.10,expense,,ALBERT HEIJN 1234,AMSTERDAM,,
 2024-12-03,Joint EUR,-500.00,transfer,,,Saving,,T11
 2024-12-03,Savings,500.00,transfer,,,,,T11
-2024-12-04,Joint EUR,1000.00,income,To sort,ACME B.V.,Salary December,,
-2024-12-04,Joint EUR,-3.95,expense,To sort,ABN AMRO BANK N.V.,"BASISPAKKET BETALEN 3,95",,
+2024-12-04,Joint EUR,1000.00,income,,ACME B.V.,Salary December,,
+2024-12-04,Joint EUR,-3.95,expense,,ABN AMRO BANK N.V.,"BASISPAKKET BETALEN 3,95",,
 ```
 
-The third row is the added side of the transfer to "Savings". With an opening balance of 120.00 on 2024-12-02, "Joint EUR" has 573.95 after the import, which matches the bank.
+The third row is the added side of the transfer to "Savings". The other three wait for a category, which is chosen on the Import page. With an opening balance of 120.00 on 2024-12-02, "Joint EUR" has 573.95 after the import, which matches the bank.

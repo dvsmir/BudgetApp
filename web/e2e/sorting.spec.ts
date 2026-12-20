@@ -157,7 +157,7 @@ test("a statement is sorted on the Import page, imported, and undone", async ({ 
     await expect(page.getByRole("button", { name: /^Category of line 22: Gifts/ })).toBeVisible();
     await editor.getByRole("button", { name: "Undo change" }).click();
     await checked(page);
-    await expect(page.getByRole("button", { name: /^Category of line 22: To sort/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^Category of line 22: none/ })).toBeVisible();
     await editor.getByRole("button", { name: "Done" }).click();
   });
 
@@ -168,6 +168,20 @@ test("a statement is sorted on the Import page, imported, and undone", async ({ 
     await checked(page);
     await look(page, "editor");
     await editor.getByLabel("Renovation of the kitchen").uncheck();
+    await checked(page);
+    await editor.getByRole("button", { name: "Done" }).click();
+  });
+
+  await test.step("the salary and the rent are sorted last", async () => {
+    await expect(page.getByRole("alert")).toContainText("2 rows have errors: lines 22 and 24.");
+    await expect(page.getByRole("button", { name: /^Import \d/ })).toHaveCount(0);
+    let editor = await category(page, 22, "Gifts");
+    await editor.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: /^Category of line 24:/ }).click();
+    editor = page.getByRole("group", { name: "Line 24" });
+    await editor.getByRole("button", { name: "New category" }).click();
+    await editor.getByLabel("New expense category").fill("Housing");
+    await editor.getByRole("button", { name: "Add" }).click();
     await checked(page);
     await editor.getByRole("button", { name: "Done" }).click();
   });
@@ -205,8 +219,8 @@ test("a statement is sorted on the Import page, imported, and undone", async ({ 
       "-15.00": "expense Groceries",
       "35.00": "refund Clothes",
       "-250.00": "expense Bikes",
-      "1000.00": "income To sort",
-      "-950.00": "expense To sort",
+      "1000.00": "income Gifts",
+      "-950.00": "expense Housing",
     });
     type Balance = { name: string; balance: string };
     const accounts: Balance[] = await send(page, "GET", "/accounts", null);
@@ -221,4 +235,69 @@ test("a statement is sorted on the Import page, imported, and undone", async ({ 
     const categories: { name: string }[] = await send(page, "GET", "/categories", null);
     expect(categories.map((c) => c.name).sort()).toEqual(["Clothes", "Gifts", "Groceries"]);
   });
+});
+
+test("rows without history wait for a category, and a skipped duplicate does not", async ({
+  page,
+}) => {
+  await login(page);
+  const joint = await post(page, "/accounts", {
+    name: "Joint EUR",
+    currency: "EUR",
+    type: "onBudget",
+    openingBalance: "1000.00",
+    openingDate: "2024-12-01",
+    bankNumber: "NL91ABNA0417164300",
+  });
+  await post(page, "/categories", { type: "expense", name: "Groceries" });
+  await post(page, "/categories", { type: "income", name: "Gifts" });
+  // The rent, entered by hand in a category that is archived since: nothing is learned from it.
+  const housing = await post(page, "/categories", {
+    type: "expense",
+    name: "Housing",
+  });
+  await post(page, "/transactions", {
+    accountId: joint.id,
+    date: "2024-12-05",
+    amount: "-950.00",
+    payee: "WONINGSTICHTING VOORBEELD AMSTERDAM ZUID-OOST B.V.",
+    lines: [{ type: "expense", amount: "950.00", categoryId: housing.id }],
+  });
+  await send(page, "PATCH", `/categories/${housing.id}?version=1`, {
+    archived: true,
+  });
+  await page.goto(`${URL}/import`);
+  await choose(page);
+
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("6 rows have errors: lines 8, 11, 14, 17, 19 and 22.");
+  await expect(alert).toContainText("Choose a category for each row without one");
+  await expect(page.getByText("1 transaction is a possible duplicate")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Import \d/ })).toHaveCount(0);
+
+  const editor = await category(page, 8, "Groceries");
+  await page
+    .getByRole("group", { name: "Same payee" })
+    .getByRole("button", { name: "Apply" })
+    .click();
+  await checked(page);
+  await editor.getByRole("button", { name: "Done" }).click();
+  await expect(alert).toContainText("3 rows have errors: lines 17, 19 and 22.");
+  for (const [line, name] of [
+    [17, "Groceries"],
+    [19, "Groceries"],
+    [22, "Gifts"],
+  ] as const) {
+    const opened = await category(page, line, name);
+    await checked(page);
+    await opened.getByRole("button", { name: "Done" }).click();
+  }
+  await expect(alert).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Import 6 transactions" }).click();
+  await expect(page.locator(".done")).toContainText("Imported 6 transactions.");
+  const categories: { name: string }[] = await send(page, "GET", "/categories", null);
+  expect(categories.map((c) => c.name).sort()).toEqual(["Gifts", "Groceries", "Housing"]);
+  const accounts: { name: string; balance: string }[] = await send(page, "GET", "/accounts", null);
+  expect(accounts.find((a) => a.name === "Joint EUR")?.balance).toBe("768.90");
 });

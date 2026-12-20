@@ -9,6 +9,7 @@ const user = userEvent.setup();
 
 beforeEach(() => {
   server = new FakeServer();
+  fileRows = ROWS;
   server.answers["POST /imports/check"] = (body) => [200, checkOf(body.changes)];
 });
 afterEach(() => {
@@ -41,37 +42,56 @@ function row(line: number, values: string, more: Partial<Row> = {}): Row {
 const out = { categoryChoice: "expense" as const };
 const into = { categoryChoice: "both" as const };
 
-/** A statement of "Main": three visits to one shop, money back, a refund, and a transfer. */
+/**
+ * A statement of "Main": three visits to one shop, money back, a refund, and a transfer. The
+ * rows without history have no category.
+ */
 const ROWS: Row[] = [
-  row(8, "2024-12-03,Main,-42.10,expense,To sort,ALBERT HEIJN 1234,AMSTERDAM,,", {
+  row(8, "2024-12-03,Main,-42.10,expense,,ALBERT HEIJN 1234,AMSTERDAM,,", {
     ...out,
     payeeKey: "albert heijn",
   }),
-  row(11, "2024-12-04,Main,-9.00,expense,To sort,ALBERT HEIJN 1391,DELFT,,", {
+  row(11, "2024-12-04,Main,-9.00,expense,,ALBERT HEIJN 1391,DELFT,,", {
     ...out,
     payeeKey: "albert heijn",
   }),
-  row(14, "2024-12-05,Main,-15.00,expense,To sort,ALBERT HEIJN 5678,UTRECHT,,", {
+  row(14, "2024-12-05,Main,-15.00,expense,,ALBERT HEIJN 5678,UTRECHT,,", {
     ...out,
     payeeKey: "albert heijn",
   }),
-  row(17, "2024-12-05,Main,35.00,income,To sort,ZALANDO,Retour,,", { ...into, payeeKey: "zalando" }),
+  row(17, "2024-12-05,Main,35.00,income,,ZALANDO,Retour,,", { ...into, payeeKey: "zalando" }),
   row(20, "2024-12-06,Main,12.00,refund,Household,ACME B.V.,,Renovation,", {
     ...into,
     payeeKey: "acme b v",
   }),
-  row(23, "2024-12-06,Main,-5.00,expense,To sort,ACME B.V.,,,", { ...out, payeeKey: "acme b v" }),
+  row(23, "2024-12-06,Main,-5.00,expense,,ACME B.V.,,,", {
+    ...out,
+    payeeKey: "acme b v",
+  }),
   row(26, "2024-12-07,Main,-100.00,transfer,,,Saving,,T26"),
   row(26, "2024-12-07,Savings,100.00,transfer,,,,,T26", { added: true }),
 ];
+
+/** The same statement, with history for every row. */
+const SORTED: Row[] = ROWS.map((r) => {
+  const values = [...r.values];
+  if (values[3] === "expense" && values[4] === "") values[4] = "Household";
+  if (values[3] === "income" && values[4] === "") values[4] = "Salary";
+  return { ...r, values };
+});
+
+/** The rows of the file that the fake service checks. */
+let fileRows = ROWS;
+
+const CHOOSE = { column: "Category", message: "Choose a category." };
 
 /** A check as the service gives it, with the changes in the values of the rows. */
 function checkOf(changes: RowChange[] = [], more: Partial<ImportCheck> = {}): ImportCheck {
   const known = server.categories.map((c) => `${c.type} ${c.name.toLowerCase()}`);
   const fresh: ImportCheck["newCategories"] = [];
-  const rows = ROWS.map((r) => {
+  const rows = fileRows.map((r) => {
     const change = changes.find((c) => c.line === r.line);
-    if (!change || r.added) return r;
+    if (!change || r.added) return waiting(r);
     const values = [...r.values];
     values[4] = change.category?.name ?? "";
     values[7] = (change.tags ?? []).join(";");
@@ -83,7 +103,7 @@ function checkOf(changes: RowChange[] = [], more: Partial<ImportCheck> = {}): Im
       fresh.push({ name: category.name, type: category.type });
     }
     const same = values.every((v, i) => v === r.values[i]);
-    return { ...r, values, original: same ? null : r.values };
+    return waiting({ ...r, values, original: same ? null : r.values });
   });
   return {
     fileName: "MT940241203.STA",
@@ -94,7 +114,7 @@ function checkOf(changes: RowChange[] = [], more: Partial<ImportCheck> = {}): Im
     newCategories: fresh,
     newTags: [],
     missingAccounts: [],
-    errors: 0,
+    errors: rows.filter((r) => r.errors.length > 0).length,
     duplicates: 0,
     transactions: 7,
     rows,
@@ -102,6 +122,18 @@ function checkOf(changes: RowChange[] = [], more: Partial<ImportCheck> = {}): Im
     ...more,
   };
 }
+
+/** A row without a category waits for one, as the service says. */
+function waiting(r: Row): Row {
+  const empty = !r.added && r.values[3] !== "transfer" && r.values[4] === "";
+  return { ...r, errors: empty ? [CHOOSE] : [] };
+}
+
+/** The message about errors. */
+const message = () =>
+  screen
+    .getAllByRole("alert")
+    .find((a) => /rows? (has an error|have errors)/.test(a.textContent ?? ""))?.textContent;
 
 const STATEMENT = "ABNANL2A\r\n940\r\n:20:ABN AMRO BANK NV\r\n:25:417164300\r\n";
 
@@ -124,7 +156,8 @@ const tableRow = (line: number) =>
   within(
     screen
       .getAllByRole("row")
-      .find((r) => r.querySelector("th")?.textContent === String(line))!,
+      // The header of a row with an error also says so, after a comma.
+      .find((r) => r.querySelector("th")?.textContent?.split(",")[0] === String(line))!,
   );
 
 async function openCategory(line: number) {
@@ -148,12 +181,15 @@ const salary = { name: "Salary", type: "income" };
 
 test("sorting a card payment, and offering the same payee", async () => {
   await start();
+  expect(message()).toContain("5 rows have errors: lines 8, 11, 14, 17 and 23.");
+  expect(tableRow(8).getByText("Choose a category.")).toBeTruthy();
   const editor = await openCategory(8);
   await user.selectOptions(editor.getByLabelText("Category"), "Food");
   expect(sent()).toEqual([{ line: 8, category: food, tags: [] }]);
   const sorted = /^Category of line 8: Food/;
   await waitFor(() => expect(tableRow(8).getByRole("button", { name: sorted })).toBeTruthy());
-  expect(tableRow(8).getByText("in the file: To sort")).toBeTruthy();
+  expect(tableRow(8).getByText("in the file: none")).toBeTruthy();
+  expect(tableRow(8).queryByText("Choose a category.")).toBeNull();
 
   const offer = within(screen.getByRole("group", { name: "Same payee" }));
   expect(offer.getByText("Apply “Food” to the 2 other rows of ALBERT HEIJN 1234?")).toBeTruthy();
@@ -164,6 +200,8 @@ test("sorting a card payment, and offering the same payee", async () => {
     { line: 14, category: food, tags: [] },
   ]);
   expect(screen.queryByRole("group", { name: "Same payee" })).toBeNull();
+  // All visits to the shop are sorted, and only money in from ZALANDO and ACME B.V. waits.
+  await waitFor(() => expect(message()).toContain("2 rows have errors: lines 17 and 23."));
   // The editor stays open while the file is checked again.
   expect(screen.getByRole("group", { name: "Line 8" })).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Done" }));
@@ -197,9 +235,10 @@ test("tags of an expense, and a transfer between two budget accounts has no cate
   await user.click(screen.getByRole("button", { name: "Tags of line 8: none" }));
   const editor = within(screen.getByRole("group", { name: "Line 8" }));
   await user.click(editor.getByLabelText("Renovation"));
-  expect(sent()).toEqual([
-    { line: 8, category: { name: "To sort", type: "expense" }, tags: ["Renovation"] },
-  ]);
+  expect(sent()).toEqual([{ line: 8, category: null, tags: ["Renovation"] }]);
+  // Tags alone do not sort a row.
+  await waitFor(() => expect(tableRow(8).getByText("Renovation")).toBeTruthy());
+  expect(tableRow(8).getByText("Choose a category.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /^Category of line 26/ })).toBeNull();
   expect(screen.queryByRole("button", { name: /^Tags of line 17/ })).toBeNull();
 });
@@ -236,12 +275,15 @@ test("undoing the change of a row, and all changes", async () => {
   await user.selectOptions(editor.getByLabelText("Category"), "Food");
   await answer("Apply");
   await screen.findByRole("button", { name: "Undo all changes (3 rows)" });
-  expect(editor.getByText("Category in the file: To sort")).toBeTruthy();
+  expect(editor.getByText("Category in the file: none")).toBeTruthy();
 
   await user.click(editor.getByRole("button", { name: "Undo change" }));
   expect(sent().map((c: RowChange) => c.line)).toEqual([11, 14]);
   await waitFor(() => expect(tableRow(8).queryByText(/in the file/)).toBeNull());
-  expect(tableRow(8).getByRole("button", { name: /^Category of line 8: To sort/ })).toBeTruthy();
+  expect(tableRow(8).getByRole("button", { name: /^Category of line 8: none/ })).toBeTruthy();
+  // Without a category again, the row has its error again.
+  expect(tableRow(8).getByText("Choose a category.")).toBeTruthy();
+  expect(message()).toContain("3 rows have errors: lines 8, 17 and 23.");
   expect(editor.queryByRole("button", { name: "Undo change" })).toBeNull();
 
   await user.click(screen.getByRole("button", { name: "Undo all changes (2 rows)" }));
@@ -251,6 +293,7 @@ test("undoing the change of a row, and all changes", async () => {
 });
 
 test("one check at a time, with the newest changes, and an older answer is dropped", async () => {
+  fileRows = SORTED;
   await start();
   const answers: (() => void)[] = [];
   server.answers["POST /imports/check"] = (body) =>
@@ -274,7 +317,11 @@ test("one check at a time, with the newest changes, and an older answer is dropp
   await waitFor(() => expect(answers.length).toBe(2));
   expect(checks() - before).toBe(2);
   expect(sent()).toEqual([
-    { line: 8, category: { name: "To sort", type: "expense" }, tags: ["Renovation"] },
+    {
+      line: 8,
+      category: { name: "Household", type: "expense" },
+      tags: ["Renovation"],
+    },
   ]);
   expect(screen.queryByText(/1 row has an error/)).toBeNull();
   answers[1]!();
@@ -285,6 +332,7 @@ test("one check at a time, with the newest changes, and an older answer is dropp
 });
 
 test("the import sends the changes that the user saw", async () => {
+  fileRows = SORTED;
   server.answers["POST /imports"] = () => [201, { id: 5, transactions: 7 }];
   const page = await start();
   const editor = await openCategory(8);
@@ -358,6 +406,6 @@ test("the saved CSV has the chosen categories, types and tags", async () => {
   await usable("Save as CSV");
   await user.click(screen.getByRole("button", { name: "Save as CSV" }));
   const lines = (await saved[0]!.text()).split("\n");
-  expect(lines[1]).toBe("2024-12-03,Main,-42.10,expense,To sort,ALBERT HEIJN 1234,AMSTERDAM,Renovation,");
+  expect(lines[1]).toBe("2024-12-03,Main,-42.10,expense,,ALBERT HEIJN 1234,AMSTERDAM,Renovation,");
   expect(lines[4]).toBe("2024-12-05,Main,35.00,refund,Food,ZALANDO,Retour,,");
 });

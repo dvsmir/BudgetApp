@@ -112,12 +112,12 @@ test("a statement is checked, saved as CSV, imported, skipped again, and undone"
     expect(joint.bankNumber).toBe("417164300");
   });
 
-  await test.step("the check learns, sorts and finds the transfer", async () => {
+  await test.step("the check learns, finds the transfer, and leaves new payees to sort", async () => {
     const rows = page.getByRole("table", { name: "Rows of the file" }).locator("tbody tr");
     await expect(rows).toHaveCount(5);
     await expect(rows.nth(0)).toContainText("Groceries");
     await expect(rows.nth(0)).toContainText("ALBERT HEIJN 1234");
-    await expect(rows.nth(1)).toContainText("To sort");
+    await expect(rows.nth(1)).toContainText("Choose a category.");
     await expect(rows.nth(2)).toContainText("transfer");
     await expect(rows.nth(3)).toContainText("Savings");
     await expect(rows.nth(3)).toContainText("added: other side of the transfer");
@@ -126,8 +126,12 @@ test("a statement is checked, saved as CSV, imported, skipped again, and undone"
     await expect(summary.getByRole("row", { name: /^Joint EUR/ })).toContainText(
       "matches the bank",
     );
-    const names = await page.locator(".new-names li").allTextContents();
-    expect(names.sort()).toEqual(["To sort expense", "To sort income"]);
+    await expect(rows.nth(4)).toContainText("Choose a category.");
+    // Nothing is created for them.
+    await expect(page.locator(".new-names li")).toHaveCount(0);
+    await expect(page.getByRole("alert")).toContainText(
+      "2 rows have errors: lines 11 and 16. Show only these. Nothing can be imported until they are solved. Choose a category for each row without one, or save the rows as CSV",
+    );
     await look(page, "checked");
   });
 
@@ -140,12 +144,26 @@ test("a statement is checked, saved as CSV, imported, skipped again, and undone"
     expect(text.split("\n")).toEqual([
       "Date,Account,Amount,Type,Category,Payee,Note,Tags,Group",
       "2024-12-03,Joint EUR,-42.10,expense,Groceries,ALBERT HEIJN 1234,AMSTERDAM,,",
-      "2024-12-03,Joint EUR,-9.00,expense,To sort,NEW SHOP,DELFT,,",
+      "2024-12-03,Joint EUR,-9.00,expense,,NEW SHOP,DELFT,,",
       "2024-12-03,Joint EUR,-500.00,transfer,,,Saving,,T14",
       "2024-12-03,Savings,500.00,transfer,,,,,T14",
-      "2024-12-04,Joint EUR,1000.00,income,To sort,ACME B.V.,Salary,,",
+      "2024-12-04,Joint EUR,1000.00,income,,ACME B.V.,Salary,,",
       "",
     ]);
+  });
+
+  await test.step("the new shop and the salary are sorted on the page", async () => {
+    await page.getByRole("button", { name: /^Category of line 11:/ }).click();
+    let editor = page.getByRole("group", { name: "Line 11" });
+    await editor.getByLabel("Category", { exact: true }).selectOption("Groceries");
+    await editor.getByRole("button", { name: "Done" }).click();
+    await page.getByRole("button", { name: /^Category of line 16:/ }).click();
+    editor = page.getByRole("group", { name: "Line 16" });
+    await editor.getByRole("button", { name: "New category" }).click();
+    await editor.getByLabel("New category", { exact: true }).fill("Salary");
+    await editor.getByRole("button", { name: "Add" }).click();
+    await editor.getByRole("button", { name: "Done" }).click();
+    await expect(page.locator(".new-names li")).toHaveText(["Salary income"]);
   });
 
   await test.step("the import adds the transactions and the transfer", async () => {

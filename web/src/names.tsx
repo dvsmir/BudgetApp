@@ -1,6 +1,7 @@
 import { type ReactNode, useState } from "react";
-import type { CategoryGroup } from "./api";
+import { ApiError, type CategoryGroup } from "./api";
 import { useChange, useFreshCopy } from "./data";
+import { KeywordsField, keywordsOf } from "./keywords";
 import { ConfirmButton, ErrorNote, Field } from "./ui";
 
 /** A category, a group of categories or a tag. Groups cannot be archived. */
@@ -10,12 +11,15 @@ export interface Item {
   version: number;
   archived?: boolean;
   groupId?: number | null;
+  /** Only categories have keywords. */
+  keywords?: string[];
 }
 
 export interface Change {
   name?: string;
   archived?: boolean;
   groupId?: number | null;
+  keywords?: string[];
 }
 
 /** How a list of names is changed on the server. */
@@ -107,7 +111,11 @@ export function NameRow(props: {
   children?: ReactNode;
 }) {
   const { item, store } = props;
-  const [draft, setDraft] = useState<{ name: string; groupId: number | null } | null>(null);
+  const [draft, setDraft] = useState<{
+    name: string;
+    groupId: number | null;
+    keywords: string;
+  } | null>(null);
   const change = useChange(
     (input: Change) => store.change(item, input),
     () => setDraft(null),
@@ -116,18 +124,30 @@ export function NameRow(props: {
   const [, reload] = useFreshCopy();
   const busy = change.isPending || remove.isPending;
   const groupId = item.groupId ?? null;
+  const keywords = item.keywords ?? [];
+  const keywordsError =
+    change.error instanceof ApiError && change.error.field === "keywords" ? change.error : null;
   return (
     <>
       {draft === null ? (
         <div className="row">
-          <span className="name">{item.name}</span>
+          <span className="name">
+            {item.name}
+            {keywords.length > 0 && (
+              <small className="keywords" aria-label={`Keywords: ${keywords.join(", ")}`}>
+                {keywords.map((keyword) => (
+                  <span key={keyword}>{keyword}</span>
+                ))}
+              </small>
+            )}
+          </span>
           <span className="row-actions">
             {props.children}
             <button
               type="button"
               className="quiet"
               aria-label={`Edit ${item.name}`}
-              onClick={() => setDraft({ name: item.name, groupId })}
+              onClick={() => setDraft({ name: item.name, groupId, keywords: keywords.join("\n") })}
             >
               Edit
             </button>
@@ -155,10 +175,13 @@ export function NameRow(props: {
           className="row edit"
           onSubmit={(event) => {
             event.preventDefault();
+            const words = keywordsOf(draft.keywords);
+            const same = words.join("\n") === keywords.join("\n");
             change.mutate({
               name: draft.name,
               // Also the same group would move the category to its end.
               ...(draft.groupId !== groupId && { groupId: draft.groupId }),
+              ...(item.keywords && !same && { keywords: words }),
             });
           }}
         >
@@ -184,6 +207,16 @@ export function NameRow(props: {
                 </option>
               ))}
             </select>
+          )}
+          {item.keywords && (
+            <div className="keywords-edit">
+              <KeywordsField
+                label={`Keywords of ${item.name}`}
+                value={draft.keywords}
+                invalid={keywordsError !== null}
+                onChange={(keywords) => setDraft({ ...draft, keywords })}
+              />
+            </div>
           )}
           <span className="actions">
             <button type="submit" disabled={busy}>

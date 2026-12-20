@@ -1067,6 +1067,72 @@
         }
       }
     },
+    "/api/v1/keywords/csv": {
+      "get": {
+        "tags": [
+          "keywords"
+        ],
+        "summary": "All keywords as a CSV file, categories in the order of the Categories page, then accounts.",
+        "operationId": "save_keywords",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeywordsCsv"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "keywords"
+        ],
+        "summary": "Checks a file of keywords, and replaces all keywords with it when asked and it has no\nerrors.",
+        "operationId": "load_keywords",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeywordsFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KeywordsLoad"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/login": {
       "post": {
         "tags": [
@@ -1914,6 +1980,7 @@
           "balance",
           "archived",
           "used",
+          "keywords",
           "version"
         ],
         "properties": {
@@ -1937,6 +2004,13 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Words that make a row of a bank statement a transfer with this account, when no IBAN\nshows it."
           },
           "name": {
             "type": "string"
@@ -1986,6 +2060,16 @@
                 "type": "null"
               }
             ]
+          },
+          "keywords": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "All its keywords, which replace the ones it has."
           },
           "name": {
             "type": [
@@ -2235,6 +2319,7 @@
           "name",
           "archived",
           "used",
+          "keywords",
           "version"
         ],
         "properties": {
@@ -2252,6 +2337,13 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Words that sort rows of bank statements into it: money out for an expense category, and\nmoney in for an income category."
           },
           "name": {
             "type": "string"
@@ -2305,6 +2397,16 @@
             ],
             "format": "int64",
             "description": "Group of an expense category, or `null` for none. Without a position, the category goes\nto the end of the group."
+          },
+          "keywords": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "All its keywords, which replace the ones it has."
           },
           "name": {
             "type": [
@@ -2467,6 +2569,13 @@
           "included": {
             "type": "boolean",
             "description": "A possible duplicate that the user chose to import."
+          },
+          "keyword": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The keyword of a category or account that sorted a row of a statement, unless the row\nwas changed on the Import page."
           },
           "line": {
             "type": "integer",
@@ -3220,6 +3329,69 @@
           }
         }
       },
+      "KeywordsCsv": {
+        "type": "object",
+        "description": "The file of all keywords.",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "A CSV file with the columns Type, Name and Keywords: one line for each category or\naccount with keywords, which are separated by semicolons."
+          }
+        }
+      },
+      "KeywordsFile": {
+        "type": "object",
+        "required": [
+          "content",
+          "apply"
+        ],
+        "properties": {
+          "apply": {
+            "type": "boolean",
+            "description": "Replace all keywords with the file's, when it has no errors. Otherwise only check it."
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "KeywordsLoad": {
+        "type": "object",
+        "description": "What loading the file does, or would do.",
+        "required": [
+          "errors",
+          "changed",
+          "cleared",
+          "applied"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "Whether the keywords were replaced."
+          },
+          "changed": {
+            "type": "integer",
+            "description": "Categories and accounts whose keywords the file changes.",
+            "minimum": 0
+          },
+          "cleared": {
+            "type": "integer",
+            "description": "Categories and accounts with keywords that the file does not name. They lose them.",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineError"
+            },
+            "description": "Nothing changes while the file has errors."
+          }
+        }
+      },
       "Line": {
         "type": "object",
         "required": [
@@ -3251,6 +3423,32 @@
           },
           "type": {
             "$ref": "#/components/schemas/LineType"
+          }
+        }
+      },
+      "LineError": {
+        "type": "object",
+        "description": "An error at a line of the file of keywords.",
+        "required": [
+          "line",
+          "message"
+        ],
+        "properties": {
+          "column": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Type, Name or Keywords. None for the file as a whole."
+          },
+          "line": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Counted from 1.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string"
           }
         }
       },

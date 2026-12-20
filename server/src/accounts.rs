@@ -13,6 +13,7 @@ use crate::date::Day;
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody, name_taken};
 use crate::extract::{Json, Path, Query, Version};
+use crate::keywords::{self, Keywords, Owner};
 use crate::ledger::{self, Reason, Table, ValueAmount, ValueChange, ValueUpdateItem, claim};
 use crate::money::{Amount, Currency};
 use crate::text;
@@ -44,6 +45,11 @@ pub struct Account {
     /// Whether it has entries besides the opening balance. Then its currency and type are fixed,
     /// and it can be archived but not deleted.
     used: bool,
+    /// Words that make a row of a bank statement a transfer with this account, when no IBAN
+    /// shows it.
+    #[sqlx(try_from = "String")]
+    #[schema(value_type = Vec<String>)]
+    keywords: Keywords,
     version: i64,
 }
 
@@ -73,6 +79,8 @@ pub struct AccountChange {
     archived: Option<bool>,
     /// An empty text removes the number.
     bank_number: Option<String>,
+    /// All its keywords, which replace the ones it has.
+    keywords: Option<Vec<String>>,
 }
 
 /// A value update of a tracking account: either the value at the end of the date, whose
@@ -100,8 +108,10 @@ pub struct ValueUpdateChange {
     note: Option<String>,
 }
 
-const SELECT: &str =
-    "SELECT a.id, a.name, a.currency, a.type, a.archived, a.version, a.bank_number,
+const SELECT: &str = concat!(
+    "SELECT a.id, a.name, a.currency, a.type, a.archived, a.version, a.bank_number, ",
+    keywords::of_account!(),
+    " AS keywords,
         o.amount AS opening_balance, o.date AS opening_date,
         (SELECT sum(amount) FROM transactions WHERE account_id = a.id) AS balance,
         (SELECT count(*) FROM transactions WHERE account_id = a.id) > 1 AS used
@@ -109,7 +119,8 @@ const SELECT: &str =
     JOIN transactions o ON o.account_id = a.id
     JOIN transaction_lines l ON l.transaction_id = o.id AND l.kind = 'opening'
     WHERE ?1 IS NULL OR a.id = ?1
-    ORDER BY a.name_key";
+    ORDER BY a.name_key"
+);
 
 async fn find(db: &Db, id: i64) -> ApiResult<Account> {
     sqlx::query_as(SELECT)
@@ -181,8 +192,16 @@ pub async fn change_account(
 ) -> ApiResult<axum::Json<Account>> {
     let name = input.name.as_deref().map(text::name).transpose()?;
     let (shown, key) = name.map(|n| (n.shown, n.key)).unzip();
+    let words = input
+        .keywords
+        .as_deref()
+        .map(|list| keywords::clean(list, "account"))
+        .transpose()?;
     let mut tx = db.write().await?;
     claim(&mut tx, Table::Accounts, id, version).await?;
+    if let Some(words) = &words {
+        keywords::replace(&mut tx, Owner::Account(id), words).await?;
+    }
     let current: Account = sqlx::query_as(SELECT).bind(id).fetch_one(&mut *tx).await?;
     if current.used {
         for (field, changed) in [

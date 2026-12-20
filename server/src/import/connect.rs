@@ -11,11 +11,14 @@ use super::file::{self, Column, Kind, Row};
 use super::mt940::{Entry, Statement};
 use crate::accounts::AccountType;
 use crate::bank_number;
+use crate::categories::CategoryType;
 use crate::date::Day;
+use crate::keywords::{Gives, Matchers};
 use crate::ledger::{Reason, transfer_allows_category};
 use crate::money::{Amount, Currency};
 
-/// The category of rows that history does not explain.
+/// The category into which earlier versions put rows that history did not explain. Learning
+/// skips it, so that those rows do not teach the next import.
 pub const TO_SORT: &str = "To sort";
 /// The two sides of a transfer are at most this many days apart.
 pub const TRANSFER_DAYS: i64 = 5;
@@ -63,6 +66,8 @@ struct Draft {
     group: Option<String>,
     /// The other side was not in the file and is added after this row.
     add_side: bool,
+    /// The keyword that decided the row, and the category it gives, if not a transfer.
+    keyword: Option<(String, Option<(&'static str, String)>)>,
 }
 
 /// The shown form of a statement's number and the key it is compared by. Some banks write the
@@ -178,6 +183,10 @@ pub async fn connect(
         }
     }
     info.missing.retain(|m| m.rows > 0);
+    let matchers = Matchers::load(conn).await?;
+    for draft in &mut drafts {
+        sort_by_keyword(draft, &accounts, &matchers);
+    }
     let mut closings: Vec<(i64, (Day, usize, Amount))> = closings.into_iter().collect();
     closings.sort_by_key(|(_, (_, position, _))| *position);
     info.closings = closings
@@ -203,6 +212,7 @@ pub async fn connect(
             (None, None) => String::new(),
         };
         let money_in = draft.parsed.is_some_and(Amount::is_positive);
+        let mut sort_later = false;
         let (kind, category) = if draft.group.is_some() {
             let (own, other) = (
                 draft.account.expect("a transfer side has an account"),
@@ -227,10 +237,13 @@ pub async fn connect(
             (Kind::of_reason(reason).name(), String::new())
         } else {
             let stem = draft.payee.as_deref().map(stem).unwrap_or_default();
-            match learned.get(&(stem, money_in)) {
+            let by_keyword = draft.keyword.as_ref().and_then(|(_, gives)| gives.as_ref());
+            match by_keyword.or_else(|| learned.get(&(stem, money_in))) {
                 Some((kind, category)) => (*kind, category.clone()),
-                None if money_in => ("income", TO_SORT.to_owned()),
-                None => ("expense", TO_SORT.to_owned()),
+                None => {
+                    sort_later = true;
+                    (if money_in { "income" } else { "expense" }, String::new())
+                }
             }
         };
         let group = draft.group.clone().unwrap_or_default();
@@ -251,6 +264,10 @@ pub async fn connect(
             group.clone(),
         ];
         let mut row = file::parse(draft.line, values);
+        if sort_later {
+            row.sort_later();
+        }
+        row.keyword = draft.keyword.as_ref().map(|(keyword, _)| keyword.clone());
         row.bank_number = draft.number.clone();
         for error in &draft.errors {
             row.error(Column::Account, error.clone());
@@ -309,7 +326,45 @@ fn draft(
         errors: errors.to_vec(),
         group: None,
         add_side: false,
+        keyword: None,
     }
+}
+
+/// Lets the keywords decide a row of an on-budget account that no IBAN made a transfer: the
+/// longest keyword gives a category, or makes it a transfer with another account.
+fn sort_by_keyword(draft: &mut Draft, accounts: &[Account], matchers: &Matchers) {
+    let Some(own) = draft.account.map(|at| &accounts[at]) else {
+        return;
+    };
+    if draft.other.is_some() || own.r#type != AccountType::OnBudget {
+        return;
+    }
+    let money_in = draft.parsed.is_some_and(Amount::is_positive);
+    let Some(found) = matchers.find(
+        money_in,
+        own.id,
+        draft.payee.as_deref(),
+        draft.note.as_deref(),
+    ) else {
+        return;
+    };
+    let gives = match &found.gives {
+        Gives::Category { r#type, name } => {
+            let kind = match r#type {
+                CategoryType::Income => "income",
+                CategoryType::Expense => "expense",
+            };
+            Some((kind, name.clone()))
+        }
+        Gives::Account(id) => {
+            let Some(other) = accounts.iter().position(|a| a.id == *id) else {
+                return;
+            };
+            draft.other = Some(other);
+            None
+        }
+    };
+    draft.keyword = Some((found.keyword.clone(), gives));
 }
 
 /// Pairs the sides of transfers between own accounts, in line order: each side takes the

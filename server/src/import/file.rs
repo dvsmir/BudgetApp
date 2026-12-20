@@ -165,6 +165,11 @@ pub struct Row {
     pub added: bool,
     /// The file's own values, when a change on the Import page made them different.
     pub original: Option<[String; 9]>,
+    /// A row of a statement that neither keywords nor history sort: the user chooses its
+    /// category on the Import page.
+    pub to_sort: bool,
+    /// The keyword of a category or account that sorted a row of a statement.
+    pub keyword: Option<String>,
 }
 
 impl Row {
@@ -176,6 +181,17 @@ impl Row {
             .any(|e| e.column == column && e.message == message);
         if !known {
             self.errors.push(RowError { column, message });
+        }
+    }
+
+    /// Marks a row of a statement whose category is left to the user. Its missing category is
+    /// an error only once the check knows that the row is saved, so it loses the error of
+    /// parsing.
+    pub fn sort_later(&mut self) {
+        self.to_sort = true;
+        if self.category.is_none() {
+            self.errors
+                .retain(|e| !(e.column == Column::Category && e.message == ENTER_CATEGORY));
         }
     }
 
@@ -241,14 +257,14 @@ pub fn read(content: &str) -> Result<Vec<Row>, String> {
 
 /// Line numbers of records, which come in order. The reader counts empty lines before a record
 /// as part of it, so the line is that of its first character.
-struct Lines<'a> {
+pub(crate) struct Lines<'a> {
     text: &'a [u8],
     byte: usize,
     line: u64,
 }
 
 impl<'a> Lines<'a> {
-    fn new(text: &'a str) -> Self {
+    pub(crate) fn new(text: &'a str) -> Self {
         Self {
             text: text.as_bytes(),
             byte: 0,
@@ -256,7 +272,7 @@ impl<'a> Lines<'a> {
         }
     }
 
-    fn at(&mut self, byte: u64) -> u64 {
+    pub(crate) fn at(&mut self, byte: u64) -> u64 {
         let mut start = usize::try_from(byte)
             .unwrap_or(usize::MAX)
             .min(self.text.len());
@@ -274,7 +290,7 @@ impl<'a> Lines<'a> {
     }
 }
 
-fn describe(error: csv::Error) -> String {
+pub(crate) fn describe(error: csv::Error) -> String {
     match error.position() {
         Some(position) => format!("Line {} cannot be read: {error}.", position.line()),
         None => format!("The file cannot be read: {error}."),
@@ -282,7 +298,7 @@ fn describe(error: csv::Error) -> String {
 }
 
 /// An empty line, or a line of only commas as spreadsheets write them.
-fn blank(record: &csv::StringRecord) -> bool {
+pub(crate) fn blank(record: &csv::StringRecord) -> bool {
     record.iter().all(|value| value.trim().is_empty())
 }
 
@@ -316,6 +332,8 @@ fn columns(header: &csv::StringRecord) -> Result<Vec<Column>, String> {
 }
 
 /// Checks the values of one row on their own.
+const ENTER_CATEGORY: &str = "Enter a category.";
+
 pub fn parse(line: u64, values: [String; 9]) -> Row {
     let raw = values.clone();
     let value = |column: Column| raw[column as usize].trim().to_owned();
@@ -335,6 +353,8 @@ pub fn parse(line: u64, values: [String; 9]) -> Row {
         bank_number: None,
         added: false,
         original: None,
+        to_sort: false,
+        keyword: None,
     };
 
     let date = value(Column::Date);
@@ -435,7 +455,7 @@ fn type_rules(row: &mut Row, kind: Kind) {
         }
     }
     if kind.is_line() && row.category.is_none() && row.value(Column::Category).trim().is_empty() {
-        row.error(Column::Category, "Enter a category.");
+        row.error(Column::Category, ENTER_CATEGORY);
     }
     if !row.tags.is_empty() && !matches!(kind, Kind::Expense | Kind::Refund) {
         row.error(Column::Tags, "Only expenses and refunds have tags.");
@@ -598,6 +618,22 @@ mod tests {
             .iter()
             .map(|e| (e.column.name(), e.message.as_str()))
             .collect()
+    }
+
+    #[test]
+    fn a_row_to_sort_waits_for_its_category() {
+        let mut rows = rows(
+            "2026-03-02,Joint EUR,-42.10,expense,,Albert Heijn,,,\n\
+             2026-13-03,Joint EUR,-1.10,expense,,Bakery,,,\n",
+        );
+        assert_eq!(errors(&rows[0]), [("Category", "Enter a category.")]);
+        rows[0].sort_later();
+        assert!(rows[0].to_sort);
+        assert!(rows[0].errors.is_empty(), "{:?}", rows[0].errors);
+        // Other errors stay.
+        rows[1].sort_later();
+        assert_eq!(errors(&rows[1]).len(), 1, "{:?}", rows[1].errors);
+        assert_ne!(errors(&rows[1])[0].1, "Enter a category.");
     }
 
     #[test]

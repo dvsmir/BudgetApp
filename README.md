@@ -24,8 +24,8 @@ converted. Every total, budget and graph is shown per currency.
   and an import can be undone as a whole.
 - **MT940 from ABN AMRO.** Bank statements are imported as they are. Accounts are found by their
   bank account number, categories are learned from earlier transactions with the same payee, and
-  transfers between your own accounts are found by IBAN. What history does not explain is put in
-  "To sort", and can be sorted on the Import page before importing: choosing a category for one row
+  transfers between your own accounts are found by IBAN. What history does not explain gets no
+  category, and is sorted on the Import page before importing: choosing a category for one row
   offers it for the other rows of the same payee.
 - **Users.** Each person logs in with a name and a password. Users are created with a command in the
   container, and there is no sign-up page. Everyone sees and changes the same data.
