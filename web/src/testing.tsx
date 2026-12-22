@@ -14,6 +14,8 @@ import type {
   Dashboard,
   Entry,
   Import,
+  Repaid,
+  Series,
   Source,
   Tag,
   Transfer,
@@ -128,7 +130,8 @@ export function account(
   archived = false,
 ): Account {
   const amounts = { openingBalance: "0.00", openingDate: "2026-01-01", balance };
-  return { id, name, currency, type, ...amounts, archived, used: true, keywords: [], version: 1 };
+  const rest = { repayments: false, used: true, keywords: [], version: 1 };
+  return { id, name, currency, type, ...amounts, archived, ...rest };
 }
 
 /** A category that nothing uses, without keywords. */
@@ -165,18 +168,32 @@ export function inCurrency(
 const cents = (amount: string) => Math.round(Number(amount) * 100);
 const text = (cents: number) => (cents / 100).toFixed(2);
 
-/** Income or costs of a category or an account, by month from 1 to 12. */
+/** Income or costs of a category, by month from 1 to 12. */
 export function source(
-  from: { categoryId?: number; accountId?: number },
+  categoryId: number,
   months: Record<number, string>,
   average = "0.00",
 ): Source {
-  const all = Array.from({ length: 12 }, (_, index) => months[index + 1] ?? "0.00");
-  const total = text(all.reduce((sum, amount) => sum + cents(amount), 0));
-  return { ...from, months: all, total, average };
+  return { categoryId, ...series(months, average) };
 }
 
-type Flows = Partial<Record<"income" | "costs" | "exchange" | "opened", string>>;
+/** Repayments to an account, by month from 1 to 12. */
+export function repaid(
+  accountId: number,
+  months: Record<number, string>,
+  average = "0.00",
+): Repaid {
+  return { accountId, ...series(months, average) };
+}
+
+function series(months: Record<number, string>, average: string): Series {
+  const all = Array.from({ length: 12 }, (_, index) => months[index + 1] ?? "0.00");
+  const total = text(all.reduce((sum, amount) => sum + cents(amount), 0));
+  return { months: all, total, average };
+}
+
+const FLOWS = ["income", "costs", "repayments", "transfers", "opened"] as const;
+type Flows = Partial<Record<(typeof FLOWS)[number], string>>;
 
 /**
  * A currency in a year. The service calculates balance, change and funds, and the sums of the
@@ -192,21 +209,30 @@ export function currencyYear(
     months?: Record<number, Flows>;
     income?: Source[];
     costs?: Source[];
+    repayments?: Repaid[];
   },
 ): CurrencyYear {
   const year = given.year ?? 2026;
   const started = given.started ?? 12;
   let funds = cents(given.start ?? "0.00");
-  const total = { income: 0, costs: 0, balance: 0, exchange: 0, opened: 0, change: 0 };
+  const total = {
+    income: 0,
+    costs: 0,
+    repayments: 0,
+    balance: 0,
+    transfers: 0,
+    opened: 0,
+    change: 0,
+  };
   const months = Array.from({ length: 12 }, (_, index) => {
     const flows = given.months?.[index + 1] ?? {};
-    const [income, costs, exchange, opened] = (
-      ["income", "costs", "exchange", "opened"] as const
-    ).map((name) => cents(flows[name] ?? "0.00")) as [number, number, number, number];
-    const balance = income - costs;
-    const change = balance + exchange + opened;
+    const [income, costs, repayments, transfers, opened] = FLOWS.map((name) =>
+      cents(flows[name] ?? "0.00"),
+    ) as [number, number, number, number, number];
+    const balance = income - costs - repayments;
+    const change = balance + transfers + opened;
     funds += change;
-    const amounts = { income, costs, balance, exchange, opened, change };
+    const amounts = { income, costs, repayments, balance, transfers, opened, change };
     for (const [name, value] of Object.entries(amounts)) {
       total[name as keyof typeof total] += value;
     }
@@ -218,7 +244,7 @@ export function currencyYear(
       funds: text(funds),
     } as CurrencyYear["months"][number];
   });
-  const sum = (sources: Source[]) => {
+  const sum = (sources: Series[]) => {
     const months = Array.from({ length: 12 }, (_, index) =>
       text(sources.reduce((sum, source) => sum + cents(source.months[index]!), 0)),
     );
@@ -240,6 +266,8 @@ export function currencyYear(
     costs: given.costs ?? [],
     incomeSum: sum(given.income ?? []),
     costsSum: sum(given.costs ?? []),
+    repayments: given.repayments ?? [],
+    repaymentsSum: sum(given.repayments ?? []),
   };
 }
 

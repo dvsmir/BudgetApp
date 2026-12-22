@@ -355,3 +355,55 @@ async fn two_accounts_saved_at_once_cannot_share_a_number() {
     );
     assert_eq!(app.get("/accounts").await.as_array().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn regular_repayments_of_a_tracking_account() {
+    let app = App::new().await;
+    let body = |kind: &str, repayments: bool| {
+        json!({
+            "name": format!("New {kind}"), "currency": "EUR", "type": kind,
+            "openingBalance": "0", "openingDate": "2026-01-01", "repayments": repayments,
+        })
+    };
+    // Off unless asked for.
+    let loan = app.account("Loan", "EUR", "tracking", "-1000").await;
+    assert_eq!(app.find_account(loan).await["repayments"], false);
+    let made = app.post("/accounts", body("tracking", true)).await;
+    assert_eq!(made["repayments"], true);
+
+    let path = format!("/accounts/{loan}?version=1");
+    let on = app.ok("PATCH", &path, json!({ "repayments": true })).await;
+    assert_eq!(
+        (&on["repayments"], &on["balance"]),
+        (&json!(true), &json!("-1000.00"))
+    );
+    // Another change leaves it.
+    let path = format!("/accounts/{loan}?version=2");
+    let named = app
+        .ok("PATCH", &path, json!({ "name": "Car credit" }))
+        .await;
+    assert_eq!(named["repayments"], true);
+
+    // An on-budget account cannot have it.
+    let main = app.account("Main", "EUR", "onBudget", "0").await;
+    let expected = (422, "invalid".to_owned(), "repayments".to_owned());
+    let refused = app
+        .refused("POST", "/accounts", body("onBudget", true))
+        .await;
+    assert_eq!(refused, expected);
+    let path = format!("/accounts/{main}?version=1");
+    let refused = app
+        .refused("PATCH", &path, json!({ "repayments": true }))
+        .await;
+    assert_eq!(refused, expected);
+    app.post("/accounts", body("onBudget", false)).await;
+
+    // It goes when the type changes.
+    let path = format!("/accounts/{loan}?version=3");
+    let changed = app.ok("PATCH", &path, json!({ "type": "onBudget" })).await;
+    assert_eq!(changed["repayments"], false);
+    let path = format!("/accounts/{loan}?version=4");
+    let back = app.ok("PATCH", &path, json!({ "type": "tracking" })).await;
+    assert_eq!(back["repayments"], false);
+    app.check().await;
+}

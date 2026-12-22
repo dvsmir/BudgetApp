@@ -296,6 +296,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn existing_accounts_have_no_repayments() {
+        let dir = tempfile::tempdir().unwrap();
+        let earlier: Vec<_> = MIGRATIONS
+            .iter()
+            .filter(|m| m.version < 8)
+            .cloned()
+            .collect();
+        let db = Db::open_with(dir.path(), &Migrator::with_migrations(earlier))
+            .await
+            .unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO accounts (name, name_key, currency, type)
+                 VALUES ('Main', 'main', 'EUR', 'onBudget'), ('Loan', 'loan', 'EUR', 'tracking');",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = Db::open(dir.path()).await.unwrap();
+        assert_eq!(backup::copies(dir.path()).unwrap().len(), 1);
+        let on: Vec<bool> = sqlx::query_scalar("SELECT repayments FROM accounts")
+            .fetch_all(db.reader())
+            .await
+            .unwrap();
+        assert_eq!(on, [false, false]);
+    }
+
+    #[tokio::test]
     async fn an_upgrade_makes_a_backup_first() {
         let dir = tempfile::tempdir().unwrap();
         let old = Migrator::with_migrations(MIGRATIONS.iter().take(1).cloned().collect());

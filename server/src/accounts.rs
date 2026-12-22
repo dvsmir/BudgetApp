@@ -42,6 +42,9 @@ pub struct Account {
     /// The opening balance and all entries together.
     balance: Amount,
     archived: bool,
+    /// Whether money paid to it is a regular repayment, such as to a mortgage. Only for a
+    /// tracking account.
+    repayments: bool,
     /// Whether it has entries besides the opening balance. Then its currency and type are fixed,
     /// and it can be archived but not deleted.
     used: bool,
@@ -65,6 +68,10 @@ pub struct NewAccount {
     #[serde(default)]
     #[schema(required = false)]
     pub bank_number: Option<String>,
+    /// Whether money paid to it is a regular repayment. Only for a tracking account.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub repayments: bool,
 }
 
 /// The fields to change.
@@ -79,6 +86,8 @@ pub struct AccountChange {
     archived: Option<bool>,
     /// An empty text removes the number.
     bank_number: Option<String>,
+    /// An account that becomes on-budget loses it.
+    repayments: Option<bool>,
     /// All its keywords, which replace the ones it has.
     keywords: Option<Vec<String>>,
 }
@@ -109,7 +118,8 @@ pub struct ValueUpdateChange {
 }
 
 const SELECT: &str = concat!(
-    "SELECT a.id, a.name, a.currency, a.type, a.archived, a.version, a.bank_number, ",
+    "SELECT a.id, a.name, a.currency, a.type, a.archived, a.version, a.bank_number,
+         a.repayments, ",
     keywords::of_account!(),
     " AS keywords,
         o.amount AS opening_balance, o.date AS opening_date,
@@ -158,16 +168,32 @@ pub async fn add_account(
     Ok((StatusCode::CREATED, axum::Json(find(&db, id).await?)))
 }
 
+/// Whether an account of a type has regular repayments: as asked, or else as it has. An on-budget
+/// account never has them.
+fn repayments(r#type: AccountType, asked: Option<bool>, has: bool) -> ApiResult<bool> {
+    match r#type {
+        AccountType::Tracking => Ok(asked.unwrap_or(has)),
+        AccountType::OnBudget if asked == Some(true) => Err(ApiError::invalid(
+            "repayments",
+            "Only a tracking account has regular repayments.",
+        )),
+        AccountType::OnBudget => Ok(false),
+    }
+}
+
 /// Adds an account with its number and its opening balance, which the user records.
 pub async fn insert(conn: &mut SqliteConnection, user: i64, input: &NewAccount) -> ApiResult<i64> {
     let name = text::name(&input.name)?;
+    let repayments = repayments(input.r#type, Some(input.repayments), false)?;
     let id: i64 = sqlx::query_scalar(
-        "INSERT INTO accounts (name, name_key, currency, type) VALUES (?, ?, ?, ?) RETURNING id",
+        "INSERT INTO accounts (name, name_key, currency, type, repayments)
+         VALUES (?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(name.shown)
     .bind(name.key)
     .bind(input.currency)
     .bind(input.r#type)
+    .bind(repayments)
     .fetch_one(&mut *conn)
     .await
     .map_err(name_taken)?;
@@ -218,17 +244,20 @@ pub async fn change_account(
             }
         }
     }
+    let r#type = input.r#type.unwrap_or(current.r#type);
+    let repayments = repayments(r#type, input.repayments, current.repayments)?;
     sqlx::query(
         "UPDATE accounts SET name = coalesce(?, name), name_key = coalesce(?, name_key),
-             currency = coalesce(?, currency), type = coalesce(?, type),
-             archived = coalesce(?, archived)
+             currency = coalesce(?, currency), type = ?,
+             archived = coalesce(?, archived), repayments = ?
          WHERE id = ?",
     )
     .bind(shown)
     .bind(key)
     .bind(input.currency)
-    .bind(input.r#type)
+    .bind(r#type)
     .bind(input.archived)
+    .bind(repayments)
     .bind(id)
     .execute(&mut *tx)
     .await

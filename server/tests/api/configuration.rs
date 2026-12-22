@@ -6,7 +6,8 @@ use crate::budget::assign;
 use crate::keywords::{account_named, category_named, give};
 use crate::support::{App, id};
 
-pub const HEADER: &str = "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number\n";
+pub const HEADER: &str =
+    "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments\n";
 
 async fn load(app: &App, content: &str, apply: bool) -> Value {
     let body = json!({ "content": content, "apply": apply });
@@ -62,6 +63,7 @@ async fn everything(app: &App) -> Value {
                 a["bankNumber"],
                 a["keywords"],
                 a["balance"],
+                a["repayments"],
             ])
         })
         .collect();
@@ -107,7 +109,7 @@ async fn an_empty_app() {
     content.push_str(
         "income,Salary,,ACME,,,,\nincome,Interest,,,,,,\nincome,Gifts,,,,,,\n\
          account,Joint EUR,,,EUR,120.00,2024-12-02,NL91 ABNA 0417 1643 00\n\
-         tracking,Loan,,BANK,usd,-5000,2024-12-03,\n",
+         tracking,Loan,,BANK,usd,-5000,2024-12-03,,Yes\n",
     );
     let checked = load(&app, &content, false).await;
     assert_eq!(checked, answer([4, 19, 2], 0, false));
@@ -139,7 +141,8 @@ async fn an_empty_app() {
                 "2024-12-02",
                 "NL91ABNA0417164300",
                 [],
-                "120.00"
+                "120.00",
+                false
             ],
             [
                 "tracking",
@@ -149,7 +152,8 @@ async fn an_empty_app() {
                 "2024-12-03",
                 null,
                 ["BANK"],
-                "-5000.00"
+                "-5000.00",
+                true
             ],
         ])
     );
@@ -286,7 +290,8 @@ async fn an_existing_account_gets_only_keywords_and_a_number() {
             "2026-01-01",
             "NL91ABNA0417164300",
             ["ICS"],
-            "120.00"
+            "120.00",
+            false
         ]])
     );
     assert_eq!(account_named(&app, "Joint EUR").await["version"], 2);
@@ -299,6 +304,52 @@ async fn an_existing_account_gets_only_keywords_and_a_number() {
     let account = account_named(&app, "Joint EUR").await;
     assert_eq!(account["bankNumber"], Value::Null);
     assert_eq!(account["keywords"], json!(["ICS"]));
+    app.check().await;
+}
+
+#[tokio::test]
+async fn regular_repayments_of_an_existing_account() {
+    let app = App::new().await;
+    app.account("Mortgage", "EUR", "tracking", "-120000").await;
+    app.account("Joint EUR", "EUR", "onBudget", "0").await;
+    let repaid = async |expected: bool, version: i64| {
+        let account = account_named(&app, "Mortgage").await;
+        assert_eq!(account["repayments"], expected);
+        assert_eq!(account["version"], version);
+        assert_eq!(account["balance"], "-120000.00");
+    };
+    let on = "Type,Name,Repayments\ntracking,Mortgage,yes\naccount,Joint EUR,\n";
+    assert_eq!(load(&app, on, false).await, answer([0, 0, 0], 1, false));
+    repaid(false, 1).await;
+    assert_eq!(load(&app, on, true).await, answer([0, 0, 0], 1, true));
+    repaid(true, 2).await;
+    assert_eq!(load(&app, on, true).await, answer([0, 0, 0], 0, true));
+
+    // Without the column it stays, and with an empty cell it goes.
+    let without = "Type,Name\ntracking,Mortgage\n";
+    assert_eq!(load(&app, without, true).await, answer([0, 0, 0], 0, true));
+    repaid(true, 2).await;
+    let off = "Type,Name,Repayments\ntracking,Mortgage,\n";
+    assert_eq!(load(&app, off, true).await, answer([0, 0, 0], 1, true));
+    repaid(false, 3).await;
+
+    // Other types cannot have it, and then nothing is loaded.
+    for (row, message) in [
+        (
+            "account,Joint EUR,yes",
+            "Only tracking accounts have repayments.",
+        ),
+        ("expense,Food,yes", "Only accounts have repayments."),
+    ] {
+        let content = format!("Type,Name,Repayments\ntracking,Mortgage,yes\n{row}\n");
+        let answer = load(&app, &content, true).await;
+        assert_eq!(answer["applied"], false);
+        assert_eq!(
+            answer["errors"],
+            json!([{ "line": 3, "column": "Repayments", "message": message }])
+        );
+    }
+    repaid(false, 3).await;
     app.check().await;
 }
 
@@ -416,6 +467,7 @@ async fn set_up_another_app() {
     for (name, currency, kind, opening) in [
         ("Карта", "RUB", "onBudget", "1000.50"),
         ("House", "EUR", "tracking", "300000"),
+        ("Mortgage", "EUR", "tracking", "-120000"),
         ("Credit card", "USD", "onBudget", "-627.04"),
     ] {
         app.account(name, currency, kind, opening).await;
@@ -424,26 +476,30 @@ async fn set_up_another_app() {
     let body = json!({ "bankNumber": "nl91 abna 0417 1643 00", "keywords": ["ICS", "CARD"] });
     change(&app, "accounts", &card, body).await;
 
+    let mortgage = account_named(&app, "Mortgage").await;
+    change(&app, "accounts", &mortgage, json!({ "repayments": true })).await;
+
     let file = saved(&app).await;
     assert_eq!(
         file,
         format!(
             "{HEADER}\
-             expense,Repairs,Home,,,,,\n\
-             expense,Bakery,\"Food, drinks\",,,,,\n\
+             expense,Repairs,Home,,,,,,\n\
+             expense,Bakery,\"Food, drinks\",,,,,,\n\
              expense,Groceries,\"Food, drinks\",\
-             \"ALBERT HEIJN; \"\"QUOTED\"\", WITH COMMA; продукты\",,,,\n\
-             expense,\"Loose \"\"ends\"\"\",,,,,,\n\
-             expense,Another,,,,,,\n\
-             income,Bakery,,,,,,\n\
-             income,Salary,,ACME,,,,\n\
-             account,Credit card,,ICS; CARD,USD,-627.04,2026-01-01,NL91ABNA0417164300\n\
-             tracking,House,,,EUR,300000.00,2026-01-01,\n\
-             account,Карта,,,RUB,1000.50,2026-01-01,\n"
+             \"ALBERT HEIJN; \"\"QUOTED\"\", WITH COMMA; продукты\",,,,,\n\
+             expense,\"Loose \"\"ends\"\"\",,,,,,,\n\
+             expense,Another,,,,,,,\n\
+             income,Bakery,,,,,,,\n\
+             income,Salary,,ACME,,,,,\n\
+             account,Credit card,,ICS; CARD,USD,-627.04,2026-01-01,NL91ABNA0417164300,\n\
+             tracking,House,,,EUR,300000.00,2026-01-01,,\n\
+             tracking,Mortgage,,,EUR,-120000.00,2026-01-01,,yes\n\
+             account,Карта,,,RUB,1000.50,2026-01-01,,\n"
         )
     );
     let other = App::new().await;
-    assert_eq!(load(&other, &file, true).await, answer([2, 7, 3], 0, true));
+    assert_eq!(load(&other, &file, true).await, answer([2, 7, 4], 0, true));
     assert_eq!(everything(&other).await, everything(&app).await);
     assert_eq!(saved(&other).await, file);
     other.check().await;
@@ -471,8 +527,8 @@ async fn the_example_of_the_docs_loads() {
         .expect("an example file in docs/configuration.md");
     let app = App::new().await;
     // As many as the text above the example says.
-    assert!(document.contains("3 groups, 7 categories and 3 accounts"));
-    assert_eq!(load(&app, example, true).await, answer([3, 7, 3], 0, true));
+    assert!(document.contains("3 groups, 7 categories and 4 accounts"));
+    assert_eq!(load(&app, example, true).await, answer([3, 7, 4], 0, true));
     // Saved again, it is the same file.
     assert_eq!(saved(&app).await, example);
     app.check().await;

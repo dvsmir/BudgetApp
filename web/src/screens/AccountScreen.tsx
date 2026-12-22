@@ -345,6 +345,7 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
   const [opening, setOpening] = useState(base?.openingBalance ?? "");
   const [openingDate, setOpeningDate] = useState(base?.openingDate ?? today());
   const [bankNumber, setBankNumber] = useState(base?.bankNumber ?? "");
+  const [repayments, setRepayments] = useState(base?.repayments ?? false);
   const [keywords, setKeywords] = useState((base?.keywords ?? []).join("\n"));
   const parsed = parseAmount(opening, true);
   const fixed = account?.used ?? false;
@@ -352,7 +353,15 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
   const at = base && { path: { id: base.id }, query: { version: base.version } };
   const save = useChange(
     (openingBalance: string) => {
-      const body = { name, currency, type, openingBalance, openingDate, bankNumber };
+      const body = {
+        name,
+        currency,
+        type,
+        openingBalance,
+        openingDate,
+        bankNumber,
+        repayments: type === "tracking" && repayments,
+      };
       return at
         ? call(
             client.PATCH("/api/v1/accounts/{id}", {
@@ -431,6 +440,23 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
       </div>
       {fixed && (
         <p className="hint">Type and currency are fixed because the account has transactions.</p>
+      )}
+      {type === "tracking" && (
+        <div className="field">
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={repayments}
+              aria-describedby="repayments-hint"
+              onChange={(event) => setRepayments(event.target.checked)}
+            />
+            Regular repayments
+          </label>
+          <p className="hint" id="repayments-hint">
+            For a debt with a fixed payment, such as a mortgage or a car credit. The dashboard takes
+            what you pay to this account from the balance of the month.
+          </p>
+        </div>
       )}
       <div className="pair">
         <AmountField

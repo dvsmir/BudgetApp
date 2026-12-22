@@ -7,7 +7,6 @@ import type {
   Investments,
   MonthRow,
   Series,
-  Source,
 } from "../api";
 import { type Lists, nameOf, useDashboard, useLists } from "../data";
 import { currentMonth, formatMonth, shortMonth } from "../dates";
@@ -23,13 +22,22 @@ import {
 import { Loading } from "../ui";
 import { FundsGraph } from "./FundsGraph";
 
-const COLUMNS = ["income", "costs", "balance", "exchange", "opened", "funds"] as const;
+const COLUMNS = [
+  "income",
+  "costs",
+  "repayments",
+  "balance",
+  "transfers",
+  "opened",
+  "funds",
+] as const;
 type Column = (typeof COLUMNS)[number];
 const TITLES: Record<Column, string> = {
   income: "Income",
   costs: "Costs",
+  repayments: "Repayments",
   balance: "Balance",
-  exchange: "Exchange",
+  transfers: "Transfers",
   opened: "Opened",
   funds: "Funds",
 };
@@ -137,6 +145,18 @@ export function DashboardScreen() {
               chosen={chosen}
               period={chosen === null ? String(year) : formatMonth(monthOf(year, chosen), "name")}
             />
+            {currencies.some((c) => c.repayments.length > 0) && (
+              <Sources
+                title="Repayments"
+                which="repayments"
+                currencies={currencies}
+                lists={lists}
+                chosen={chosen}
+                period={
+                  chosen === null ? String(year) : formatMonth(monthOf(year, chosen), "name")
+                }
+              />
+            )}
           </div>
         </>
       )}
@@ -215,13 +235,13 @@ function Now(props: { lists: Lists; now: Dashboard["now"] }) {
   );
 }
 
-/** An amount of the table. Costs are shown as money that went out. */
+/** An amount of the table. Costs and repayments are shown as money that went out. */
 function Cell(props: { amount: string; currency: CurrencyYear["currency"]; column: Column }) {
   const { amount, currency, column } = props;
   if (isZero(amount) && column !== "funds") {
     return <span className="money nil">·</span>;
   }
-  const shown = column === "costs" ? negated(amount) : amount;
+  const shown = column === "costs" || column === "repayments" ? negated(amount) : amount;
   return <span className="money">{formatShown(shown, currency)}</span>;
 }
 
@@ -231,11 +251,12 @@ function YearTable(props: {
   onChoose: (month: number | null) => void;
 }) {
   const { currencies } = props;
-  // The column for opened accounts only exists in years in which one was opened with money.
+  // Repayments and opened accounts only have a column in years that have them.
+  const has = (column: "repayments" | "opened") =>
+    currencies.some((c) => c.months.some((month) => !isZero(month[column])));
+  const repayments = has("repayments");
   const columns = COLUMNS.filter(
-    (column) =>
-      column !== "opened" ||
-      currencies.some((c) => c.months.some((month) => !isZero(month.opened))),
+    (column) => (column !== "repayments" && column !== "opened") || has(column),
   );
   const months = currencies[0]!.months;
   const cells = (
@@ -322,9 +343,12 @@ function YearTable(props: {
         </table>
       </div>
       <p className="hint">
-        Costs include money moved to debts and assets, such as a mortgage payment, so they can be
-        more than the spending on the Transactions page. Exchange is money moved between your own
-        accounts, also into another currency.
+        {repayments
+          ? "Balance is income without costs and repayments: what is left of the month. Repayments are what you paid to accounts with regular repayments. "
+          : "Balance is income without costs. "}
+        Transfers are neither income nor costs. The column shows what {repayments && "the other "}
+        {repayments ? "transfers" : "they"} changed the funds by: money moved to or from debts and
+        assets, and money exchanged into another currency.
       </p>
     </section>
   );
@@ -398,10 +422,10 @@ function InvestmentTable(props: { year: number; investments: Investments[] }) {
   );
 }
 
-/** Income or costs by category, per currency, for the year or one month. */
+/** Income or costs by category, or repayments by account, per currency, for the year or one month. */
 function Sources(props: {
   title: string;
-  which: "income" | "costs";
+  which: "income" | "costs" | "repayments";
   currencies: CurrencyYear[];
   lists: Lists;
   chosen: number | null;
@@ -410,10 +434,6 @@ function Sources(props: {
   const { chosen } = props;
   const amountOf = (series: Series) => (chosen === null ? series.total : series.months[chosen]!);
   const shown = props.currencies.filter((c) => c[props.which].length > 0);
-  const name = (source: Source) =>
-    source.categoryId != null
-      ? nameOf(props.lists.categories, source.categoryId)
-      : nameOf(props.lists.accounts, source.accountId);
   return (
     <section className="panel" aria-labelledby={`sources-${props.which}`}>
       <h2 id={`sources-${props.which}`}>{props.title}</h2>
@@ -423,7 +443,18 @@ function Sources(props: {
         </p>
       )}
       {shown.map((year) => {
-        const sources = [...year[props.which]];
+        const sources =
+          props.which === "repayments"
+            ? year.repayments.map((s) => ({
+                ...s,
+                id: s.accountId,
+                name: nameOf(props.lists.accounts, s.accountId),
+              }))
+            : year[props.which].map((s) => ({
+                ...s,
+                id: s.categoryId,
+                name: nameOf(props.lists.categories, s.categoryId),
+              }));
         if (chosen !== null) {
           // Largest first. Those without an amount in this month stay at the end.
           sources.sort((a, b) => {
@@ -451,8 +482,8 @@ function Sources(props: {
                 const width =
                   isPositive(amount) && largest > 0 ? (Number(amount) / largest) * 100 : 0;
                 return (
-                  <tr key={`${source.categoryId}-${source.accountId}`}>
-                    <th scope="row">{name(source)}</th>
+                  <tr key={source.id}>
+                    <th scope="row">{source.name}</th>
                     <td className="bar">
                       {width > 0 && (
                         <span style={{ width: `${Math.max(width, 0.5).toFixed(1)}%` }} />

@@ -87,9 +87,10 @@ async fn run(seed: u64) {
             let account = m.app.account(&name, currency, kind, &text(opening)).await;
             let number = format!("70{}", m.accounts.len());
             let path = format!("/accounts/{account}?version=1");
-            m.app
-                .ok("PATCH", &path, json!({ "bankNumber": number }))
-                .await;
+            // The loans in euros and rubles have regular repayments.
+            let repayments = kind == "tracking" && index != 1;
+            let body = json!({ "bankNumber": number, "repayments": repayments });
+            m.app.ok("PATCH", &path, body).await;
             m.accounts.push(account);
             m.numbers.push(number);
             m.balances.push(opening);
@@ -794,16 +795,20 @@ impl Model {
             let mut running = 0;
             for (index, month) in year["months"].as_array().unwrap().iter().enumerate() {
                 let get = |column: &str| minor(&month[column]);
-                assert_eq!(get("balance"), get("income") - get("costs"));
+                assert_eq!(
+                    get("balance"),
+                    get("income") - get("costs") - get("repayments")
+                );
                 assert_eq!(
                     get("change"),
-                    get("balance") + get("exchange") + get("opened")
+                    get("balance") + get("transfers") + get("opened")
                 );
                 running += get("change");
                 assert_eq!(get("funds"), running, "{code} month {}", index + 1);
                 for (list, sum, column) in [
                     ("income", "incomeSum", "income"),
                     ("costs", "costsSum", "costs"),
+                    ("repayments", "repaymentsSum", "repayments"),
                 ] {
                     let sources = year[list].as_array().unwrap();
                     let listed: i64 = sources.iter().map(|s| minor(&s["months"][index])).sum();
@@ -812,6 +817,21 @@ impl Model {
                 }
             }
             assert_eq!(running, funds, "{code} funds at the end of the year");
+            let repaid: i64 = sqlx::query_scalar(
+                "SELECT coalesce(-sum(l.amount), 0) FROM transaction_lines l
+                 JOIN transactions t ON t.id = l.transaction_id
+                 JOIN accounts a ON a.id = t.account_id
+                 WHERE a.type = 'onBudget' AND a.currency = ? AND l.amount < 0
+                     AND t.date BETWEEN '2026-01-01' AND '2026-12-31'
+                     AND l.transfer_id IN (SELECT o.transfer_id FROM transaction_lines o
+                         JOIN transactions ot ON ot.id = o.transaction_id
+                         WHERE ot.account_id IN (SELECT id FROM accounts WHERE repayments))",
+            )
+            .bind(code)
+            .fetch_one(self.app.db.reader())
+            .await
+            .unwrap();
+            assert_eq!(year["total"]["repayments"], text(repaid), "{code}");
             assert_eq!(minor(&year["total"]["funds"]), funds);
         }
     }

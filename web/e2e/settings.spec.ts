@@ -9,14 +9,14 @@ const LIVING = ["Groceries", "Eating out", "Rent", "Energy", "Insurance", "Cloth
 
 /** A made-up configuration file, long enough that the sections do not fit on one screen. */
 const CONFIGURATION = [
-  "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number",
-  ...LIVING.map((name) => `expense,${name},Living,${name.toUpperCase()} SHOP; ${name} BV,,,,`),
-  "expense,Holidays,Fun,,,,,",
-  "expense,Gifts,,,,,,",
-  "income,Salary,,ACME,,,,",
-  "account,Joint EUR,,,EUR,1200.00,2024-12-02,NL91ABNA0417164300",
-  "account,Credit card,,ICS,EUR,-627.04,2024-12-02,",
-  "tracking,Savings,,,EUR,5000.00,2024-12-02,",
+  "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments",
+  ...LIVING.map((name) => `expense,${name},Living,${name.toUpperCase()} SHOP; ${name} BV,,,,,`),
+  "expense,Holidays,Fun,,,,,,",
+  "expense,Gifts,,,,,,,",
+  "income,Salary,,ACME,,,,,",
+  "account,Joint EUR,,,EUR,1200.00,2024-12-02,NL91ABNA0417164300,",
+  "account,Credit card,,ICS,EUR,-627.04,2024-12-02,,",
+  "tracking,Savings,,,EUR,5000.00,2024-12-02,,",
   "",
 ].join("\n");
 

@@ -1797,7 +1797,8 @@ summary {
   background: var(--income);
 }
 
-.sources[data-kind="costs"] .bar span {
+.sources[data-kind="costs"] .bar span,
+.sources[data-kind="repayments"] .bar span {
   background: var(--costs);
 }
 

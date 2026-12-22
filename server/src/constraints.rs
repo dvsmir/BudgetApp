@@ -104,6 +104,21 @@ async fn the_database_refuses_wrong_budget_data() {
 }
 
 #[tokio::test]
+async fn only_a_tracking_account_has_repayments() {
+    let (_dir, db) = database().await;
+    run(&db, "UPDATE accounts SET repayments = 1 WHERE id = 2")
+        .await
+        .unwrap();
+    for sql in [
+        "UPDATE accounts SET repayments = 1 WHERE id = 1",
+        "UPDATE accounts SET type = 'onBudget' WHERE id = 2",
+        "UPDATE accounts SET repayments = 2 WHERE id = 2",
+    ] {
+        assert!(run(&db, sql).await.is_err(), "{sql}");
+    }
+}
+
+#[tokio::test]
 async fn the_database_refuses_wrong_keywords() {
     let (_dir, db) = database().await;
     run(

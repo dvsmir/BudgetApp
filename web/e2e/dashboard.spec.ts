@@ -129,12 +129,12 @@ test("the household's year, with every amount", async ({ page }) => {
       "-€650.00 ₽60,000",
       "€5,680.00 ₽59,000",
     ]);
-    // The mortgage payment is a cost.
+    // The mortgage does not have regular repayments yet, so its payment is a transfer.
     expect(await row(page, "March")).toEqual([
       "· ·",
-      "-€780.00 ·",
-      "-€780.00 ·",
       "· ·",
+      "· ·",
+      "-€780.00 ·",
       "€4,900.00 ₽59,000",
     ]);
     expect(await row(page, "December")).toEqual([
@@ -146,9 +146,9 @@ test("the household's year, with every amount", async ({ page }) => {
     ]);
     expect(await row(page, "Total")).toEqual([
       "€3,000.00 · ·",
-      "-€1,417.40 -$500.00 -₽1,001",
-      "€1,582.60 -$500.00 -₽1,001",
-      "-€470.00 -$200.00 ₽60,000",
+      "-€637.40 -$500.00 -₽1,001",
+      "€2,362.60 -$500.00 -₽1,001",
+      "-€1,250.00 -$200.00 ₽60,000",
       "€4,812.60 $0.00 ₽59,000",
     ]);
     // The funds of the current month equal the funds now.
@@ -161,7 +161,7 @@ test("the household's year, with every amount", async ({ page }) => {
       "Income",
       "Costs",
       "Balance",
-      "Exchange",
+      "Transfers",
       "Funds",
     ]);
     // Elsewhere, the payment to the mortgage is not spending.
@@ -170,17 +170,52 @@ test("the household's year, with every amount", async ({ page }) => {
   });
 
   await test.step("2026 by category", async () => {
-    expect(await listed(page, "costs", "EUR")).toEqual([
-      "Mortgage | €780.00 | €65.00",
-      "Groceries | €637.40 | €53.12",
-    ]);
+    expect(await listed(page, "costs", "EUR")).toEqual(["Groceries | €637.40 | €53.12"]);
     expect(await listed(page, "costs", "USD")).toEqual(["Trip | $500.00 | $41.67"]);
     expect(await listed(page, "costs", "RUB")).toEqual(["Groceries | ₽1,001 | ₽83"]);
     expect(await listed(page, "income", "EUR")).toEqual(["Salary | €3,000.00 | €250.00"]);
     await page.getByRole("button", { name: "Jan", exact: true }).click();
     await expect
       .poll(() => listed(page, "costs", "EUR"))
-      .toEqual(["Groceries | €550.00 | €53.12", "Mortgage | · | €65.00"]);
+      .toEqual(["Groceries | €550.00 | €53.12"]);
+  });
+
+  await test.step("regular repayments of the mortgage", async () => {
+    await page.getByRole("region", { name: "Debts now" }).getByRole("link").click();
+    await page.getByRole("checkbox", { name: "Regular repayments" }).check();
+    if (process.env.SHOTS) {
+      await page.screenshot({ path: `${process.env.SHOTS}/mortgage.png`, fullPage: true });
+    }
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page).toHaveURL(/settings/);
+    await page.getByRole("link", { name: "Dashboard" }).click();
+    await expect(page.locator(".year-table thead th")).toHaveText([
+      "Month",
+      "Income",
+      "Costs",
+      "Repayments",
+      "Balance",
+      "Transfers",
+      "Funds",
+    ]);
+    expect(await row(page, "March")).toEqual([
+      "· ·",
+      "· ·",
+      "-€780.00 ·",
+      "-€780.00 ·",
+      "· ·",
+      "€4,900.00 ₽59,000",
+    ]);
+    expect(await row(page, "Total")).toEqual([
+      "€3,000.00 · ·",
+      "-€637.40 -$500.00 -₽1,001",
+      "-€780.00 · ·",
+      "€1,582.60 -$500.00 -₽1,001",
+      "-€470.00 -$200.00 ₽60,000",
+      "€4,812.60 $0.00 ₽59,000",
+    ]);
+    expect(await listed(page, "repayments", "EUR")).toEqual(["Mortgage | €780.00 | €65.00"]);
+    expect(await listed(page, "costs", "EUR")).toEqual(["Groceries | €637.40 | €53.12"]);
   });
 
   await test.step("2025, the first year, with the opened accounts", async () => {
@@ -192,7 +227,7 @@ test("the household's year, with every amount", async ({ page }) => {
       "Income",
       "Costs",
       "Balance",
-      "Exchange",
+      "Transfers",
       "Opened",
       "Funds",
     ]);

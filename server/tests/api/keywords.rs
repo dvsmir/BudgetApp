@@ -115,7 +115,7 @@ async fn keywords_of_a_category() {
     assert_eq!(app.call("DELETE", &path, Value::Null).await.status, 204);
     assert_eq!(
         saved(&app).await,
-        format!("{HEADER}expense,Food,,ALBERT HEIJN; JUMBO; VOMAR,,,,\n")
+        format!("{HEADER}expense,Food,,ALBERT HEIJN; JUMBO; VOMAR,,,,,\n")
     );
     app.check().await;
 }

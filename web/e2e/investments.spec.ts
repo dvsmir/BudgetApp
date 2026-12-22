@@ -125,14 +125,11 @@ test("value changes by hand and from a statement, on the dashboard", async ({ pa
       "€5,646.70",
       "€146.70",
     ]);
-    // Only the transfer to the savings is a cost. Nothing else changed income, costs or funds.
+    // The transfer to the savings changed the funds. Nothing changed income or costs.
     const board = await send(page, "GET", "/dashboard?year=2024&month=2024-12", null);
     const euros = board.currencies.find((c: { currency: string }) => c.currency === "EUR");
-    expect([euros.total.income, euros.total.costs, euros.total.funds]).toEqual([
-      "0.00",
-      "500.00",
-      "500.00",
-    ]);
+    const { income, costs, transfers, funds } = euros.total;
+    expect([income, costs, transfers, funds]).toEqual(["0.00", "0.00", "-500.00", "500.00"]);
     const accounts: { id: number; balance: string }[] = await send(page, "GET", "/accounts", null);
     expect(accounts.find((a) => a.id === savings.id)!.balance).toBe("5646.70");
     expect(accounts.find((a) => a.id === joint.id)!.balance).toBe("500.00");

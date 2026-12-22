@@ -1979,6 +1979,7 @@
           "openingDate",
           "balance",
           "archived",
+          "repayments",
           "used",
           "keywords",
           "version"
@@ -2020,6 +2021,10 @@
           },
           "openingDate": {
             "$ref": "#/components/schemas/Day"
+          },
+          "repayments": {
+            "type": "boolean",
+            "description": "Whether money paid to it is a regular repayment, such as to a mortgage. Only for a\ntracking account."
           },
           "type": {
             "$ref": "#/components/schemas/AccountType"
@@ -2096,6 +2101,13 @@
                 "type": "null"
               }
             ]
+          },
+          "repayments": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "An account that becomes on-budget loses it."
           },
           "type": {
             "oneOf": [
@@ -2629,8 +2641,9 @@
         "required": [
           "income",
           "costs",
+          "repayments",
           "balance",
-          "exchange",
+          "transfers",
           "opened",
           "funds",
           "change"
@@ -2638,19 +2651,15 @@
         "properties": {
           "balance": {
             "$ref": "#/components/schemas/Amount",
-            "description": "Income minus costs."
+            "description": "Income minus costs and repayments: what is left of the income."
           },
           "change": {
             "$ref": "#/components/schemas/Amount",
-            "description": "What the funds changed by: balance, exchange and opened together."
+            "description": "What the funds changed by: balance, transfers and opened together."
           },
           "costs": {
             "$ref": "#/components/schemas/Amount",
-            "description": "Expenses minus refunds, plus money moved to debts and assets."
-          },
-          "exchange": {
-            "$ref": "#/components/schemas/Amount",
-            "description": "Money moved between on-budget accounts, also of other currencies."
+            "description": "Expenses minus refunds."
           },
           "funds": {
             "$ref": "#/components/schemas/Amount",
@@ -2662,6 +2671,14 @@
           "opened": {
             "$ref": "#/components/schemas/Amount",
             "description": "Opening balances of on-budget accounts."
+          },
+          "repayments": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Money paid to tracking accounts with regular repayments."
+          },
+          "transfers": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What the other transfers changed the funds by: money moved to or from debts, assets and\nother currencies. Transfers between on-budget accounts of one currency cancel out."
           }
         }
       },
@@ -2674,7 +2691,7 @@
         "properties": {
           "content": {
             "type": "string",
-            "description": "A CSV file with the columns Type, Name, Group, Keywords, Currency, Opening balance,\nOpening date and Number: one line for each category and account that is not archived."
+            "description": "A CSV file with the columns Type, Name, Group, Keywords, Currency, Opening balance,\nOpening date, Number and Repayments: one line for each category and account that is not archived."
           }
         }
       },
@@ -2837,7 +2854,9 @@
           "income",
           "costs",
           "incomeSum",
-          "costsSum"
+          "costsSum",
+          "repayments",
+          "repaymentsSum"
         ],
         "properties": {
           "costs": {
@@ -2869,6 +2888,16 @@
               "$ref": "#/components/schemas/MonthRow"
             },
             "description": "January to December."
+          },
+          "repayments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Repaid"
+            },
+            "description": "Largest first. Each sum per month equals the repayments of the table."
+          },
+          "repaymentsSum": {
+            "$ref": "#/components/schemas/Series"
           },
           "start": {
             "$ref": "#/components/schemas/Amount",
@@ -3693,6 +3722,10 @@
           "openingDate": {
             "$ref": "#/components/schemas/Day"
           },
+          "repayments": {
+            "type": "boolean",
+            "description": "Whether money paid to it is a regular repayment. Only for a tracking account."
+          },
           "type": {
             "$ref": "#/components/schemas/AccountType"
           }
@@ -3841,6 +3874,26 @@
           "market"
         ]
       },
+      "Repaid": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Series"
+          },
+          {
+            "type": "object",
+            "required": [
+              "accountId"
+            ],
+            "properties": {
+              "accountId": {
+                "type": "integer",
+                "format": "int64"
+              }
+            }
+          }
+        ],
+        "description": "Money paid to a tracking account with regular repayments."
+      },
       "RowChange": {
         "type": "object",
         "description": "The category and tags, or the reason, that the user chose for one row.",
@@ -3896,7 +3949,7 @@
         "properties": {
           "average": {
             "$ref": "#/components/schemas/Amount",
-            "description": "The total divided by the months from the first month with income or costs in the ledger,\nor January, to the last month that has started, or December of a past year."
+            "description": "The total divided by the months from the first month with income, costs or repayments\nin the ledger, or January, to the last month that has started, or December of a past year."
           },
           "months": {
             "type": "array",
@@ -3917,25 +3970,18 @@
           },
           {
             "type": "object",
+            "required": [
+              "categoryId"
+            ],
             "properties": {
-              "accountId": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
-                "format": "int64"
-              },
               "categoryId": {
-                "type": [
-                  "integer",
-                  "null"
-                ],
+                "type": "integer",
                 "format": "int64"
               }
             }
           }
         ],
-        "description": "Income or costs of a category, or of a tracking account for transfers without a category."
+        "description": "Income or costs of a category."
       },
       "Tag": {
         "type": "object",

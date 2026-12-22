@@ -37,10 +37,11 @@ enum Column {
     OpeningBalance,
     OpeningDate,
     Number,
+    Repayments,
 }
 
 impl Column {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Type,
         Self::Name,
         Self::Group,
@@ -49,6 +50,7 @@ impl Column {
         Self::OpeningBalance,
         Self::OpeningDate,
         Self::Number,
+        Self::Repayments,
     ];
 
     fn name(self) -> &'static str {
@@ -61,6 +63,7 @@ impl Column {
             Self::OpeningBalance => "Opening balance",
             Self::OpeningDate => "Opening date",
             Self::Number => "Number",
+            Self::Repayments => "Repayments",
         }
     }
 }
@@ -130,6 +133,7 @@ struct Account {
     opening_balance: Amount,
     opening_date: Day,
     bank_number: Option<String>,
+    repayments: bool,
     #[sqlx(try_from = "String")]
     keywords: Keywords,
 }
@@ -161,7 +165,7 @@ impl Current {
         .fetch_all(&mut *conn)
         .await?;
         let accounts = sqlx::query_as(concat!(
-            "SELECT a.id, a.type, a.name, a.name_key, a.archived, a.currency, a.bank_number,
+            "SELECT a.id, a.type, a.name, a.name_key, a.archived, a.currency, a.bank_number, a.repayments,
                  o.amount AS opening_balance, o.date AS opening_date, ",
             keywords::of_account!(),
             " AS keywords
@@ -185,7 +189,7 @@ impl Current {
 #[serde(rename_all = "camelCase")]
 pub struct ConfigurationCsv {
     /// A CSV file with the columns Type, Name, Group, Keywords, Currency, Opening balance,
-    /// Opening date and Number: one line for each category and account that is not archived.
+    /// Opening date, Number and Repayments: one line for each category and account that is not archived.
     content: String,
 }
 
@@ -219,6 +223,7 @@ fn write(current: &Current) -> anyhow::Result<String> {
             "",
             "",
             "",
+            "",
         ])?;
     }
     for account in current.accounts.iter().filter(|a| !a.archived) {
@@ -231,6 +236,7 @@ fn write(current: &Current) -> anyhow::Result<String> {
             &account.opening_balance.to_string(),
             account.opening_date.as_str(),
             account.bank_number.as_deref().unwrap_or(""),
+            if account.repayments { "yes" } else { "" },
         ])?;
     }
     let bytes = writer
@@ -355,6 +361,7 @@ enum Item {
         id: i64,
         /// As it is shown.
         number: Option<Option<String>>,
+        repayments: Option<bool>,
     },
     NewAccount(NewAccount),
 }
@@ -373,7 +380,8 @@ fn columns(header: &csv::StringRecord) -> Result<Vec<Option<Column>>, String> {
             .ok_or_else(|| {
                 format!(
                     "The column \u{201c}{name}\u{201d} is unknown. The columns are Type, Name, \
-                     Group, Keywords, Currency, Opening balance, Opening date and Number."
+                     Group, Keywords, Currency, Opening balance, Opening date, \
+                     Number and Repayments."
                 )
             })?;
         if columns.contains(&Some(column)) {
@@ -573,6 +581,7 @@ impl Check<'_> {
             (Column::OpeningBalance, "an opening balance"),
             (Column::OpeningDate, "an opening date"),
             (Column::Number, "a number"),
+            (Column::Repayments, "repayments"),
         ] {
             if cells.filled(column).is_some() {
                 self.error(cells, column, format!("Only accounts have {what}."));
@@ -661,10 +670,13 @@ impl Check<'_> {
                 account: name.shown.clone(),
             });
         }
+        let on_budget = existing.is_some_and(|a| a.r#type == AccountType::OnBudget);
+        let repayments = self.repayments(cells, r#type, on_budget);
         if let Some(account) = existing {
             return Some(Item::Account {
                 id: account.id,
                 number,
+                repayments,
             });
         }
         Some(Item::NewAccount(NewAccount {
@@ -674,7 +686,29 @@ impl Check<'_> {
             opening_balance: opening_balance?,
             opening_date: opening_date?,
             bank_number: number.flatten(),
+            repayments: repayments.unwrap_or(false),
         }))
+    }
+
+    /// Whether the line turns regular repayments on, or none without the column or with an error.
+    /// `on_budget` says that the app has the account as an on-budget one, which the file cannot
+    /// change.
+    fn repayments(&mut self, cells: &Cells, r#type: AccountType, on_budget: bool) -> Option<bool> {
+        let text = cells.get(Column::Repayments)?;
+        if text.is_empty() {
+            return Some(false);
+        }
+        let problem = if !text.eq_ignore_ascii_case("yes") {
+            "Write yes, or leave it empty."
+        } else if r#type == AccountType::OnBudget {
+            "Only tracking accounts have repayments."
+        } else if on_budget {
+            "This account is on-budget in the app, and only tracking accounts have repayments."
+        } else {
+            return Some(true);
+        };
+        self.error(cells, Column::Repayments, problem);
+        None
     }
 
     /// The value of a filled cell. An empty one is an error when the value is needed.
@@ -757,6 +791,7 @@ enum AccountStep {
     Change {
         id: i64,
         number: Option<Option<String>>,
+        repayments: Option<bool>,
         keywords: Option<Vec<Name>>,
     },
 }
@@ -802,16 +837,22 @@ fn plan(rows: Vec<Row>, current: &Current) -> Plan {
                     });
                 }
             }
-            Item::Account { id, number } => {
+            Item::Account {
+                id,
+                number,
+                repayments,
+            } => {
                 let Some(account) = current.accounts.iter().find(|a| a.id == id) else {
                     continue;
                 };
                 let number = number.filter(|number| *number != account.bank_number);
+                let repayments = repayments.filter(|on| *on != account.repayments);
                 let keywords = other(keywords, &account.keywords);
-                if number.is_some() || keywords.is_some() {
+                if number.is_some() || repayments.is_some() || keywords.is_some() {
                     plan.accounts.push(AccountStep::Change {
                         id,
                         number,
+                        repayments,
                         keywords,
                     });
                 }
@@ -907,10 +948,18 @@ impl Plan {
                 AccountStep::Change {
                     id,
                     number,
+                    repayments,
                     keywords,
                 } => {
                     if let Some(Some(number)) = number {
                         accounts::set_bank_number(conn, id, &number).await?;
+                    }
+                    if let Some(repayments) = repayments {
+                        sqlx::query("UPDATE accounts SET repayments = ? WHERE id = ?")
+                            .bind(repayments)
+                            .bind(id)
+                            .execute(&mut *conn)
+                            .await?;
                     }
                     if let Some(keywords) = keywords {
                         keywords::replace(conn, Owner::Account(id), &keywords).await?;
@@ -954,6 +1003,7 @@ mod tests {
             opening_balance: Amount::ZERO,
             opening_date: Day::parse("2026-01-01").unwrap(),
             bank_number: number.map(Into::into),
+            repayments: false,
             keywords: Keywords::default(),
         }
     }
@@ -974,7 +1024,8 @@ mod tests {
         }
     }
 
-    const HEADER: &str = "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number\n";
+    const HEADER: &str =
+        "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments\n";
 
     fn rows(content: &str, current: &Current) -> Vec<Row> {
         read(content, current).unwrap_or_else(|errors| panic!("{errors:?}"))
@@ -1044,7 +1095,8 @@ mod tests {
             &rows[1].item,
             Item::Account {
                 id: 2,
-                number: None
+                number: None,
+                repayments: None
             }
         ));
         assert!(shown(&rows[1].keywords).is_empty());
@@ -1199,6 +1251,24 @@ mod tests {
                 "Currency: Only accounts have a currency.",
             ),
             ("income,A,,,,,,1", "Number: Only accounts have a number."),
+            (
+                "expense,A,,,,,,,yes",
+                "Repayments: Only accounts have repayments.",
+            ),
+            (
+                "account,N,,,EUR,1,2026-01-01,,yes",
+                "Repayments: Only tracking accounts have repayments.",
+            ),
+            (
+                "tracking,N,,,EUR,1,2026-01-01,,no",
+                "Repayments: Write yes, or leave it empty.",
+            ),
+            // The file cannot change the type of an account that the app has.
+            (
+                "tracking,Savings,,,,,,,yes",
+                "Repayments: This account is on-budget in the app, and only tracking accounts have \
+                 repayments.",
+            ),
         ] {
             assert_eq!(
                 errors(&format!("{HEADER}{row}\n"), &app()),
@@ -1206,7 +1276,7 @@ mod tests {
                 "{row}"
             );
         }
-        let found = errors(&format!("{HEADER}expense,A,,X,,,,,Y\n"), &app());
+        let found = errors(&format!("{HEADER}expense,A,,X,,,,,,Y\n"), &app());
         assert!(
             found[0].starts_with("2: This line has more values"),
             "{found:?}"

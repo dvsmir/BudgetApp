@@ -79,3 +79,44 @@ test("the list shows the numbers of accounts", async () => {
   expect(list.getByText("NL91ABNA0417164300")).toBeTruthy();
   expect(list.getByText("Cash").textContent).toBe("Cash");
 });
+
+test("a tracking account can have regular repayments", async () => {
+  server.accounts = [account(1, "Mortgage", "EUR", "tracking", "-120000.00")];
+  open("/accounts/1", server);
+  const box = await screen.findByRole("checkbox", { name: "Regular repayments" });
+  expect(box).toHaveProperty("checked", false);
+  await user.click(box);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+  expect(sent("PATCH")[0]!.body.repayments).toBe(true);
+});
+
+test("regular repayments are shown and can be turned off", async () => {
+  server.accounts = [{ ...account(1, "Mortgage", "EUR", "tracking"), repayments: true }];
+  open("/accounts/1", server);
+  const box = await screen.findByRole("checkbox", { name: "Regular repayments" });
+  expect(box).toHaveProperty("checked", true);
+  await user.click(box);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(sent("PATCH")).toHaveLength(1));
+  expect(sent("PATCH")[0]!.body.repayments).toBe(false);
+});
+
+test("an on-budget account has no regular repayments", async () => {
+  open("/accounts/1", server);
+  await screen.findByLabelText("Name");
+  expect(screen.queryByRole("checkbox", { name: "Regular repayments" })).toBeNull();
+  cleanup();
+
+  // A new account loses a choice that its type does not have.
+  open("/accounts/new", server);
+  await user.type(await screen.findByLabelText("Name"), "Joint EUR");
+  await user.type(screen.getByLabelText("Opening balance"), "0");
+  await user.selectOptions(screen.getByLabelText("Type"), "tracking");
+  await user.click(screen.getByRole("checkbox", { name: "Regular repayments" }));
+  await user.selectOptions(screen.getByLabelText("Type"), "onBudget");
+  expect(screen.queryByRole("checkbox", { name: "Regular repayments" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Add account" }));
+  await vi.waitFor(() => expect(sent("POST")).toHaveLength(1));
+  expect(sent("POST")[0]!.body).toMatchObject({ type: "onBudget", repayments: false });
+});

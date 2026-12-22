@@ -2,19 +2,20 @@
 //! for each currency.
 //!
 //! Every amount of an on-budget account goes into exactly one column, so that for each currency
-//! and month `funds = funds before + income - costs + exchange + opened`:
+//! and month `funds = funds before + income - costs - repayments + transfers + opened`:
 //!
-//! | Line in an on-budget account                          | Column   |
-//! |-------------------------------------------------------|----------|
-//! | income                                                | income   |
-//! | expense, refund                                       | costs    |
-//! | transfer, other side in a tracking account, arrives   | income   |
-//! | transfer, other side in a tracking account, leaves    | costs    |
-//! | transfer, other side in an on-budget account          | exchange |
-//! | opening balance                                       | opened   |
+//! | Line in an on-budget account                               | Column     |
+//! |------------------------------------------------------------|------------|
+//! | income                                                     | income     |
+//! | expense, refund                                            | costs      |
+//! | transfer that pays an account with regular repayments      | repayments |
+//! | any other transfer                                         | transfers  |
+//! | opening balance                                            | opened     |
 //!
-//! Value updates exist only in tracking accounts. The income and costs of the dashboard are wider
-//! than the income and spending elsewhere in the app, which never include transfers.
+//! A transfer is never income or costs, whatever its other account is, as everywhere in the app.
+//! Repayments have a column of their own because they lower what is left of a month, although
+//! they do not make the household poorer.
+//! Value updates exist only in tracking accounts.
 //!
 //! The section Investments and interest has a row per tracking account. Its lines are only an
 //! opening balance, transfers and value updates, so for each row
@@ -242,6 +243,9 @@ pub struct CurrencyYear {
     costs: Vec<Source>,
     income_sum: Series,
     costs_sum: Series,
+    /// Largest first. Each sum per month equals the repayments of the table.
+    repayments: Vec<Repaid>,
+    repayments_sum: Series,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -261,26 +265,37 @@ pub struct MonthRow {
 #[serde(rename_all = "camelCase")]
 pub struct Columns {
     income: Amount,
-    /// Expenses minus refunds, plus money moved to debts and assets.
+    /// Expenses minus refunds.
     costs: Amount,
-    /// Income minus costs.
+    /// Money paid to tracking accounts with regular repayments.
+    repayments: Amount,
+    /// Income minus costs and repayments: what is left of the income.
     balance: Amount,
-    /// Money moved between on-budget accounts, also of other currencies.
-    exchange: Amount,
+    /// What the other transfers changed the funds by: money moved to or from debts, assets and
+    /// other currencies. Transfers between on-budget accounts of one currency cancel out.
+    transfers: Amount,
     /// Opening balances of on-budget accounts.
     opened: Amount,
     /// Funds at the end of the month, or of the year in the total.
     funds: Amount,
-    /// What the funds changed by: balance, exchange and opened together.
+    /// What the funds changed by: balance, transfers and opened together.
     change: Amount,
 }
 
-/// Income or costs of a category, or of a tracking account for transfers without a category.
+/// Income or costs of a category.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Source {
-    category_id: Option<i64>,
-    account_id: Option<i64>,
+    category_id: i64,
+    #[serde(flatten)]
+    series: Series,
+}
+
+/// Money paid to a tracking account with regular repayments.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Repaid {
+    account_id: i64,
     #[serde(flatten)]
     series: Series,
 }
@@ -291,49 +306,44 @@ pub struct Series {
     /// January to December.
     months: Vec<Amount>,
     total: Amount,
-    /// The total divided by the months from the first month with income or costs in the ledger,
-    /// or January, to the last month that has started, or December of a past year.
+    /// The total divided by the months from the first month with income, costs or repayments
+    /// in the ledger, or January, to the last month that has started, or December of a past year.
     average: Amount,
 }
 
-/// The sum of the lines of on-budget accounts in one currency, month, column and source.
+/// The sum of the lines of on-budget accounts in one currency, month, column and category
+/// or repaid account.
 #[derive(sqlx::FromRow)]
 struct Part {
     currency: Currency,
     month: Month,
     part: String,
+    /// Set for income and costs, and only for them.
     category_id: Option<i64>,
+    /// Set for repayments, and only for them.
     account_id: Option<i64>,
     amount: Amount,
     /// Lines with an amount other than zero.
     lines: i64,
 }
 
-/// Decides the column and the source of every line of an on-budget account. `?1` and `?2` limit
-/// the dates.
+/// Decides the column of every line of an on-budget account. `?1` and `?2` limit the dates.
 const PARTS: &str = "
     SELECT a.currency, substr(t.date, 1, 7) AS month,
         CASE
             WHEN l.kind = 'income' THEN 'income'
             WHEN l.kind IN ('expense', 'refund') THEN 'costs'
             WHEN l.kind = 'opening' THEN 'opened'
-            WHEN b.type = 'onBudget' THEN 'exchange'
-            WHEN l.amount > 0 THEN 'income'
-            ELSE 'costs'
+            WHEN l.amount < 0 AND b.repayments THEN 'repayments'
+            ELSE 'transfers'
         END AS part,
-        CASE
-            WHEN l.kind <> 'transfer' THEN l.category_id
-            WHEN b.type = 'tracking' AND l.amount < 0 THEN f.category_id
-        END AS category_id,
-        CASE
-            WHEN b.type = 'tracking' AND (l.amount > 0 OR f.category_id IS NULL) THEN b.id
-        END AS account_id,
+        l.category_id,
+        CASE WHEN l.amount < 0 AND b.repayments THEN b.id END AS account_id,
         sum(l.amount) AS amount,
         count(*) FILTER (WHERE l.amount <> 0) AS lines
     FROM transactions t
     JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
     JOIN transaction_lines l ON l.transaction_id = t.id
-    LEFT JOIN transfers f ON f.id = l.transfer_id
     LEFT JOIN transaction_lines o ON o.transfer_id = l.transfer_id AND o.id <> l.id
     LEFT JOIN transactions ot ON ot.id = o.transaction_id
     LEFT JOIN accounts b ON b.id = ot.account_id
@@ -426,23 +436,24 @@ async fn dashboard(
     })
 }
 
-/// The number of months that averages are taken over, or `None` when the year has no income or
-/// costs in any currency.
+/// The number of months that averages are taken over, or `None` when the year has no income,
+/// costs or repayments in any currency.
 async fn average_months(
     conn: &mut SqliteConnection,
     year: i32,
     started: &[bool],
 ) -> sqlx::Result<Option<i64>> {
-    // The first entry that counts as income or costs on the dashboard.
+    // The first entry that counts as income, costs or repayments on the dashboard.
     let first: Option<Month> = sqlx::query_scalar(
         "SELECT substr(t.date, 1, 7) FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
          JOIN transaction_lines l ON l.transaction_id = t.id
-         WHERE l.kind IN ('income', 'expense', 'refund') OR (l.kind = 'transfer' AND EXISTS (
-             SELECT 1 FROM transaction_lines o
-             JOIN transactions ot ON ot.id = o.transaction_id
-             JOIN accounts b ON b.id = ot.account_id AND b.type = 'tracking'
-             WHERE o.transfer_id = l.transfer_id AND o.id <> l.id))
+         WHERE l.kind IN ('income', 'expense', 'refund')
+             OR (l.kind = 'transfer' AND l.amount < 0 AND EXISTS (
+                 SELECT 1 FROM transaction_lines o
+                 JOIN transactions ot ON ot.id = o.transaction_id
+                 JOIN accounts b ON b.id = ot.account_id AND b.repayments
+                 WHERE o.transfer_id = l.transfer_id AND o.id <> l.id))
          ORDER BY t.date LIMIT 1",
     )
     .fetch_optional(conn)
@@ -469,25 +480,32 @@ fn currency_year(
 ) -> Option<CurrencyYear> {
     let mut columns = [Columns::default(); 12];
     let mut lines = [0; 12];
-    let mut income = BTreeMap::<(Option<i64>, Option<i64>), [Amount; 12]>::new();
-    let mut costs = BTreeMap::<(Option<i64>, Option<i64>), [Amount; 12]>::new();
+    let mut income = BTreeMap::<i64, [Amount; 12]>::new();
+    let mut costs = BTreeMap::<i64, [Amount; 12]>::new();
+    let mut repaid = BTreeMap::<i64, [Amount; 12]>::new();
     for part in parts {
         let index = part.month.number() as usize - 1;
         let month = &mut columns[index];
         lines[index] += part.lines;
-        let key = (part.category_id, part.account_id);
+        let category = || part.category_id.expect("income and costs have a category");
         match part.part.as_str() {
             "income" => {
                 month.income = month.income.plus(part.amount);
-                let source = income.entry(key).or_default();
+                let source = income.entry(category()).or_default();
                 source[index] = source[index].plus(part.amount);
             }
             "costs" => {
                 month.costs = month.costs.plus(part.amount.negated());
-                let source = costs.entry(key).or_default();
+                let source = costs.entry(category()).or_default();
                 source[index] = source[index].plus(part.amount.negated());
             }
-            "exchange" => month.exchange = month.exchange.plus(part.amount),
+            "repayments" => {
+                let account = part.account_id.expect("repayments have an account");
+                month.repayments = month.repayments.plus(part.amount.negated());
+                let source = repaid.entry(account).or_default();
+                source[index] = source[index].plus(part.amount.negated());
+            }
+            "transfers" => month.transfers = month.transfers.plus(part.amount),
             _ => month.opened = month.opened.plus(part.amount),
         }
     }
@@ -501,15 +519,19 @@ fn currency_year(
         .into_iter()
         .enumerate()
         .map(|(index, mut columns)| {
-            columns.balance = columns.income.plus(columns.costs.negated());
-            columns.change = columns.balance.plus(columns.exchange).plus(columns.opened);
+            columns.balance = columns
+                .income
+                .plus(columns.costs.negated())
+                .plus(columns.repayments.negated());
+            columns.change = columns.balance.plus(columns.transfers).plus(columns.opened);
             funds = funds.plus(columns.change);
             columns.funds = funds;
             total.change = total.change.plus(columns.change);
             total.income = total.income.plus(columns.income);
             total.costs = total.costs.plus(columns.costs);
+            total.repayments = total.repayments.plus(columns.repayments);
             total.balance = total.balance.plus(columns.balance);
-            total.exchange = total.exchange.plus(columns.exchange);
+            total.transfers = total.transfers.plus(columns.transfers);
             total.opened = total.opened.plus(columns.opened);
             total.funds = funds;
             let started = started[index];
@@ -522,17 +544,21 @@ fn currency_year(
         })
         .collect();
 
-    let sources = |all: BTreeMap<(Option<i64>, Option<i64>), [Amount; 12]>| {
-        let mut list: Vec<Source> = all
+    let sources = |all: BTreeMap<i64, [Amount; 12]>| {
+        let mut list: Vec<(i64, Series)> = all
             .into_iter()
-            .map(|((category_id, account_id), months)| Source {
-                category_id,
-                account_id,
-                series: series(months, average_months),
-            })
+            .map(|(id, months)| (id, series(months, average_months)))
             .collect();
-        list.sort_by_key(|source| std::cmp::Reverse(source.series.total));
+        list.sort_by_key(|(_, series)| std::cmp::Reverse(series.total));
         list
+    };
+    let categories = |all| {
+        let list = sources(all).into_iter();
+        list.map(|(category_id, series)| Source {
+            category_id,
+            series,
+        })
+        .collect()
     };
     let sum = |pick: fn(&Columns) -> Amount| {
         series(
@@ -547,8 +573,13 @@ fn currency_year(
         total,
         income_sum: sum(|c| c.income),
         costs_sum: sum(|c| c.costs),
-        income: sources(income),
-        costs: sources(costs),
+        repayments_sum: sum(|c| c.repayments),
+        income: categories(income),
+        costs: categories(costs),
+        repayments: sources(repaid)
+            .into_iter()
+            .map(|(account_id, series)| Repaid { account_id, series })
+            .collect(),
     })
 }
 

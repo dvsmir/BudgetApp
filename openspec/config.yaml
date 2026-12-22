@@ -1,6 +1,31 @@
 schema: spec-driven
 
 context: |
-  App: server + frontend + mobile app in future
+  Goal: a household tracks its wealth over time: what it owns minus what it owes, and why that
+  changes. The budget and the monthly cash flow serve this goal. The app answers three questions
+  and keeps them apart:
+  - Wealth: how much is there now, and does it grow? On-budget accounts plus assets minus debts.
+  - Costs: what made the household poorer? Expenses minus refunds.
+  - Cash flow: what is left of the income of a month after costs and the repayments that have to
+    be made, such as a mortgage or a car credit?
+
+  Money rules:
+  - A transfer between own accounts, assets and debts never is income or costs. It moves wealth,
+    it does not change it. Regular repayments are shown apart, because they lower the cash flow.
+  - Interest, dividends, bank costs and market changes of tracking accounts do change wealth, and
+    keep their reason.
+  - EUR, USD and RUB are never converted or added together. Every total is per currency.
+  - Amounts add up: what is shown for a period explains the whole change of the balances.
+  - Money is never guessed. A row that the app cannot sort is left for the user to decide.
+
+  App: server + frontend + mobile app in future. Self-hosted for one household, in one container
   Server stack - Rust, SQlite
   Frontend stack - Typescript, Node
+
+  Data: specs, tests, docs and fixtures have only made-up names, numbers and amounts
+
+rules:
+  proposal:
+    - Say which question the change serves (wealth, costs or cash flow), or that it serves none
+  specs:
+    - For a change to an amount or a total, say what it means for wealth, costs and cash flow

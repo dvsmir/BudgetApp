@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/re
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { CurrencyYear, Dashboard } from "../api";
-import { account, currencyYear, FakeServer, open, source } from "../testing";
+import { account, currencyYear, FakeServer, open, repaid, source } from "../testing";
 import { scaleOf } from "./FundsGraph";
 
 let server: FakeServer;
@@ -26,25 +26,23 @@ function board(year: number, extra: CurrencyYear[] = []): Dashboard {
         start: "1000.00",
         months: {
           1: { income: "3000.00", costs: "750.00" },
-          2: { income: "500.00", costs: "300.00" },
-          3: { costs: "780.00" },
+          2: { costs: "300.00", transfers: "500.00" },
+          3: { transfers: "-780.00" },
         },
         income: [
-          source({ categoryId: 3 }, { 1: "3000.00" }, "375.00"),
-          source({ accountId: 7 }, { 2: "500.00" }, "62.50"),
+          source(3, { 1: "3000.00" }, "375.00"),
         ],
         costs: [
-          source({ categoryId: 1 }, { 1: "800.00", 2: "300.00" }, "137.50"),
-          source({ accountId: 5 }, { 3: "780.00" }, "97.50"),
-          source({ categoryId: 2 }, { 1: "-50.00" }, "-6.25"),
+          source(1, { 1: "800.00", 2: "300.00" }, "137.50"),
+          source(2, { 1: "-50.00" }, "-6.25"),
         ],
       }),
       ...extra,
       currencyYear("RUB", {
         year,
         started,
-        months: { 1: { exchange: "60000.00" }, 2: { costs: "100.50" }, 3: { costs: "100.50" } },
-        costs: [source({ categoryId: 1 }, { 2: "100.50", 3: "100.50" }, "25.13")],
+        months: { 1: { transfers: "60000.00" }, 2: { costs: "100.50" }, 3: { costs: "100.50" } },
+        costs: [source(1, { 2: "100.50", 3: "100.50" }, "25.13")],
       }),
     ],
     investments: [],
@@ -121,7 +119,7 @@ const row = (name: string) => {
 };
 const titles = () => [...table().querySelectorAll("thead th")].map((th) => th.textContent);
 /** Name, amount and average of each row of a list. */
-const listed = (kind: "income" | "costs", currency: string) => {
+const listed = (kind: "income" | "costs" | "repayments", currency: string) => {
   const found = [...document.querySelectorAll(`.sources[data-kind="${kind}"]`)].find(
     (t) => t.querySelector("thead th")?.textContent === currency,
   )!;
@@ -185,7 +183,7 @@ describe("month by month", () => {
   test("one line per currency, costs as money that went out, and whole rubles", async () => {
     open("/", server);
     await heading();
-    expect(titles()).toEqual(["Month", "Income", "Costs", "Balance", "Exchange", "Funds"]);
+    expect(titles()).toEqual(["Month", "Income", "Costs", "Balance", "Transfers", "Funds"]);
     expect(row("Start")).toEqual(["", "", "", "", "€1,000.00 ₽0"]);
     expect(row("January")).toEqual([
       "€3,000.00 ·",
@@ -195,15 +193,23 @@ describe("month by month", () => {
       "€3,250.00 ₽60,000",
     ]);
     expect(row("February")).toEqual([
-      "€500.00 ·",
-      "-€300.00 -₽101",
-      "€200.00 -₽101",
       "· ·",
+      "-€300.00 -₽101",
+      "-€300.00 -₽101",
+      "€500.00 ·",
       "€3,450.00 ₽59,900",
     ]);
+    // A payment to an account without regular repayments is a transfer, not a cost.
+    expect(row("March")).toEqual([
+      "· ·",
+      "· -₽101",
+      "· -₽101",
+      "-€780.00 ·",
+      "€2,670.00 ₽59,799",
+    ]);
     // Each month and the year are rounded from the exact amounts.
-    expect(row("Total")[1]).toBe("-€1,830.00 -₽201");
-    expect(screen.getByText(/Costs include money moved to debts and assets/)).toBeTruthy();
+    expect(row("Total")[1]).toBe("-€1,050.00 -₽201");
+    expect(screen.getByText(/Transfers are neither income nor costs/)).toBeTruthy();
   });
 
   test("a month that has not started has no amounts", async () => {
@@ -218,7 +224,7 @@ describe("month by month", () => {
   test("dollars only in the months and years that have them", async () => {
     const dollars = currencyYear("USD", {
       started: 8,
-      months: { 3: { exchange: "1000.00" }, 6: { costs: "820.00" }, 7: { exchange: "-180.00" } },
+      months: { 3: { transfers: "1000.00" }, 6: { costs: "820.00" }, 7: { transfers: "-180.00" } },
     });
     server.dashboard = (year) => board(year, year === 2026 ? [dollars] : []);
     open("/", server);
@@ -234,6 +240,75 @@ describe("month by month", () => {
     expect(document.querySelector(".year-table")!.textContent).not.toContain("$");
   });
 
+  test("a column and a list for regular repayments", async () => {
+    server.accounts.push(account(9, "Car credit", "EUR", "tracking", "-4000.00"));
+    server.dashboard = (year) =>
+      year === 2025
+        ? board(year)
+        : {
+            ...board(year),
+            currencies: [
+              currencyYear("EUR", {
+                started: 8,
+                start: "1000.00",
+                months: {
+                  2: { repayments: "200.00" },
+                  3: {
+                    income: "3000.00",
+                    costs: "1900.00",
+                    repayments: "780.00",
+                    transfers: "-500.00",
+                  },
+                },
+                repayments: [
+                  repaid(5, { 3: "780.00" }, "97.50"),
+                  repaid(9, { 2: "200.00" }, "25.00"),
+                ],
+              }),
+            ],
+          };
+    open("/", server);
+    await heading();
+    expect(titles()).toEqual([
+      "Month",
+      "Income",
+      "Costs",
+      "Repayments",
+      "Balance",
+      "Transfers",
+      "Funds",
+    ]);
+    expect(row("March")).toEqual([
+      "€3,000.00",
+      "-€1,900.00",
+      "-€780.00",
+      "€320.00",
+      "-€500.00",
+      "€620.00",
+    ]);
+    expect(row("Total")[2]).toBe("-€980.00");
+    expect(screen.getByText(/income without costs and repayments/)).toBeTruthy();
+    expect(listed("repayments", "EUR")).toEqual([
+      "Mortgage | 100% | €780.00 | €97.50",
+      "Car credit | 25.6% | €200.00 | €25.00",
+    ]);
+    expect(part("Repayments").getByRole("row", { name: /^Total/ }).textContent).toBe(
+      "Total€980.00€122.50",
+    );
+    // The chosen month, largest first.
+    await user.click(screen.getByRole("button", { name: "Feb" }));
+    expect(listed("repayments", "EUR")).toEqual([
+      "Car credit | 100% | €200.00 | €25.00",
+      "Mortgage | none | · | €97.50",
+    ]);
+
+    // A year without repayments has neither.
+    await user.click(screen.getByRole("link", { name: "Previous year" }));
+    await waitFor(() => expect(titles()).not.toContain("Repayments"));
+    expect(screen.queryByRole("region", { name: "Repayments" })).toBeNull();
+    expect(screen.queryByText(/repayments/)).toBeNull();
+  });
+
   test("a column for accounts opened during the year", async () => {
     server.dashboard = (year) => ({
       ...board(year),
@@ -246,7 +321,7 @@ describe("month by month", () => {
       "Income",
       "Costs",
       "Balance",
-      "Exchange",
+      "Transfers",
       "Opened",
       "Funds",
     ]);
@@ -422,18 +497,13 @@ describe("by category", () => {
     await heading();
     expect(listed("costs", "EUR")).toEqual([
       "Food | 100% | €1,100.00 | €137.50",
-      // A transfer to a tracking account without a category has the name of the account.
-      "Mortgage | 70.9% | €780.00 | €97.50",
       // More refunds than expenses: no bar.
       "Household | none | -€50.00 | -€6.25",
     ]);
     expect(listed("costs", "RUB")).toEqual(["Food | 100% | ₽201 | ₽25"]);
-    expect(listed("income", "EUR")).toEqual([
-      "Salary | 100% | €3,000.00 | €375.00",
-      "House | 16.7% | €500.00 | €62.50",
-    ]);
+    expect(listed("income", "EUR")).toEqual(["Salary | 100% | €3,000.00 | €375.00"]);
     const total = document.querySelector('.sources[data-kind="costs"] tfoot')!.textContent;
-    expect(total).toBe("Total€1,830.00€228.75");
+    expect(total).toBe("Total€1,050.00€131.25");
   });
 
   test("a month chosen in the table, and back to the year", async () => {
@@ -444,10 +514,9 @@ describe("by category", () => {
     expect(listed("costs", "EUR")).toEqual([
       "Food | 100% | €300.00 | €137.50",
       // Those with amounts only in other months stay at the end.
-      "Mortgage | none | · | €97.50",
       "Household | none | · | -€6.25",
     ]);
-    expect(listed("income", "EUR")[0]).toBe("House | 100% | €500.00 | €62.50");
+    expect(listed("income", "EUR")[0]).toBe("Salary | none | · | €375.00");
     expect(document.querySelector('.sources[data-kind="costs"] thead')!.textContent).toContain(
       "February",
     );
@@ -468,7 +537,7 @@ describe("by category", () => {
     await heading();
     await user.click(screen.getByRole("button", { name: "Mar" }));
     await waitFor(() => expect(page.address()).toBe("/?year=2026&detail=03"));
-    expect(listed("costs", "EUR")[0]).toBe("Mortgage | 100% | €780.00 | €97.50");
+    expect(listed("costs", "EUR")[0]).toBe("Food | none | · | €137.50");
     expect(listed("costs", "RUB")).toEqual(["Food | 100% | ₽101 | ₽25"]);
     // January is a month like the others.
     await user.click(screen.getByRole("button", { name: "Jan" }));

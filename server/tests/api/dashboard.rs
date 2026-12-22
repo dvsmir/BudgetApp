@@ -41,14 +41,14 @@ fn currency<'a>(board: &'a Value, code: &str) -> &'a Value {
         .expect("the currency is shown")
 }
 
-/// `income costs balance exchange opened funds` of a month from 1 to 12, or of the year for 0.
+/// `income costs balance transfers opened funds` of a month from 1 to 12, or of the year for 0.
 fn row(board: &Value, code: &str, month: usize) -> String {
     let found = currency(board, code);
     let row = match month {
         0 => &found["total"],
         _ => &found["months"][month - 1],
     };
-    let columns = ["income", "costs", "balance", "exchange", "opened", "funds"];
+    let columns = ["income", "costs", "balance", "transfers", "opened", "funds"];
     let texts: Vec<&str> = columns.iter().map(|c| row[c].as_str().unwrap()).collect();
     texts.join(" ")
 }
@@ -61,16 +61,32 @@ fn used(board: &Value, code: &str) -> Vec<usize> {
         .collect()
 }
 
-/// `source total average` of a list, where the source is `c<id>` or `a<id>`.
+/// Turns on regular repayments for an account that was not changed yet.
+async fn repay(app: &App, account: i64) {
+    let path = format!("/accounts/{account}?version=1");
+    app.ok("PATCH", &path, json!({ "repayments": true })).await;
+}
+
+/// The repayments of a month from 1 to 12, or of the year for 0.
+fn repaid(board: &Value, code: &str, month: usize) -> String {
+    let found = currency(board, code);
+    let row = match month {
+        0 => &found["total"],
+        _ => &found["months"][month - 1],
+    };
+    row["repayments"].as_str().unwrap().to_owned()
+}
+
+/// `category total average` of a list, or `account total average` for repayments.
 fn list(board: &Value, code: &str, which: &str) -> Vec<String> {
     let all = currency(board, code)[which].as_array().unwrap();
     all.iter()
         .map(|s| {
-            let source = match s["categoryId"].as_i64() {
+            let of = match s["categoryId"].as_i64() {
                 Some(category) => format!("c{category}"),
-                None => format!("a{}", s["accountId"].as_i64().unwrap()),
+                None => format!("a{}", s["accountId"]),
             };
-            format!("{source} {} {}", s["total"], s["average"]).replace('"', "")
+            format!("{of} {} {}", s["total"], s["average"]).replace('"', "")
         })
         .collect()
 }
@@ -232,12 +248,14 @@ async fn months_after_the_current_one_have_not_started() {
 }
 
 #[tokio::test]
-async fn transfers_to_and_from_debts_and_assets_are_income_and_costs() {
+async fn transfers_to_and_from_debts_and_assets_are_neither_income_nor_costs() {
     let app = App::new().await;
     let bank = app.account("Bank", "EUR", "onBudget", "10000").await;
     let mortgage = app.account("Mortgage", "EUR", "tracking", "-120000").await;
     let brokerage = app.account("Brokerage", "EUR", "tracking", "5000").await;
     let housing = app.category("expense", "Housing").await;
+    let food = app.category("expense", "Food").await;
+    app.simple("expense", bank, "2026-05-01", "80", food).await;
 
     transfer(
         &app,
@@ -264,26 +282,170 @@ async fn transfers_to_and_from_debts_and_assets_are_income_and_costs() {
         .await;
 
     let shown = board(&app, 2026, "2026-12").await;
+    assert_eq!(row(&shown, "EUR", 3), "0.00 0.00 0.00 -380.00 0.00 9620.00");
+    assert_eq!(
+        list(&shown, "EUR", "costs"),
+        // From May: the transfers of March do not start the average. The category of a transfer
+        // is not listed.
+        [format!("c{food} 80.00 10.00")]
+    );
+    assert_eq!(list(&shown, "EUR", "income"), Vec::<String>::new());
+    assert_eq!(now(&shown), ["EUR 9540.00 -119120.00 5300.00"]);
+    // The same as elsewhere in the app.
+    let totals = app.totals("?from=2026-03-01&to=2026-03-31").await;
+    assert_eq!(totals, ["EUR +0.00 -0.00"]);
+    app.check().await;
+}
+
+#[tokio::test]
+async fn repayments_of_a_mortgage() {
+    let app = App::new().await;
+    let bank = app.account("Bank", "EUR", "onBudget", "10000").await;
+    let mortgage = app.account("Mortgage", "EUR", "tracking", "-120000").await;
+    let brokerage = app.account("Brokerage", "EUR", "tracking", "0").await;
+    let salary = app.category("income", "Salary").await;
+    let food = app.category("expense", "Food").await;
+    let (march, april) = ("2026-03-10", "2026-04-10");
+    app.simple("income", bank, march, "3000", salary).await;
+    app.simple("expense", bank, march, "1900", food).await;
+    transfer(&app, (bank, "780"), (mortgage, "780"), (march, march)).await;
+    transfer(&app, (bank, "500"), (brokerage, "500"), (march, march)).await;
+    transfer(&app, (mortgage, "10000"), (bank, "10000"), (april, april)).await;
+
+    // Without the setting it is a transfer like any other.
+    let before = board(&app, 2026, "2026-12").await;
+    assert_eq!(repaid(&before, "EUR", 0), "0.00");
+    assert_eq!(list(&before, "EUR", "repayments"), Vec::<String>::new());
+    assert_eq!(
+        row(&before, "EUR", 3),
+        "3000.00 1900.00 1100.00 -1280.00 0.00 9820.00"
+    );
+
+    // It counts for earlier payments too.
+    repay(&app, mortgage).await;
+    let shown = board(&app, 2026, "2026-12").await;
+    assert_eq!(repaid(&shown, "EUR", 3), "780.00");
     assert_eq!(
         row(&shown, "EUR", 3),
-        "500.00 880.00 -380.00 0.00 0.00 9620.00"
+        "3000.00 1900.00 320.00 -500.00 0.00 9820.00"
+    );
+    assert_eq!(currency(&shown, "EUR")["months"][2]["change"], "-180.00");
+    // Borrowing more is a transfer.
+    assert_eq!(repaid(&shown, "EUR", 4), "0.00");
+    assert_eq!(
+        row(&shown, "EUR", 4),
+        "0.00 0.00 0.00 10000.00 0.00 19820.00"
+    );
+    assert_eq!(repaid(&shown, "EUR", 0), "780.00");
+    assert_eq!(
+        row(&shown, "EUR", 0),
+        "3000.00 1900.00 320.00 9500.00 10000.00 19820.00"
+    );
+    assert_eq!(
+        list(&shown, "EUR", "repayments"),
+        [format!("a{mortgage} 780.00 78.00")]
     );
     assert_eq!(
         list(&shown, "EUR", "costs"),
+        [format!("c{food} 1900.00 190.00")]
+    );
+    assert_eq!(now(&shown), now(&before));
+    // Nothing else in the app changes.
+    let totals = app.totals("?from=2026-03-01&to=2026-03-31").await;
+    assert_eq!(totals, ["EUR +3000.00 -1900.00"]);
+    app.check().await;
+}
+
+#[tokio::test]
+async fn repayments_by_account() {
+    let app = App::new().await;
+    let bank = app.account("Bank", "EUR", "onBudget", "20000").await;
+    let rubles = app.account("Rubles", "RUB", "onBudget", "90000").await;
+    let car = app.account("Car credit", "EUR", "tracking", "-5000").await;
+    let mortgage = app.account("Mortgage", "EUR", "tracking", "-120000").await;
+    let house = app.account("House", "EUR", "tracking", "0").await;
+    repay(&app, car).await;
+    repay(&app, mortgage).await;
+    for month in 1..=12 {
+        let on = format!("2026-{month:02}-15");
+        transfer(&app, (bank, "200"), (car, "200"), (&on, &on)).await;
+        transfer(&app, (bank, "780"), (mortgage, "780"), (&on, &on)).await;
+    }
+    let shown = board(&app, 2026, "2026-12").await;
+    assert_eq!(
+        list(&shown, "EUR", "repayments"),
         [
-            format!("a{mortgage} 780.00 78.00"),
-            format!("c{housing} 100.00 10.00"),
+            format!("a{mortgage} 9360.00 780.00"),
+            format!("a{car} 2400.00 200.00"),
         ]
     );
-    // From March, the first month with income or costs.
+    let found = currency(&shown, "EUR");
+    assert_eq!(found["repaymentsSum"]["total"], "11760.00");
+    assert_eq!(found["repaymentsSum"]["average"], "980.00");
+    assert_eq!(found["repaymentsSum"]["months"][4], "980.00");
+
+    // It counts in the month and the currency of the on-budget account, and a payment between
+    // two tracking accounts is not one.
+    let days = ("2026-05-31", "2026-06-02");
+    transfer(&app, (rubles, "9000"), (mortgage, "100"), days).await;
+    transfer(&app, (house, "50"), (mortgage, "50"), days).await;
+    let shown = board(&app, 2026, "2026-12").await;
+    assert_eq!(repaid(&shown, "RUB", 5), "9000.00");
+    assert_eq!(repaid(&shown, "RUB", 6), "0.00");
     assert_eq!(
-        list(&shown, "EUR", "income"),
-        [format!("a{brokerage} 500.00 50.00")]
+        list(&shown, "RUB", "repayments"),
+        [format!("a{mortgage} 9000.00 750.00")]
     );
-    assert_eq!(now(&shown), ["EUR 9620.00 -119120.00 5300.00"]);
-    // Elsewhere, transfers are never spending.
-    let totals = app.totals("?from=2026-03-01&to=2026-03-31").await;
-    assert_eq!(totals, ["EUR +0.00 -0.00"]);
+    assert_eq!(repaid(&shown, "EUR", 0), "11760.00");
+    app.check().await;
+}
+
+#[tokio::test]
+async fn a_repayment_starts_the_averages() {
+    let app = App::new().await;
+    let bank = app.account("Bank", "EUR", "onBudget", "10000").await;
+    let car = app.account("Car credit", "EUR", "tracking", "-5000").await;
+    let food = app.category("expense", "Food").await;
+    transfer(
+        &app,
+        (bank, "300"),
+        (car, "300"),
+        ("2026-10-01", "2026-10-01"),
+    )
+    .await;
+    app.simple("expense", bank, "2026-12-01", "90", food).await;
+    let costs = async || list(&board(&app, 2026, "2026-12").await, "EUR", "costs");
+    assert_eq!(costs().await, [format!("c{food} 90.00 90.00")]);
+    repay(&app, car).await;
+    assert_eq!(costs().await, [format!("c{food} 90.00 30.00")]);
+}
+
+#[tokio::test]
+async fn borrow_and_repay() {
+    let app = App::new().await;
+    let rubles = app.account("Rubles", "RUB", "onBudget", "1000").await;
+    let loan = app.account("Family loan", "RUB", "tracking", "0").await;
+    let (may, june) = ("2026-05-10", "2026-06-10");
+    transfer(&app, (loan, "200000"), (rubles, "200000"), (may, may)).await;
+    transfer(&app, (rubles, "50000"), (loan, "50000"), (june, june)).await;
+
+    let shown = board(&app, 2026, "2026-12").await;
+    assert_eq!(
+        row(&shown, "RUB", 5),
+        "0.00 0.00 0.00 200000.00 0.00 201000.00"
+    );
+    assert_eq!(
+        row(&shown, "RUB", 6),
+        "0.00 0.00 0.00 -50000.00 0.00 151000.00"
+    );
+    assert_eq!(
+        row(&shown, "RUB", 0),
+        "0.00 0.00 0.00 150000.00 1000.00 151000.00"
+    );
+    for which in ["income", "costs"] {
+        assert_eq!(list(&shown, "RUB", which), Vec::<String>::new());
+    }
+    assert_eq!(now(&shown), ["RUB 151000.00 -150000.00 0.00"]);
     app.check().await;
 }
 
@@ -409,23 +571,23 @@ async fn income_and_costs_by_category() {
     assert_eq!(
         list(&shown, "EUR", "costs"),
         [
-            format!("a{mortgage} 9360.00 780.00"),
             format!("c{groceries} 5900.00 491.67"),
             format!("c{fun} -30.00 -2.50"),
         ]
     );
     let found = currency(&shown, "EUR");
-    assert_eq!(found["costsSum"]["total"], "15230.00");
-    assert_eq!(found["costsSum"]["average"], "1269.17");
-    assert_eq!(found["total"]["costs"], "15230.00");
+    assert_eq!(found["costsSum"]["total"], "5870.00");
+    assert_eq!(found["costsSum"]["average"], "489.17");
+    assert_eq!(found["total"]["costs"], "5870.00");
+    assert_eq!(found["total"]["transfers"], "-9360.00");
     assert_eq!(found["incomeSum"]["total"], found["total"]["income"]);
     for (sum, column) in [("costsSum", "costs"), ("incomeSum", "income")] {
         for month in 0..12 {
             assert_eq!(found[sum]["months"][month], found["months"][month][column]);
         }
     }
-    assert_eq!(found["costs"][1]["months"][1], "400.00");
-    assert_eq!(found["costs"][2]["months"][1], "-30.00");
+    assert_eq!(found["costs"][0]["months"][1], "400.00");
+    assert_eq!(found["costs"][1]["months"][1], "-30.00");
 }
 
 #[tokio::test]
@@ -489,7 +651,8 @@ async fn ten_years_of_entries_are_fast() {
     let loan = app.account("Loan", "EUR", "tracking", "-500000").await;
     let food = app.category("expense", "Food").await;
     let home = app.category("expense", "Home").await;
-    // 40,000 expenses and 5,000 transfers to a loan, so 50,000 entries over ten years.
+    repay(&app, loan).await;
+    // 40,000 expenses and 5,000 repayments of a loan, so 50,000 entries over ten years.
     let sql = format!(
         "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40000)
          INSERT INTO transactions (id, account_id, date, amount, created_by)

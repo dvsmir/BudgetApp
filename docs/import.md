@@ -106,6 +106,15 @@ The category and the note can be on either row. When both rows have one, they ar
 
 A transfer has a category only when it changes what the money is for: between a budget account and a tracking account, such as a mortgage payment or money put into investments, and between budget accounts in different currencies. The category is an expense category. A transfer between two budget accounts in the same currency, or between two tracking accounts, has no category.
 
+### A mortgage or a credit
+
+A bank writes one payment that is partly interest and partly repayment, without saying how much of each. There are two ways to record it. Choose one for each loan, or the interest counts twice.
+
+- **The whole payment is a transfer** to the tracking account of the loan. This is the simplest. Give that account a [keyword](#keywords) such as `HYPOTHEEK`, and turn on **Regular repayments** on its page. The dashboard then shows the payments in the column Repayments and takes them from the balance of the month. Record the interest on the loan from the bank's overview, as an `interest` row below zero or on the page of the account, for example once a year. The debt is then right, and the interest is in "Investments and interest".
+- **The payment is divided** into an expense for the interest and a transfer for the rest. Then the interest is in Costs. This needs the amounts of every payment.
+
+The balance of a month is the same in both ways. Leave regular repayments off for a loan that you pay back when you can, such as one from family, and for investments: those payments are transfers, which do not lower the balance.
+
 ## Value rows
 
 A value row is for a tracking account only, and has only Date, Account, Amount, Type and an optional Note. The amount is the value at the end of that date. The import records the difference from the balance of that date as a market change, counting the other rows of the file, also those on the same date. A value equal to the balance records nothing.
