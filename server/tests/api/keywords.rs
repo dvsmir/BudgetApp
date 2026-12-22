@@ -1,10 +1,11 @@
-//! Keywords of categories and accounts, and the file of all keywords.
+//! Keywords of categories and accounts.
 
 use serde_json::{Value, json};
 
+use crate::configuration::{HEADER, saved};
 use crate::support::App;
 
-async fn category_named(app: &App, kind: &str, name: &str) -> Value {
+pub async fn category_named(app: &App, kind: &str, name: &str) -> Value {
     app.get("/categories")
         .await
         .as_array()
@@ -15,7 +16,7 @@ async fn category_named(app: &App, kind: &str, name: &str) -> Value {
         .clone()
 }
 
-async fn account_named(app: &App, name: &str) -> Value {
+pub async fn account_named(app: &App, name: &str) -> Value {
     app.get("/accounts")
         .await
         .as_array()
@@ -31,21 +32,6 @@ pub async fn give(app: &App, path: &str, item: &Value, keywords: &[&str]) -> Val
     let path = format!("/{path}/{}?version={}", item["id"], item["version"]);
     app.ok("PATCH", &path, json!({ "keywords": keywords }))
         .await
-}
-
-async fn load(app: &App, content: &str, apply: bool) -> Value {
-    app.post(
-        "/keywords/csv",
-        json!({ "content": content, "apply": apply }),
-    )
-    .await
-}
-
-async fn saved(app: &App) -> String {
-    app.get("/keywords/csv").await["content"]
-        .as_str()
-        .unwrap()
-        .to_owned()
 }
 
 #[tokio::test]
@@ -129,7 +115,7 @@ async fn keywords_of_a_category() {
     assert_eq!(app.call("DELETE", &path, Value::Null).await.status, 204);
     assert_eq!(
         saved(&app).await,
-        "Type,Name,Keywords\nexpense,Food,ALBERT HEIJN; JUMBO; VOMAR\n"
+        format!("{HEADER}expense,Food,,ALBERT HEIJN; JUMBO; VOMAR,,,,\n")
     );
     app.check().await;
 }
@@ -167,193 +153,7 @@ async fn keywords_of_an_account() {
         )
         .await;
     assert_eq!(reply.status, 204);
-    assert_eq!(saved(&app).await, "Type,Name,Keywords\n");
-}
-
-#[tokio::test]
-async fn a_file_of_keywords() {
-    let app = App::new().await;
-    app.category("expense", "Groceries").await;
-    app.category("income", "Salary").await;
-    let clothes = app.category("expense", "Clothes").await;
-    app.account("Credit card", "EUR", "onBudget", "0").await;
-    let path = format!("/categories/{clothes}?version=1");
-    app.ok("PATCH", &path, json!({ "keywords": ["ZARA"] }))
-        .await;
-    // An archived category is allowed.
-    let sport = app.category("expense", "Sport").await;
-    let path = format!("/categories/{sport}?version=1");
-    app.ok("PATCH", &path, json!({ "archived": true })).await;
-
-    let content = "Type,Name,Keywords\n\
-                   expense,groceries,ALBERT HEIJN; JUMBO;\n\
-                   \n\
-                   income,Salary,SALARY\n\
-                   account,Credit card,ICS\n\
-                   expense,Sport,GYM\n";
-    // Checked first, nothing changes.
-    let checked = load(&app, content, false).await;
-    assert_eq!(
-        checked,
-        json!({ "errors": [], "changed": 4, "cleared": 1, "applied": false })
-    );
-    assert_eq!(
-        category_named(&app, "expense", "Clothes").await["keywords"],
-        json!(["ZARA"])
-    );
-
-    let loaded = load(&app, content, true).await;
-    assert_eq!(loaded["applied"], true);
-    let groceries = category_named(&app, "expense", "Groceries").await;
-    assert_eq!(groceries["keywords"], json!(["ALBERT HEIJN", "JUMBO"]));
-    assert_eq!(groceries["version"], 2);
-    let clothes = category_named(&app, "expense", "Clothes").await;
-    assert_eq!(clothes["keywords"], json!([]));
-    assert_eq!(clothes["version"], 3);
-    assert_eq!(
-        account_named(&app, "Credit card").await["keywords"],
-        json!(["ICS"])
-    );
-    // Loading the same file again changes nothing.
-    let again = load(&app, content, true).await;
-    assert_eq!(
-        again,
-        json!({ "errors": [], "changed": 0, "cleared": 0, "applied": true })
-    );
-    assert_eq!(
-        category_named(&app, "expense", "Groceries").await["version"],
-        2
-    );
-    app.check().await;
-}
-
-#[tokio::test]
-async fn a_file_with_errors_changes_nothing() {
-    let app = App::new().await;
-    let mut content = String::from("Type,Name,Keywords\n");
-    for n in 1..=10 {
-        app.category("expense", &format!("Shop {n}")).await;
-        content.push_str(&format!("expense,Shop {n},SHOP{n}\n"));
-    }
-    content.push_str("expense,Eetwaren,AH\n");
-    let loaded = load(&app, &content, true).await;
-    assert_eq!(
-        loaded,
-        json!({
-            "errors": [{
-                "line": 12, "column": "Name",
-                "message": "There is no expense category \u{201c}Eetwaren\u{201d}.",
-            }],
-            "changed": 10, "cleared": 0, "applied": false,
-        })
-    );
-    assert_eq!(saved(&app).await, "Type,Name,Keywords\n");
-
-    // An error in each column.
-    let content = "Keywords,Name,Type\n\
-                   X,Shop 1,shop\n\
-                   X,,expense\n\
-                   X,Shop 2,income\n\
-                   X;x,Shop 3,expense\n\
-                   Y,Shop 4,expense\n\
-                   Z,Shop 4,expense\n\
-                   \"A \"\"B\"\"\",Shop 5,expense\n";
-    let errors: Vec<String> = load(&app, content, false).await["errors"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|e| format!("{} {} {}", e["line"], e["column"], e["message"]))
-        .collect();
-    assert_eq!(
-        errors,
-        [
-            "2 \"Type\" \"Write the type as expense, income or account.\"",
-            "3 \"Name\" \"Write the name of the expense category.\"",
-            "4 \"Name\" \"There is no income category \u{201c}Shop 2\u{201d}.\"",
-            "5 \"Keywords\" \"The category has the keyword \u{201c}x\u{201d} already.\"",
-            "7 \"Name\" \"This expense category is on line 6 already.\"",
-        ]
-    );
-
-    let header = load(&app, "Category,Words\nShop 1,X\n", true).await;
-    assert_eq!(
-        header["errors"][0]["message"],
-        "The first line names the columns Type, Name and Keywords."
-    );
-    assert_eq!(load(&app, "", true).await["errors"][0]["line"], 1);
-}
-
-#[tokio::test]
-async fn keywords_are_saved_and_loaded_again() {
-    let app = App::new().await;
-    for (kind, name, keywords) in [
-        ("expense", "Groceries", vec!["ALBERT HEIJN", "JUMBO"]),
-        (
-            "expense",
-            "Eating out",
-            vec!["MCDONALD", "\"QUOTED\", WITH COMMA"],
-        ),
-        ("income", "Salary", vec!["SALARY"]),
-    ] {
-        let id = app.category(kind, name).await;
-        let path = format!("/categories/{id}?version=1");
-        app.ok("PATCH", &path, json!({ "keywords": keywords }))
-            .await;
-    }
-    let card = app.account("Credit card", "EUR", "onBudget", "0").await;
-    let path = format!("/accounts/{card}?version=1");
-    app.ok("PATCH", &path, json!({ "keywords": ["ICS"] })).await;
-    let before = saved(&app).await;
-    // Expenses, then income, in the order of the Categories page, then accounts.
-    assert_eq!(
-        before,
-        "Type,Name,Keywords\n\
-         expense,Groceries,ALBERT HEIJN; JUMBO\n\
-         expense,Eating out,\"MCDONALD; \"\"QUOTED\"\", WITH COMMA\"\n\
-         income,Salary,SALARY\n\
-         account,Credit card,ICS\n"
-    );
-
-    let groceries = category_named(&app, "expense", "Groceries").await;
-    give(&app, "categories", &groceries, &["LIDL"]).await;
-    let card = account_named(&app, "Credit card").await;
-    give(&app, "accounts", &card, &[]).await;
-    let loaded = load(&app, &before, true).await;
-    assert_eq!(loaded["changed"], 2);
-    assert_eq!(saved(&app).await, before);
-}
-
-/// The example of docs/import.md loads into an app with the categories and accounts it names.
-#[tokio::test]
-async fn the_example_of_the_docs_loads() {
-    let document = std::fs::read_to_string("../docs/import.md").unwrap();
-    let example = document
-        .split("```csv keywords\n")
-        .nth(1)
-        .and_then(|rest| rest.split("```").next())
-        .expect("an example file of keywords in docs/import.md");
-    let app = App::new().await;
-    for name in ["Groceries", "Delivery", "Transport"] {
-        app.category("expense", name).await;
-    }
-    app.category("income", "Salary").await;
-    app.account("Credit card", "EUR", "onBudget", "0").await;
-
-    let loaded = load(&app, example, true).await;
-    assert_eq!(
-        loaded,
-        json!({ "errors": [], "changed": 5, "cleared": 0, "applied": true })
-    );
-    assert_eq!(
-        category_named(&app, "expense", "Groceries").await["keywords"],
-        json!(["ALBERT HEIJN", "JUMBO", "LIDL"])
-    );
-    assert_eq!(
-        account_named(&app, "Credit card").await["keywords"],
-        json!(["ICS"])
-    );
-    // Saved again, it is the same file.
-    assert_eq!(saved(&app).await, example);
+    assert_eq!(saved(&app).await, HEADER);
 }
 
 mod on_import {

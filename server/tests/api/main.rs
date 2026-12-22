@@ -6,6 +6,7 @@ mod budget;
 mod categories;
 mod category_groups;
 mod changes;
+mod configuration;
 mod dashboard;
 mod description;
 mod entries;

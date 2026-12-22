@@ -27,6 +27,9 @@ converted. Every total, budget and graph is shown per currency.
   transfers between your own accounts are found by IBAN. What history does not explain gets no
   category, and is sorted on the Import page before importing: choosing a category for one row
   offers it for the other rows of the same payee.
+- **Configuration file.** Categories, groups, accounts and keywords can be saved as one CSV file and
+  loaded into another app, also an empty one. [docs/configuration.md](docs/configuration.md)
+  describes it.
 - **Users.** Each person logs in with a name and a password. Users are created with a command in the
   container, and there is no sign-up page. Everyone sees and changes the same data.
 - **Backups.** A copy of the database every day. The latest 30 are kept.
@@ -52,6 +55,7 @@ settings, how to install the certificate, backups and upgrades.
 | [docs/operations.md](docs/operations.md) | Running the app: start, settings, users, certificate, backups, upgrade |
 | [docs/development.md](docs/development.md) | Building and testing, and how the dashboard is calculated |
 | [docs/import.md](docs/import.md) | The CSV format for imports, and MT940 from ABN AMRO |
+| [docs/configuration.md](docs/configuration.md) | The configuration file: categories, groups, accounts and keywords |
 | [docs/style.md](docs/style.md) | Colors, fonts and components |
 | [openspec/specs/](openspec/specs/) | What the app does, as requirements with scenarios |
 | [api/openapi.json](api/openapi.json) | The HTTP API |

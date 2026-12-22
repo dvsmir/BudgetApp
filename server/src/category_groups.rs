@@ -10,7 +10,7 @@ use crate::db::Db;
 use crate::error::{ApiResult, ErrorBody, name_taken};
 use crate::extract::{Json, Path, Query, Version};
 use crate::ledger::{Table, claim};
-use crate::text;
+use crate::text::{self, Name};
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
 pub struct CategoryGroup {
@@ -67,17 +67,22 @@ pub async fn add_group(
 ) -> ApiResult<(StatusCode, axum::Json<CategoryGroup>)> {
     let name = text::name(&input.name)?;
     let mut tx = db.write().await?;
-    let id: i64 = sqlx::query_scalar(
+    let id = insert(&mut tx, name).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, axum::Json(find(&db, id).await?)))
+}
+
+/// Adds a group after the others.
+pub async fn insert(conn: &mut SqliteConnection, name: Name) -> ApiResult<i64> {
+    sqlx::query_scalar(
         "INSERT INTO category_groups (name, name_key, position)
          VALUES (?, ?, (SELECT coalesce(max(position) + 1, 0) FROM category_groups)) RETURNING id",
     )
     .bind(name.shown)
     .bind(name.key)
-    .fetch_one(&mut *tx)
+    .fetch_one(conn)
     .await
-    .map_err(name_taken)?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, axum::Json(find(&db, id).await?)))
+    .map_err(name_taken)
 }
 
 #[utoipa::path(

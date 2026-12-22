@@ -1,7 +1,7 @@
 import { call, type Category, type CategoryChange, type CategoryType, client } from "../api";
+import { Configuration } from "../configuration";
 import { byGroup, type Lists, useLists } from "../data";
 import { AddName, Archived, at, type Item, MoveButtons, NameList, NameRow, type Store } from "../names";
-import { KeywordsFile } from "../keywords";
 import { Loading } from "../ui";
 
 const changeCategory = (item: Item, body: CategoryChange) =>
@@ -38,7 +38,7 @@ export function CategoriesScreen() {
           store={categories("income")}
         />
       </div>
-      <KeywordsFile />
+      <Configuration />
     </>
   );
 }

@@ -46,8 +46,8 @@ export class FakeServer {
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
   imports: Import[] = [];
-  /** The CSV file that Save keywords gets. */
-  keywordsFile = "Type,Name,Keywords\n";
+  /** The CSV file that Save configuration gets. */
+  configurationFile = "Type,Name\n";
   transfers: Transfer[] = [];
   /** Answers to changes at these paths, by method and path, such as `POST /imports`. */
   answers: Record<string, (body: any) => [number, unknown] | Promise<[number, unknown]>> = {};
@@ -81,7 +81,7 @@ export class FakeServer {
       }
       if (path === "/summary") return json(200, []);
       if (path === "/imports") return json(200, this.imports);
-      if (path === "/keywords/csv") return json(200, { content: this.keywordsFile });
+      if (path === "/configuration/csv") return json(200, { content: this.configurationFile });
       const updates = path.match(/^\/accounts\/(\d+)\/value-updates$/);
       if (updates) return json(200, this.valueUpdates[Number(updates[1])] ?? []);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });

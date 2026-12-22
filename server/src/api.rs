@@ -11,7 +11,7 @@ use utoipa_axum::routes;
 use crate::db::Db;
 use crate::error::{ApiError, ErrorBody};
 use crate::{
-    accounts, auth, budget, categories, category_groups, dashboard, entries, import, keywords,
+    accounts, auth, budget, categories, category_groups, configuration, dashboard, entries, import,
     summary, tags, transactions, transfers,
 };
 
@@ -63,7 +63,10 @@ fn protected() -> OpenApiRouter<Db> {
             category_groups::change_group,
             category_groups::delete_group
         ))
-        .routes(routes!(keywords::save_keywords, keywords::load_keywords))
+        .routes(routes!(
+            configuration::save_configuration,
+            configuration::load_configuration
+        ))
         .routes(routes!(tags::list_tags, tags::add_tag))
         .routes(routes!(tags::change_tag, tags::delete_tag))
         .routes(routes!(

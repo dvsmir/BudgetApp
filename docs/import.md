@@ -232,18 +232,7 @@ Keywords apply only to statements of on-budget accounts. A statement of a tracki
 
 On the Import page, a row that a keyword sorted says "by keyword “ALBERT HEIJN”" under its category, and your own choice for a row always wins. After you choose a category for money in or out, the editor offers **Add a keyword**, filled in with the payee without the digits and signs at its end. Shorten it to the part that names the payee, such as "JUMBO" from "JUMBO AMSTELVEEN BUITE", and add it: the file is checked again, and every row of money out with that word that you did not change follows.
 
-**Save keywords** on the Categories page saves all keywords as a CSV file, and **Load keywords** replaces all of them with a file. The file has the columns `Type`, `Name` and `Keywords`: the type `expense`, `income` or `account`, the name of the category or account, and its keywords separated by semicolons. Loading checks the whole file first and changes nothing while any line has an error, such as a name that the app does not have. Otherwise it asks before it changes anything, because categories and accounts that the file does not name lose their keywords. Save the file to keep your keywords outside the app, or to move them to another one.
-
-This made-up file fits an app with these categories and accounts:
-
-```csv keywords
-Type,Name,Keywords
-expense,Groceries,ALBERT HEIJN; JUMBO; LIDL
-expense,Delivery,ALBERT HEIJN ONLINE
-expense,Transport,NS GROEP; WWW.OVPAY.NL
-income,Salary,ACME B.V.
-account,Credit card,ICS
-```
+To keep your keywords outside the app, or to set up another app with them, save and load the [configuration file](configuration.md). It has the keywords together with the categories, groups and accounts they belong to.
 
 ### Statements of tracking accounts
 

@@ -866,6 +866,72 @@
         }
       }
     },
+    "/api/v1/configuration/csv": {
+      "get": {
+        "tags": [
+          "configuration"
+        ],
+        "summary": "The categories, groups, accounts and keywords as a CSV file, without archived ones. Expense\ncategories come first in the order of the Categories page, then income categories, then\naccounts.",
+        "operationId": "save_configuration",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationCsv"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "configuration"
+        ],
+        "summary": "Checks a configuration file, and loads it when asked and it has no errors. Loading creates\nwhat the app does not have, and leaves alone what the file does not name.",
+        "operationId": "load_configuration",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfigurationFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfigurationLoad"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/dashboard": {
       "get": {
         "tags": [
@@ -1055,72 +1121,6 @@
         ],
         "responses": {
           "204": {},
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/keywords/csv": {
-      "get": {
-        "tags": [
-          "keywords"
-        ],
-        "summary": "All keywords as a CSV file, categories in the order of the Categories page, then accounts.",
-        "operationId": "save_keywords",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KeywordsCsv"
-                }
-              }
-            }
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "keywords"
-        ],
-        "summary": "Checks a file of keywords, and replaces all keywords with it when asked and it has no\nerrors.",
-        "operationId": "load_keywords",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/KeywordsFile"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/KeywordsLoad"
-                }
-              }
-            }
-          },
           "default": {
             "content": {
               "application/json": {
@@ -2665,6 +2665,67 @@
           }
         }
       },
+      "ConfigurationCsv": {
+        "type": "object",
+        "description": "The configuration file.",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "A CSV file with the columns Type, Name, Group, Keywords, Currency, Opening balance,\nOpening date and Number: one line for each category and account that is not archived."
+          }
+        }
+      },
+      "ConfigurationFile": {
+        "type": "object",
+        "required": [
+          "content",
+          "apply"
+        ],
+        "properties": {
+          "apply": {
+            "type": "boolean",
+            "description": "Create and change what the file says, when it has no errors. Otherwise only check it."
+          },
+          "content": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ConfigurationLoad": {
+        "type": "object",
+        "description": "What loading the file does, or would do.",
+        "required": [
+          "errors",
+          "created",
+          "changed",
+          "applied"
+        ],
+        "properties": {
+          "applied": {
+            "type": "boolean",
+            "description": "Whether the file was loaded."
+          },
+          "changed": {
+            "type": "integer",
+            "description": "Existing categories and accounts that the file changes.",
+            "minimum": 0
+          },
+          "created": {
+            "$ref": "#/components/schemas/Created"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LineError"
+            },
+            "description": "Nothing changes while the file has errors. Then nothing is counted either."
+          }
+        }
+      },
       "CopyInput": {
         "type": "object",
         "required": [
@@ -2686,6 +2747,29 @@
           }
         },
         "additionalProperties": false
+      },
+      "Created": {
+        "type": "object",
+        "description": "How many of each the file creates.",
+        "required": [
+          "groups",
+          "categories",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "categories": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "groups": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
       },
       "Currency": {
         "type": "string",
@@ -3329,69 +3413,6 @@
           }
         }
       },
-      "KeywordsCsv": {
-        "type": "object",
-        "description": "The file of all keywords.",
-        "required": [
-          "content"
-        ],
-        "properties": {
-          "content": {
-            "type": "string",
-            "description": "A CSV file with the columns Type, Name and Keywords: one line for each category or\naccount with keywords, which are separated by semicolons."
-          }
-        }
-      },
-      "KeywordsFile": {
-        "type": "object",
-        "required": [
-          "content",
-          "apply"
-        ],
-        "properties": {
-          "apply": {
-            "type": "boolean",
-            "description": "Replace all keywords with the file's, when it has no errors. Otherwise only check it."
-          },
-          "content": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "KeywordsLoad": {
-        "type": "object",
-        "description": "What loading the file does, or would do.",
-        "required": [
-          "errors",
-          "changed",
-          "cleared",
-          "applied"
-        ],
-        "properties": {
-          "applied": {
-            "type": "boolean",
-            "description": "Whether the keywords were replaced."
-          },
-          "changed": {
-            "type": "integer",
-            "description": "Categories and accounts whose keywords the file changes.",
-            "minimum": 0
-          },
-          "cleared": {
-            "type": "integer",
-            "description": "Categories and accounts with keywords that the file does not name. They lose them.",
-            "minimum": 0
-          },
-          "errors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/LineError"
-            },
-            "description": "Nothing changes while the file has errors."
-          }
-        }
-      },
       "Line": {
         "type": "object",
         "required": [
@@ -3428,7 +3449,7 @@
       },
       "LineError": {
         "type": "object",
-        "description": "An error at a line of the file of keywords.",
+        "description": "An error at a line of the configuration file.",
         "required": [
           "line",
           "message"
@@ -3439,7 +3460,7 @@
               "string",
               "null"
             ],
-            "description": "Type, Name or Keywords. None for the file as a whole."
+            "description": "The name of the column. None for the line or the file as a whole."
           },
           "line": {
             "type": "integer",

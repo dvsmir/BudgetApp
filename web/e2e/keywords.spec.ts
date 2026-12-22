@@ -1,17 +1,20 @@
+import { readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
-import { clean, login, post, send, startEmpty, URL } from "./container";
+import { clean, login, send, startEmpty, URL } from "./container";
 
 test.beforeEach(startEmpty);
 test.afterAll(clean);
 test.use({ viewport: { width: 1440, height: 900 } });
 
-/** A made-up file of keywords, with a long keyword to see how it wraps. */
-const KEYWORDS = [
-  "Type,Name,Keywords",
-  "expense,Groceries,ALBERT HEIJN; LIDL; BAKKERIJ VAN DE HOEK EN ZONEN AMSTERDAM",
-  "expense,Transport,WWW.OVPAY.NL; NS GROEP",
-  "income,Salary,ACME",
-  "account,Credit card,ICS",
+/** A made-up configuration file, with a long name and a long keyword to see how they wrap. */
+const CONFIGURATION = [
+  "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number",
+  "expense,Groceries,Food,ALBERT HEIJN; LIDL; BAKKERIJ VAN DE HOEK EN ZONEN AMSTERDAM,,,,",
+  "expense,Transport,Going out,WWW.OVPAY.NL; NS GROEP,,,,",
+  "expense,Supermarket with a long name for the page,,,,,,",
+  "income,Salary,,ACME,,,,",
+  "account,Credit card,,ICS,EUR,-627.04,2024-12-02,",
+  "account,Joint EUR,,,EUR,120.00,2024-12-02,417164300",
   "",
 ].join("\n");
 
@@ -70,38 +73,42 @@ async function look(page: Page, name: string) {
   await page.setViewportSize({ width: 1440, height: 900 });
 }
 
-test("keywords are loaded, sort a statement, grow from a row, and import", async ({ page }) => {
+test("a configuration is loaded, and its keywords sort and import a statement", async ({ page }) => {
   await login(page);
-  const account = { currency: "EUR", type: "onBudget", openingDate: "2024-12-02" };
-  await post(page, "/accounts", {
-    ...account,
-    name: "Joint EUR",
-    openingBalance: "120.00",
-    bankNumber: "417164300",
-  });
-  const card = await post(page, "/accounts", {
-    ...account,
-    name: "Credit card",
-    openingBalance: "-627.04",
-  });
-  for (const name of ["Groceries", "Transport", "Supermarket with a long name for the page"]) {
-    await post(page, "/categories", { type: "expense", name });
-  }
-  await post(page, "/categories", { type: "income", name: "Salary" });
-
-  await test.step("a file of keywords is loaded after a question", async () => {
-    await page.goto(`${URL}/categories`);
-    await page.getByLabel("Load keywords").setInputFiles({
-      name: "keywords.csv",
+  const open = async (content: string) => {
+    await page.getByLabel("Load configuration").setInputFiles({
+      name: "configuration.csv",
       mimeType: "text/csv",
-      buffer: Buffer.from(KEYWORDS, "utf8"),
+      buffer: Buffer.from(content, "utf8"),
     });
-    const question = page.getByRole("group", { name: "Load the keywords" });
-    await expect(question).toContainText(
-      "Loading keywords.csv changes the keywords of 4 categories and accounts.",
+  };
+
+  await test.step("a file with errors is not loaded", async () => {
+    await page.goto(`${URL}/categories`);
+    await open(
+      CONFIGURATION.replace("expense,Transport", "expens,Transport")
+        .replace("EUR,-627.04", "GBP,")
+        .replace("ZONEN AMSTERDAM", "ZONEN AMSTERDAM; lidl"),
     );
+    await expect(page.getByRole("alert").getByRole("listitem")).toHaveText([
+      "Line 2, Keywords: The category has the keyword “lidl” already.",
+      "Line 3, Type: Write the type as expense, income, account or tracking.",
+      "Line 6, Currency: Write the currency as EUR, USD or RUB.",
+      "Line 6, Opening balance: A new account needs an opening balance.",
+    ]);
+    await look(page, "configuration-errors");
+  });
+
+  await test.step("a configuration file sets up the empty app after a question", async () => {
+    await open(CONFIGURATION);
+    const question = page.getByRole("group", { name: "Load the configuration" });
+    await expect(question).toContainText(
+      "Loading configuration.csv creates 2 groups, 4 categories and 2 accounts.",
+    );
+    await expect(page.getByRole("button", { name: "Edit Groceries" })).toHaveCount(0);
+    await look(page, "configuration-question");
     await question.getByRole("button", { name: "Load" }).click();
-    await expect(page.getByRole("status")).toHaveText("The keywords are loaded.");
+    await expect(page.getByRole("status")).toHaveText("The configuration is loaded.");
     await expect(page.getByLabel("Keywords: WWW.OVPAY.NL, NS GROEP")).toBeVisible();
     await page.getByRole("button", { name: "Edit Groceries" }).click();
     await expect(page.getByLabel("Keywords of Groceries")).toHaveValue(
@@ -110,6 +117,17 @@ test("keywords are loaded, sort a statement, grow from a row, and import", async
     await look(page, "categories");
     await page.getByRole("button", { name: "Cancel" }).click();
 
+    // The file that the app saves is the same, and changes nothing.
+    const download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save configuration" }).click();
+    const saved = await (await download).path();
+    expect(readFileSync(saved, "utf8")).toBe(CONFIGURATION);
+    await open(CONFIGURATION);
+    await expect(question).toContainText("configuration.csv changes nothing.");
+    await expect(question.getByRole("button", { name: "Load" })).toHaveCount(0);
+
+    const accounts: { id: number; name: string }[] = await send(page, "GET", "/accounts", null);
+    const card = accounts.find((a) => a.name === "Credit card")!;
     await page.goto(`${URL}/accounts/${card.id}`);
     await expect(page.getByLabel("Keywords")).toHaveValue("ICS");
     await look(page, "account");

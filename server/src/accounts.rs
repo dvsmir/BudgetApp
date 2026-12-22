@@ -53,18 +53,18 @@ pub struct Account {
     version: i64,
 }
 
-#[derive(Deserialize, ToSchema)]
+#[derive(Debug, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewAccount {
-    name: String,
-    currency: Currency,
-    r#type: AccountType,
-    opening_balance: Amount,
-    opening_date: Day,
+    pub name: String,
+    pub currency: Currency,
+    pub r#type: AccountType,
+    pub opening_balance: Amount,
+    pub opening_date: Day,
     /// An IBAN or the bank's own number. Spaces and dots do not count.
     #[serde(default)]
     #[schema(required = false)]
-    bank_number: Option<String>,
+    pub bank_number: Option<String>,
 }
 
 /// The fields to change.
@@ -152,8 +152,15 @@ pub async fn add_account(
     Extension(user): Extension<User>,
     Json(input): Json<NewAccount>,
 ) -> ApiResult<(StatusCode, axum::Json<Account>)> {
-    let name = text::name(&input.name)?;
     let mut tx = db.write().await?;
+    let id = insert(&mut tx, user.id, &input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, axum::Json(find(&db, id).await?)))
+}
+
+/// Adds an account with its number and its opening balance, which the user records.
+pub async fn insert(conn: &mut SqliteConnection, user: i64, input: &NewAccount) -> ApiResult<i64> {
+    let name = text::name(&input.name)?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO accounts (name, name_key, currency, type) VALUES (?, ?, ?, ?) RETURNING id",
     )
@@ -161,22 +168,14 @@ pub async fn add_account(
     .bind(name.key)
     .bind(input.currency)
     .bind(input.r#type)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut *conn)
     .await
     .map_err(name_taken)?;
     if let Some(number) = &input.bank_number {
-        set_bank_number(&mut tx, id, number).await?;
+        set_bank_number(conn, id, number).await?;
     }
-    ledger::add_opening(
-        &mut tx,
-        user.id,
-        id,
-        &input.opening_date,
-        input.opening_balance,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, axum::Json(find(&db, id).await?)))
+    ledger::add_opening(conn, user, id, &input.opening_date, input.opening_balance).await?;
+    Ok(id)
 }
 
 #[utoipa::path(
@@ -247,7 +246,7 @@ pub async fn change_account(
 
 /// Gives an account a bank account number, or removes it for an empty text. No two accounts
 /// have the same number. Writes are one at a time, so the check cannot miss another write.
-async fn set_bank_number(conn: &mut SqliteConnection, id: i64, input: &str) -> ApiResult<()> {
+pub async fn set_bank_number(conn: &mut SqliteConnection, id: i64, input: &str) -> ApiResult<()> {
     let shown = bank_number::normalise(input).map_err(|m| ApiError::invalid("bankNumber", m))?;
     let key = shown.as_deref().map(bank_number::key);
     if let Some(key) = &key {
