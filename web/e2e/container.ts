@@ -110,8 +110,8 @@ export async function save(page: Page) {
   await side(page).waitFor({ state: "detached" });
 }
 
-/** Opens the settings menu and chooses something in it. */
+/** Opens the Settings page from the menu and chooses a link on it. */
 export async function settings(page: Page, name: string) {
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.locator("#settings").getByRole("link", { name }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("main").getByRole("link", { name, exact: true }).click();
 }

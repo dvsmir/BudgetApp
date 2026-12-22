@@ -37,4 +37,5 @@ background it is used on. Add a line there when a text gets a new background.
 | --- | --- |
 | Below 768px | One column. Amounts of a category are below its name |
 | From 768px | The budget is a table |
+| From 768px | The Settings page has on-budget beside tracking accounts, and expenses beside income. Its sections are always under each other, with links to them at the top |
 | From 1024px | A form is beside its list, and assigned amounts are typed in the table. `useWide()` in `web/src/ui.tsx` uses the same width |

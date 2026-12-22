@@ -95,7 +95,7 @@ test("a first month of the household, kept when the container is replaced", asyn
     for (const row of rows.filter((row) => !row.startsWith("EUR"))) {
       expect(row).toMatch(/^(USD|RUB) \D*0\.00 \D*0\.00$/);
     }
-    await page.goto(`${URL}/accounts`);
+    await page.goto(`${URL}/settings`);
     await expect(page.getByRole("link", { name: "Bank" })).toContainText("€2,912.60");
     await expect(page.getByRole("link", { name: "Rubles" })).toContainText("95,000.00");
   };

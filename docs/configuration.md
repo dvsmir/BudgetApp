@@ -2,7 +2,7 @@
 
 The configuration file is a CSV file with the categories, groups, accounts and keywords of a household. Write one to set up an empty app in one step, or save one to keep a copy or to set up another app. It has no transactions, transfers, value updates, budget, tags or users. A copy of everything is a backup, which [operations](operations.md) describes.
 
-At the bottom of the Categories page, **Save configuration** downloads the file `configuration.csv`, and **Load configuration** reads a file. Loading checks the whole file, says how much it creates and changes, and changes the app only after you confirm.
+In the section **Configuration file** of the Settings page, **Save configuration** downloads the file `configuration.csv`, and **Load configuration** reads a file. Loading checks the whole file, says how much it creates and changes, and changes the app only after you confirm. What it created is then in the sections above, on the same page.
 
 ## Format
 
@@ -14,7 +14,7 @@ The first line names the columns, in any order. `Type` and `Name` are required, 
 | --- | --- | --- |
 | `Type` | All | `expense` or `income` for a category, `account` for an on-budget account, `tracking` for a tracking account, such as savings, an asset or a loan |
 | `Name` | All | The name, at most 100 characters |
-| `Group` | Expense categories | The name of its group on the Categories page. Empty for none |
+| `Group` | Expense categories | The name of its group on the Settings page. Empty for none |
 | `Keywords` | All | Words that sort rows of bank statements, separated by semicolons, such as `ALBERT HEIJN; JUMBO`. [Keywords](import.md#keywords) describes how they work. Empty for none |
 | `Currency` | Accounts | `EUR`, `USD` or `RUB` |
 | `Opening balance` | Accounts | What the account had when you start, such as `1234.56`, without a currency or separators of thousands. Below zero for a debt: `-627.04` |
@@ -60,7 +60,7 @@ The rules are those of the pages. For example, two accounts cannot have the same
 
 ## What saving writes
 
-The file has all columns, and one line for each category and account that is not archived: expense categories in the order of the Categories page, then income categories, then accounts by name. A group without such a category is not in the file, because each line is a category or an account.
+The file has all columns, and one line for each category and account that is not archived: expense categories in the order of the Settings page, then income categories, then accounts by name. A group without such a category is not in the file, because each line is a category or an account.
 
 Loading the file into the same app again changes nothing.
 

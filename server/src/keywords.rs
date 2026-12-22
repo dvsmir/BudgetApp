@@ -115,7 +115,7 @@ pub async fn replace(conn: &mut SqliteConnection, owner: Owner, list: &[Name]) -
     }
     Ok(())
 }
-/// Categories in the order of the Categories page, expenses before income, then accounts by name,
+/// Categories in the order of the Settings page, expenses before income, then accounts by name,
 /// with their keywords.
 async fn owners(conn: &mut SqliteConnection) -> sqlx::Result<Vec<Listed>> {
     let categories: Vec<(String, String, i64, bool)> = sqlx::query_as(

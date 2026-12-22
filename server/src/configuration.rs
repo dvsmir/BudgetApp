@@ -139,7 +139,7 @@ struct Account {
 struct Current {
     /// Keys of the names of the groups.
     groups: Vec<String>,
-    /// Expense categories in the order of the Categories page, then income categories.
+    /// Expense categories in the order of the Settings page, then income categories.
     categories: Vec<Category>,
     /// By name.
     accounts: Vec<Account>,
@@ -190,7 +190,7 @@ pub struct ConfigurationCsv {
 }
 
 /// The categories, groups, accounts and keywords as a CSV file, without archived ones. Expense
-/// categories come first in the order of the Categories page, then income categories, then
+/// categories come first in the order of the Settings page, then income categories, then
 /// accounts.
 #[utoipa::path(
     get, path = "/configuration/csv", tag = "configuration",

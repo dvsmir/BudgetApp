@@ -33,13 +33,13 @@ test("accounts: add, change, update the value and archive", async ({ page }) => 
   await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByRole("link", { name: /Value update/ })).toHaveCount(0);
 
-  await page.goto(`${URL}/accounts`);
+  await page.goto(`${URL}/settings`);
   await expect(balance(page, "Flat")).toContainText("€201,000.50");
   await balance(page, "Flat").click();
   await page.getByRole("button", { name: "Archive" }).click();
   await expect(page.getByRole("button", { name: "Restore" })).toBeVisible();
-  await page.goto(`${URL}/accounts`);
-  await expect(page.getByRole("region", { name: "Archived" })).toContainText("Flat");
+  await page.goto(`${URL}/settings`);
+  await page.getByRole("region", { name: "Accounts" }).getByText("Archived (1)").click();
   await balance(page, "Flat").click();
   await page.getByRole("button", { name: "Restore" }).click();
   await page.getByRole("button", { name: "Delete" }).click();
@@ -57,8 +57,8 @@ test("categories and tags: add, rename, archive, and the message for one in use"
     openingBalance: "0.00",
     openingDate: "2026-01-01",
   });
-  for (const list of ["Expenses", "Income", "Projects"]) {
-    await page.goto(`${URL}/${list === "Projects" ? "tags" : "categories"}`);
+  for (const list of ["Expenses", "Income", "Tags"]) {
+    await page.goto(`${URL}/settings`);
     const region = page.getByRole("region", { name: list });
     const add = region.getByRole("textbox", { name: /^New .*(category|tag)/ });
     await add.fill("Gifts");
@@ -87,11 +87,8 @@ test("categories and tags: add, rename, archive, and the message for one in use"
     amount: "-5.00",
     lines: [{ type: "expense", amount: "5.00", categoryId: category.id, tagIds: [tag.id] }],
   });
-  for (const [path, list] of [
-    ["categories", "Expenses"],
-    ["tags", "Projects"],
-  ]) {
-    await page.goto(`${URL}/${path}`);
+  await page.goto(`${URL}/settings`);
+  for (const list of ["Expenses", "Tags"]) {
     const region = page.getByRole("region", { name: list });
     await region.getByRole("button", { name: "Delete" }).click();
     await region.getByRole("button", { name: "Delete" }).click();
@@ -132,7 +129,7 @@ test("transfers: one currency, with a category, and to a tracking account", asyn
   await page.getByRole("link", { name: /Transfer to Dollars/ }).click();
   await expect(page.getByText(/^Rate: 1\.10* USD per EUR$/)).toBeVisible();
 
-  await page.goto(`${URL}/accounts`);
+  await page.goto(`${URL}/settings`);
   await expect(balance(page, "Daily")).toContainText("€350.00");
   await expect(balance(page, "Savings")).toContainText("€0.00");
   await expect(balance(page, "Dollars")).toContainText("$110.00");

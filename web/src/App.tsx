@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import {
   Link,
   Navigate,
@@ -10,16 +10,14 @@ import {
   useNavigationType,
   useSearchParams,
 } from "react-router";
-import { call, client, type User } from "./api";
+import { call, client } from "./api";
 import { useMe } from "./data";
 import { AccountScreen } from "./screens/AccountScreen";
-import { AccountsScreen } from "./screens/AccountsScreen";
 import { BudgetScreen } from "./screens/BudgetScreen";
-import { CategoriesScreen } from "./screens/CategoriesScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { ImportScreen } from "./screens/ImportScreen";
 import { LoginScreen } from "./screens/LoginScreen";
-import { TagsScreen } from "./screens/TagsScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
 import { NewTransactionScreen, TransactionScreen } from "./screens/TransactionScreen";
 import { TransactionsScreen } from "./screens/TransactionsScreen";
 import { NewTransferScreen, TransferScreen } from "./screens/TransferScreen";
@@ -29,12 +27,7 @@ const PLACES = [
   ["/", "Dashboard"],
   ["/budget", "Budget"],
   ["/transactions", "Transactions"],
-] as const;
-
-const SETTINGS = [
-  ["/accounts", "Accounts"],
-  ["/categories", "Categories"],
-  ["/tags", "Tags"],
+  ["/settings", "Settings"],
 ] as const;
 
 export function App() {
@@ -46,13 +39,13 @@ export function App() {
       </main>
     );
   }
-  return me.data === null ? <LoginScreen /> : <Pages user={me.data} />;
+  return me.data === null ? <LoginScreen /> : <Pages />;
 }
 
-function Pages({ user }: { user: User }) {
+function Pages() {
   return (
     <>
-      <Menu user={user} />
+      <Menu />
       <main>
         <Routes>
           <Route path="/" element={<Home />} />
@@ -67,11 +60,13 @@ function Pages({ user }: { user: User }) {
             <Route path="/transfers/:id" element={<TransferScreen />} />
           </Route>
           <Route path="/import" element={<ImportScreen />} />
-          <Route path="/accounts" element={<AccountsScreen />} />
+          <Route path="/settings" element={<SettingsScreen />} />
+          {/* Pages of their own before the settings were one page. */}
+          {["accounts", "categories", "tags"].map((id) => (
+            <Route key={id} path={id} element={<Navigate to={`/settings#${id}`} replace />} />
+          ))}
           <Route path="/accounts/new" element={<AccountScreen />} />
           <Route path="/accounts/:id" element={<AccountScreen />} />
-          <Route path="/categories" element={<CategoriesScreen />} />
-          <Route path="/tags" element={<TagsScreen />} />
           <Route path="/logout" element={<LogoutScreen />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
@@ -91,11 +86,16 @@ function MovedTo({ path }: { path: string }) {
   return <Navigate to={{ pathname: path, search: useLocation().search }} replace />;
 }
 
-/** The first part of an address. Transfers and the import belong to the transactions. */
+/**
+ * The first part of an address. Transfers and the import belong to the transactions, and the page
+ * of an account to the settings.
+ */
 const sectionOf = (path: string) =>
-  `/${path.split("/")[1]}`.replace(/^\/(transfers|import)$/, "/transactions");
+  `/${path.split("/")[1]}`
+    .replace(/^\/(transfers|import)$/, "/transactions")
+    .replace(/^\/accounts$/, "/settings");
 
-function Menu({ user }: { user: User }) {
+function Menu() {
   const section = sectionOf(useLocation().pathname);
   const navigation = useNavigationType();
   useLayoutEffect(() => {
@@ -105,8 +105,6 @@ function Menu({ user }: { user: User }) {
     }
   }, [section]);
 
-  const menu = useRef<HTMLDivElement>(null);
-  const close = () => menu.current?.hidePopover();
   return (
     <nav aria-label="Main">
       <Link to="/" className="brand">
@@ -117,26 +115,6 @@ function Menu({ user }: { user: User }) {
           {name}
         </Link>
       ))}
-      {/* The browser closes it on Escape and on a click elsewhere, and returns the keyboard. */}
-      <button
-        type="button"
-        className="place"
-        popoverTarget="settings"
-        aria-current={SETTINGS.some(([to]) => to === section) ? "true" : undefined}
-      >
-        Settings
-      </button>
-      <div id="settings" ref={menu} className="menu" popover="auto">
-        {SETTINGS.map(([to, name]) => (
-          <Link key={to} to={to} aria-current={section === to ? "page" : undefined} onClick={close}>
-            {name}
-          </Link>
-        ))}
-        <span className="user">{user.name}</span>
-        <Link to="/logout" onClick={close}>
-          Log out
-        </Link>
-      </div>
     </nav>
   );
 }

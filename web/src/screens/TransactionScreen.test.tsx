@@ -328,8 +328,8 @@ test("typed text is kept until the user drops it", async () => {
   expect(side().queryByRole("button", { name: "Keep" })).toBeNull();
   expect(document.activeElement).toBe(side().getByLabelText("Amount"));
 
-  // Another page, logging out and closing the form ask too.
-  for (const leave of ["Budget", "Log out", "Close"]) {
+  // Another page, the settings with logging out, and closing the form ask too.
+  for (const leave of ["Budget", "Settings", "Close"]) {
     await user.click(screen.getByRole("link", { name: leave, hidden: true }));
     await user.click(side().getByRole("button", { name: "Keep" }));
     expect(address()).toBe("/transactions/new");

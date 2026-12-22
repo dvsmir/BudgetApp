@@ -27,6 +27,7 @@ converted. Every total, budget and graph is shown per currency.
   transfers between your own accounts are found by IBAN. What history does not explain gets no
   category, and is sorted on the Import page before importing: choosing a category for one row
   offers it for the other rows of the same payee.
+- **Settings.** Accounts, categories, tags and the configuration file are on one page.
 - **Configuration file.** Categories, groups, accounts and keywords can be saved as one CSV file and
   loaded into another app, also an empty one. [docs/configuration.md](docs/configuration.md)
   describes it.

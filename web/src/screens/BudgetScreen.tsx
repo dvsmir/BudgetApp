@@ -260,7 +260,7 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
               `No category is used in ${currency} yet.`
             ) : (
               <>
-                To assign money, <Link to="/categories">add expense categories</Link>.
+                To assign money, <Link to="/settings#categories">add expense categories</Link>.
               </>
             )}
           </p>

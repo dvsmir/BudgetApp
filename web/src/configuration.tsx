@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { call, client, type ConfigurationLoad } from "./api";
 import { useChange } from "./data";
-import { download, ErrorNote, Field } from "./ui";
+import { download, ErrorNote, Field, Section } from "./ui";
 
 /** Reads a file as UTF-8, as spreadsheets save "CSV UTF-8". */
 function readText(file: Blob): Promise<string> {
@@ -100,8 +100,7 @@ export function Configuration() {
   );
   const effects = loaded && effect(loaded.load);
   return (
-    <section aria-label="Configuration" className="configuration">
-      <h2>Configuration</h2>
+    <Section id="configuration" title="Configuration file" className="configuration">
       <p className="hint">
         Categories with their groups, accounts with their numbers and opening balances, and the
         keywords of both, as one CSV file. Save it to keep a copy or to set up another app. Loading
@@ -164,6 +163,6 @@ export function Configuration() {
       )}
       {done && <p role="status">The configuration is loaded.</p>}
       <ErrorNote error={problem ?? apply.error} />
-    </section>
+    </Section>
   );
 }

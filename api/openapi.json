@@ -871,7 +871,7 @@
         "tags": [
           "configuration"
         ],
-        "summary": "The categories, groups, accounts and keywords as a CSV file, without archived ones. Expense\ncategories come first in the order of the Categories page, then income categories, then\naccounts.",
+        "summary": "The categories, groups, accounts and keywords as a CSV file, without archived ones. Expense\ncategories come first in the order of the Settings page, then income categories, then\naccounts.",
         "operationId": "save_configuration",
         "responses": {
           "200": {

@@ -248,14 +248,17 @@ export function open(path: string, server: FakeServer) {
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [path] });
   // Missing in jsdom. The tests in a real browser check both.
   vi.stubGlobal("scrollTo", () => {});
-  HTMLElement.prototype.hidePopover ??= () => {};
+  HTMLElement.prototype.scrollIntoView ??= () => {};
   vi.stubGlobal("fetch", (request: Request) => server.handle(request));
   const page = render(
     <QueryClientProvider client={createQueryClient()}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
-  const address = () => router.state.location.pathname + router.state.location.search;
+  const address = () => {
+    const { pathname, search, hash } = router.state.location;
+    return pathname + search + hash;
+  };
   return { ...page, router, address };
 }
 

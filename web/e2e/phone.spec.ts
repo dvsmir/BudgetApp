@@ -117,12 +117,10 @@ test("no screen scrolls sideways, also with long names and large amounts", async
     `/transactions/${split.id}`,
     "/transfers/new",
     `/transfers/${transfer.id}`,
-    "/accounts",
+    "/settings",
     "/accounts/new",
     `/accounts/${bank.id}`,
     `/accounts/${asset.id}`,
-    "/categories",
-    "/tags",
   ];
   for (const screen of [1440, 1024, 360]) {
     await page.setViewportSize({ width: screen, height: 740 });
@@ -151,14 +149,14 @@ test("no screen scrolls sideways, also with long names and large amounts", async
   await fits(page);
   await page.getByText(/^Budget start/).tap();
   await fits(page);
-  await page.goto(`${URL}/categories`);
+  await page.goto(`${URL}/settings`);
   await page.getByRole("button", { name: /^Edit/ }).first().tap();
   await fits(page);
-  await page.goto(`${URL}/tags`);
-  await page.getByRole("button", { name: "Delete" }).tap();
+  const tags = page.getByRole("region", { name: "Tags" });
+  await tags.getByRole("button", { name: "Delete" }).tap();
   await fits(page);
-  await page.getByRole("button", { name: "Cancel" }).tap();
-  await page.getByRole("button", { name: /^Edit/ }).tap();
+  await tags.getByRole("button", { name: "Cancel" }).tap();
+  await tags.getByRole("button", { name: /^Edit/ }).tap();
   await fits(page);
   await page.goto(`${URL}/transactions/new`);
   await page.getByRole("button", { name: "New category" }).tap();
@@ -217,7 +215,7 @@ test("a list returns to its place when the form over it closes", async ({ page }
 
 test("text fields are large enough that an iPhone does not zoom in", async ({ page }) => {
   await login(page);
-  for (const path of ["/transactions/new", "/transfers/new", "/accounts/new", "/tags"]) {
+  for (const path of ["/transactions/new", "/transfers/new", "/accounts/new", "/settings"]) {
     await page.goto(URL + path);
     const fields = page.locator("main").locator("input:not([type=radio], [type=checkbox]), select");
     await fields.filter({ visible: true }).first().waitFor();

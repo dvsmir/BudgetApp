@@ -84,7 +84,7 @@ test("a configuration is loaded, and its keywords sort and import a statement", 
   };
 
   await test.step("a file with errors is not loaded", async () => {
-    await page.goto(`${URL}/categories`);
+    await page.goto(`${URL}/settings`);
     await open(
       CONFIGURATION.replace("expense,Transport", "expens,Transport")
         .replace("EUR,-627.04", "GBP,")

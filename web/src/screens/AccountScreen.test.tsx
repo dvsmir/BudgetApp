@@ -74,7 +74,7 @@ test("the list shows the numbers of accounts", async () => {
     { ...account(1, "Joint EUR", "EUR", "onBudget"), bankNumber: "NL91ABNA0417164300" },
     account(2, "Cash", "EUR", "onBudget"),
   ];
-  open("/accounts", server);
+  open("/settings", server);
   const list = within(await screen.findByRole("region", { name: "On-budget" }));
   expect(list.getByText("NL91ABNA0417164300")).toBeTruthy();
   expect(list.getByText("Cash").textContent).toBe("Cash");

@@ -184,7 +184,7 @@ test("a household plans its money for two months", async ({ page, browser }) => 
   });
 
   await test.step("money cannot be lost by archiving", async () => {
-    await page.goto(`${URL}/categories`);
+    await page.goto(`${URL}/settings`);
     await page.getByRole("button", { name: "Archive Household" }).click();
     const note = page.getByRole("alert");
     // 180 of this month and 180 of the next one.
@@ -227,7 +227,7 @@ test("groups and order are the same everywhere, also with the keyboard", async (
     await category(page, name);
   }
   await post(page, "/category-groups", { name: "Daily" });
-  await page.goto(`${URL}/categories`);
+  await page.goto(`${URL}/settings`);
 
   await page.getByLabel("New group").fill("Home");
   await page.getByLabel("New group").press("Enter");
@@ -256,7 +256,7 @@ test("groups and order are the same everywhere, also with the keyboard", async (
   await expect(down).toBeFocused();
   const order = ["Household", "Repairs", "Groceries", "Going out"];
   const names = async (selector: string) => page.locator(selector).allInnerTexts();
-  await expect.poll(() => names(".rows .name")).toEqual(order);
+  await expect.poll(() => names("#categories .rows .name")).toEqual(order);
 
   await page.goto(`${URL}/transactions/new`);
   const picker = side(page).getByLabel("Category", { exact: true });
@@ -278,10 +278,10 @@ test("groups and order are the same everywhere, also with the keyboard", async (
   expect(await names(".budget .name")).toEqual(["Repairs"]);
 
   // Categories stay when their group is deleted.
-  await page.goto(`${URL}/categories`);
+  await page.goto(`${URL}/settings`);
   const home = page.getByRole("region", { name: "Home" });
-  await home.getByRole("button", { name: "Delete" }).first().click();
-  await home.getByRole("button", { name: "Delete" }).first().click();
+  await home.getByRole("button", { name: "Delete Home" }).click();
+  await home.getByRole("button", { name: "Delete Home" }).click();
   await expect(page.getByRole("region", { name: "Without a group" })).toContainText("Repairs");
   await expect(home).toHaveCount(0);
 });

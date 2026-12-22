@@ -102,9 +102,31 @@ export function ErrorNote(props: { error: Error | null; onReload?: () => void })
   );
 }
 
+/** A section of the Settings page. Its heading can get the focus when an address leads to it. */
+export function Section(props: {
+  id: string;
+  title: string;
+  className?: string;
+  /** A link or a button beside the title. */
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section id={props.id} aria-label={props.title} className={props.className}>
+      <div className="title">
+        <h2 tabIndex={-1}>{props.title}</h2>
+        {props.action}
+      </div>
+      {props.children}
+    </section>
+  );
+}
+
 /** Asks once more before something is deleted, or before another large change. */
 export function ConfirmButton(props: {
   label: string;
+  /** For screen readers, where several buttons have the same label. */
+  name?: string;
   question: string;
   onConfirm: () => void;
   disabled?: boolean;
@@ -118,6 +140,7 @@ export function ConfirmButton(props: {
       <button
         type="button"
         className={`quiet ${tone}`}
+        aria-label={props.name}
         disabled={props.disabled}
         onClick={() => setAsking(true)}
       >
@@ -131,6 +154,7 @@ export function ConfirmButton(props: {
       <button
         type="button"
         className={tone}
+        aria-label={props.name}
         disabled={props.disabled}
         onClick={() => {
           setAsking(false);

@@ -186,7 +186,7 @@ In ABN AMRO's internet banking, download the transactions of an account in the f
 
 ### The account of a statement
 
-Each account has an optional **bank account number**, on its page in the app. A statement belongs to the account with its number. An IBAN and the bank's own number of the account are the same: `NL91 ABNA 0417 1643 00` and `417164300` both match a statement with `:25:417164300`. Spaces, dots and letter case do not count. Two accounts cannot have one number.
+Each account has an optional **bank account number**, on its page, which opens from the Settings page. A statement belongs to the account with its number. An IBAN and the bank's own number of the account are the same: `NL91 ABNA 0417 1643 00` and `417164300` both match a statement with `:25:417164300`. Spaces, dots and letter case do not count. Two accounts cannot have one number.
 
 When no account has the number, the Import page lists the number with its currency, its rows and the opening balance of the earliest statement. **Create account** creates an account with that number. Its name and type are for you to choose. Its currency, opening balance and opening date come from the statement, so that the balances of the app and the bank agree. **Use for an account** gives the number to an account in that currency that has none yet. Then the page checks the file again.
 
@@ -219,13 +219,13 @@ A row that is skipped as a possible duplicate needs no category, so statements t
 
 ### Keywords
 
-Keywords sort the rows of statements by what their payee or note says, before history. Give them to a category with **Edit** on the Categories page, and to an account on its page, one per line.
+Keywords sort the rows of statements by what their payee or note says, before history. Give them to a category with **Edit** on the Settings page, and to an account on its page, which opens from there, one per line.
 
 - A keyword matches when it starts a word of the payee or of the note, ignoring letter case. A word starts at the beginning of the text or after a character that is not a letter or a digit. "AMAZON" matches "AMAZONPAYMENTS EUROPE" and "www.amazon.nl", but "AVIA" does not match "STRAWBERRYAVIA".
 - A keyword of several words matches them in a row, with any number of spaces between them: "ALBERT HEIJN" matches "ALBERT  HEIJN 1234".
 - The keywords of an expense category sort money out into it, and those of an income category money in. A keyword of an expense category does not make money in a refund: the tax office that you pay can also pay you back.
 - The keywords of an account make a row a transfer with that account, in both directions, as if the row had the account's IBAN. "ICS" on the account "Credit card" makes paying the card's bill a transfer instead of an expense. The keywords of the statement's own account are not used.
-- When several keywords match, the longest one decides: "ALBERT HEIJN ONLINE" of "Delivery" comes before "ALBERT HEIJN" of "Groceries". Between keywords of the same length, categories come first in the order of the Categories page, then accounts.
+- When several keywords match, the longest one decides: "ALBERT HEIJN ONLINE" of "Delivery" comes before "ALBERT HEIJN" of "Groceries". Between keywords of the same length, categories come first in the order of the Settings page, then accounts.
 - A keyword is at most 100 characters and has no semicolon. A category or account cannot have the same keyword twice, ignoring letter case and repeated spaces, but several can share one.
 
 Keywords apply only to statements of on-budget accounts. A statement of a tracking account, a CSV file, an archived category or account, and a row that the IBAN makes a transfer do not use them.

@@ -26,14 +26,14 @@ const row = (name: string) =>
   within(screen.getByText(name, { selector: ".name" }).closest(".row") as HTMLElement);
 
 test("a category shows its keywords under its name", async () => {
-  open("/categories", server);
+  open("/settings", server);
   await screen.findByText("Groceries");
   expect(screen.getByLabelText("Keywords: Albert Heijn, Jumbo")).toBeTruthy();
   expect(row("Pets").queryByLabelText(/^Keywords/)).toBeNull();
 });
 
 test("the keywords of a category are edited one per line", async () => {
-  open("/categories", server);
+  open("/settings", server);
   await screen.findByText("Groceries");
   await user.click(screen.getByRole("button", { name: "Edit Groceries" }));
   const field = screen.getByLabelText("Keywords of Groceries");
@@ -49,7 +49,7 @@ test("the keywords of a category are edited one per line", async () => {
 });
 
 test("keywords that did not change are not sent", async () => {
-  open("/categories", server);
+  open("/settings", server);
   await screen.findByText("Groceries");
   await user.click(screen.getByRole("button", { name: "Edit Groceries" }));
   await user.type(screen.getByLabelText("Keywords of Groceries"), "{enter}");
@@ -64,7 +64,7 @@ test("a refused keyword marks the field", async () => {
     422,
     { code: "invalid", message, field: "keywords" },
   ];
-  open("/categories", server);
+  open("/settings", server);
   await screen.findByText("Groceries");
   await user.click(screen.getByRole("button", { name: "Edit Groceries" }));
   const field = screen.getByLabelText("Keywords of Groceries");

@@ -35,7 +35,7 @@ const noQuestion = () =>
   expect(screen.queryByRole("group", { name: "Load the configuration" })).toBeNull();
 
 async function choose(content: BlobPart = FILE) {
-  open("/categories", server);
+  open("/settings", server);
   const file = new File([content], "configuration.csv", { type: "text/csv" });
   await user.upload(await screen.findByLabelText("Load configuration"), file);
 }
@@ -51,7 +51,7 @@ test("the configuration is saved as a CSV file", async () => {
     revokeObjectURL: () => {},
   });
   const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  open("/categories", server);
+  open("/settings", server);
   await user.click(await screen.findByRole("button", { name: "Save configuration" }));
   await vi.waitFor(() => expect(saved).toHaveLength(1));
   expect(await saved[0]!.text()).toBe(FILE);

@@ -65,7 +65,6 @@ export function AddName(props: { what: string; store: Store }) {
 
 /** A list without groups, with the archived names behind a click. */
 export function NameList(props: {
-  title: string;
   items: (Item & { archived: boolean })[];
   what: string;
   store: Store;
@@ -77,12 +76,11 @@ export function NameList(props: {
   );
   const active = props.items.filter((item) => !item.archived);
   return (
-    <section aria-label={props.title}>
-      <h2>{props.title}</h2>
+    <>
       <AddName what={props.what} store={props.store} />
       {active.length > 0 && <ul className="rows">{active.map(row)}</ul>}
       <Archived items={props.items}>{row}</Archived>
-    </section>
+    </>
   );
 }
 
@@ -164,6 +162,7 @@ export function NameRow(props: {
             )}
             <ConfirmButton
               label="Delete"
+              name={`Delete ${item.name}`}
               question={`Delete ${item.name}?`}
               disabled={busy}
               onConfirm={() => remove.mutate(undefined)}

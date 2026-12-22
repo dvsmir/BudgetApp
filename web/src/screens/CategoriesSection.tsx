@@ -1,8 +1,16 @@
 import { call, type Category, type CategoryChange, type CategoryType, client } from "../api";
-import { Configuration } from "../configuration";
-import { byGroup, type Lists, useLists } from "../data";
-import { AddName, Archived, at, type Item, MoveButtons, NameList, NameRow, type Store } from "../names";
-import { Loading } from "../ui";
+import { byGroup, type Lists } from "../data";
+import {
+  AddName,
+  Archived,
+  at,
+  type Item,
+  MoveButtons,
+  NameList,
+  NameRow,
+  type Store,
+} from "../names";
+import { Section } from "../ui";
 
 const changeCategory = (item: Item, body: CategoryChange) =>
   call(client.PATCH("/api/v1/categories/{id}", { params: at(item), body }));
@@ -21,25 +29,21 @@ const groups: Store = {
   remove: (item) => call(client.DELETE("/api/v1/category-groups/{id}", { params: at(item) })),
 };
 
-export function CategoriesScreen() {
-  const { lists, error } = useLists();
-  if (!lists) {
-    return <Loading error={error} />;
-  }
+export function CategoriesSection({ lists }: { lists: Lists }) {
   return (
-    <>
-      <h1>Categories</h1>
+    <Section id="categories" title="Categories">
       <div className="columns">
         <Expenses lists={lists} />
-        <NameList
-          title="Income"
-          items={lists.categories.filter((category) => category.type === "income")}
-          what="income category"
-          store={categories("income")}
-        />
+        <section aria-label="Income">
+          <h3>Income</h3>
+          <NameList
+            items={lists.categories.filter((category) => category.type === "income")}
+            what="income category"
+            store={categories("income")}
+          />
+        </section>
       </div>
-      <Configuration />
-    </>
+    </Section>
   );
 }
 
@@ -63,9 +67,9 @@ function Expenses({ lists }: { lists: Lists }) {
   );
   return (
     <section aria-label="Expenses">
-      <h2>
+      <h3>
         Expenses <small>Also for refunds</small>
-      </h2>
+      </h3>
       <AddName what={what} store={store} />
       {byGroup(lists).map(({ group, members }) => {
         const shown = members.filter((category) => !category.archived);
@@ -87,7 +91,7 @@ function Expenses({ lists }: { lists: Lists }) {
                 </NameRow>
               </div>
             ) : (
-              lists.groups.length > 0 && <h3>Without a group</h3>
+              lists.groups.length > 0 && <h4>Without a group</h4>
             )}
             {shown.length > 0 ? (
               <ul className="rows">{shown.map((category) => row(category, shown, members))}</ul>

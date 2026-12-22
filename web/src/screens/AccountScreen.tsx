@@ -362,7 +362,7 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
           )
         : call(client.POST("/api/v1/accounts", { body }));
     },
-    () => navigate("/accounts"),
+    () => navigate("/settings#accounts"),
   );
   const archive = useChange(
     (archived: boolean) =>
@@ -371,7 +371,7 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
   );
   const remove = useChange(
     () => call(client.DELETE("/api/v1/accounts/{id}", { params: at! })),
-    () => navigate("/accounts"),
+    () => navigate("/settings#accounts"),
   );
   const busy = save.isPending || archive.isPending || remove.isPending;
   // A problem with the number is shown beside it, the others below the form.

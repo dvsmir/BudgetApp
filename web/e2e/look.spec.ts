@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { clean, login, post, send, settings, side, startEmpty, URL } from "./container";
+import { clean, login, post, send, side, startEmpty, URL } from "./container";
 
 // A device that prefers light colors, with a screen as wide as the one of a computer.
 test.use({ viewport: { width: 1440, height: 900 }, colorScheme: "light" });
@@ -15,30 +15,6 @@ const account = (page: Page, name: string, currency: string, openingBalance: str
     openingDate: "2026-01-01",
   });
 
-test("the settings menu closes by itself and returns the keyboard", async ({ page }) => {
-  await login(page);
-  const button = page.getByRole("button", { name: "Settings" });
-  const menu = page.locator("#settings");
-  await button.focus();
-  await page.keyboard.press("Enter");
-  await expect(menu).toBeVisible();
-  await expect(menu).toContainText("anna");
-  await page.keyboard.press("Tab");
-  await expect(menu.getByRole("link", { name: "Accounts" })).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(menu).toBeHidden();
-  await expect(button).toBeFocused();
-
-  await button.click();
-  await page.mouse.click(300, 700);
-  await expect(menu).toBeHidden();
-
-  await settings(page, "Categories");
-  await expect(page.getByRole("heading", { name: "Categories" })).toBeVisible();
-  await expect(menu).toBeHidden();
-  await expect(button).toHaveAttribute("aria-current", "true");
-});
-
 test("the app is dark and uses only its own fonts", async ({ page }) => {
   const elsewhere: string[] = [];
   page.on("request", (request) => {
@@ -48,7 +24,7 @@ test("the app is dark and uses only its own fonts", async ({ page }) => {
   });
   await login(page);
   await account(page, "Карта", "RUB", "1000.00");
-  await page.goto(`${URL}/accounts`);
+  await page.goto(`${URL}/settings`);
   const row = page.getByRole("link", { name: "Карта" });
   await expect(row).toContainText("₽1,000.00");
   // What the browser really painted, not only what the styles ask for.
