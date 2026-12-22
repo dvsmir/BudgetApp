@@ -22,7 +22,7 @@ The system SHALL record a transfer as one operation with two sides: an amount an
 - **THEN** the request is rejected
 
 ### Requirement: Transfers are never income or spending
-The system MUST NOT count either side of a transfer as income or spending. This applies to every transfer, whatever the currencies and types of the two accounts. The income and costs of the dashboard are separate amounts: they also include transfers between on-budget and tracking accounts, but never an exchange or another transfer between on-budget accounts.
+The system MUST NOT count either side of a transfer as income or spending, on the dashboard and everywhere else. This applies to every transfer, whatever the currencies and types of the two accounts, with or without a category.
 
 #### Scenario: Currency exchange
 - **WHEN** a user exchanges 100000.00 RUB for 950.00 EUR

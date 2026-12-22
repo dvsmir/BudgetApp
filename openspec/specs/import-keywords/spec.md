@@ -6,7 +6,7 @@ Lets a household sort the rows of bank statements by keywords of its categories 
 ## Requirements
 
 ### Requirement: Keywords of a category
-The Categories page SHALL let the user add keywords to each income and expense category and remove them. A keyword MUST NOT be empty, and a category MUST NOT have the same keyword twice, ignoring letter case and repeated spaces. The same keyword MAY belong to several categories.
+The Settings page SHALL let the user add keywords to each income and expense category and remove them. A keyword MUST NOT be empty, and a category MUST NOT have the same keyword twice, ignoring letter case and repeated spaces. The same keyword MAY belong to several categories.
 
 #### Scenario: Keywords of a food category
 - **WHEN** a user adds the keywords "ALBERT HEIJN", "JUMBO" and "VOMAR" to the expense category "Groceries"
@@ -54,7 +54,7 @@ The keywords of an expense category SHALL apply to money out and make it an expe
 - **THEN** the row is a transfer from "Joint EUR" to "Credit card", and income and spending do not change
 
 ### Requirement: The longest keyword wins
-When keywords of several categories or accounts match a row, the longest keyword SHALL decide. With keywords of equal length, categories in the order of the Categories page SHALL come before accounts, and accounts in the order of the accounts list.
+When keywords of several categories or accounts match a row, the longest keyword SHALL decide. With keywords of equal length, categories in the order of the Settings page SHALL come before accounts, and accounts in the order of the accounts list.
 
 #### Scenario: A more precise keyword
 - **WHEN** "Groceries" has "ALBERT HEIJN" and "Delivery" has "ALBERT HEIJN ONLINE"
@@ -85,18 +85,3 @@ A row that a keyword sorted SHALL say which keyword beside its category. After t
 #### Scenario: Add a keyword from a row
 - **WHEN** the user chooses "Groceries" for a row of money out to "JUMBO AMSTELVEEN BUITE", shortens the offered keyword to "JUMBO" and adds it
 - **THEN** "Groceries" has the keyword "JUMBO", the file is checked again, and every other row of money out with a word starting with "JUMBO" that the user did not change is in "Groceries"
-
-### Requirement: A file of keywords
-The Categories page SHALL save all keywords as a CSV file with the columns Type, Name and Keywords: one line for each category or account with keywords, its type `expense`, `income` or `account`, its name, and its keywords separated by semicolons. The page SHALL load such a file and replace all keywords with the file's at once. Loading SHALL check the whole file first and change nothing while any line has an error.
-
-#### Scenario: Load a file
-- **WHEN** a user loads a file of 20 lines without errors, while other categories have keywords that the file does not name
-- **THEN** the 20 categories and accounts have the file's keywords, and the others have none
-
-#### Scenario: A name that is not in the app
-- **WHEN** a file names the expense category "Eetwaren" on line 12, and no such category exists
-- **THEN** no keyword changes, and the page shows the error at line 12
-
-#### Scenario: Save and load again
-- **WHEN** a user saves the keywords, removes some of them, and loads the saved file
-- **THEN** every category and account has the keywords it had when the file was saved
