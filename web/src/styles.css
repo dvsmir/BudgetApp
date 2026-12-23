@@ -2190,6 +2190,81 @@ main:has(> .import) {
 
 /* Value updates of a tracking account */
 
+/* The interest percentages of an account, and its repayments. */
+.interest {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  border: 0;
+}
+
+.interest legend {
+  margin-bottom: 0.35rem;
+}
+
+.interest .percentage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: end;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.interest .problem {
+  grid-column: 1 / -1;
+  font-size: 0.8125rem;
+  color: var(--bad);
+}
+
+.interest .notice {
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--focus);
+  font-size: 0.875rem;
+}
+
+.repayments {
+  width: 100%;
+  max-width: 34rem;
+  border-collapse: collapse;
+  font: 400 0.75rem/1.5 var(--mono);
+}
+
+@media (min-width: 48rem) {
+  .repayments {
+    font-size: 0.8125rem;
+  }
+}
+
+.repayments th,
+.repayments td {
+  padding: 0.35rem 0.25rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.repayments th {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.repayments th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.repayments td:last-child,
+.repayments thead th:last-child {
+  padding-right: 0;
+}
+
+.repayments tbody tr {
+  border-top: 1px solid var(--rule);
+}
+
+.repayments tfoot tr {
+  border-top: 1px solid var(--edge);
+}
+
 .value-updates {
   list-style: none;
   display: grid;

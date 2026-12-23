@@ -43,6 +43,7 @@ fn protected() -> OpenApiRouter<Db> {
             accounts::list_value_updates,
             accounts::add_value_update
         ))
+        .routes(routes!(accounts::list_repayments))
         .routes(routes!(
             accounts::change_value_update,
             accounts::delete_value_update

@@ -174,6 +174,49 @@
         }
       }
     },
+    "/api/v1/accounts/{id}/repayments": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "The regular repayments to an account per year, newest first, with their calculated interest.",
+        "operationId": "list_repayments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RepaymentYear"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/accounts/{id}/value-updates": {
       "get": {
         "tags": [
@@ -1980,6 +2023,7 @@
           "balance",
           "archived",
           "repayments",
+          "interest",
           "used",
           "keywords",
           "version"
@@ -1990,7 +2034,7 @@
           },
           "balance": {
             "$ref": "#/components/schemas/Amount",
-            "description": "The opening balance and all entries together."
+            "description": "The opening balance, all entries and the calculated interest of repayments together."
           },
           "bankNumber": {
             "type": [
@@ -2005,6 +2049,13 @@
           "id": {
             "type": "integer",
             "format": "int64"
+          },
+          "interest": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterestFrom"
+            },
+            "description": "The part of each repayment that is interest, by date. It counts only while the account has\nregular repayments."
           },
           "keywords": {
             "type": "array",
@@ -2065,6 +2116,16 @@
                 "type": "null"
               }
             ]
+          },
+          "interest": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/InterestFrom"
+            },
+            "description": "All its interest percentages, which replace the ones it has."
           },
           "keywords": {
             "type": [
@@ -2691,7 +2752,7 @@
         "properties": {
           "content": {
             "type": "string",
-            "description": "A CSV file with the columns Type, Name, Group, Keywords, Currency, Opening balance,\nOpening date, Number and Repayments: one line for each category and account that is not archived."
+            "description": "A CSV file with the columns Type, Name, Group, Keywords, Currency, Opening balance,\nOpening date, Number, Repayments and Interest: one line for each category and account that is\nnot archived."
           }
         }
       },
@@ -3346,6 +3407,23 @@
           }
         }
       },
+      "InterestFrom": {
+        "type": "object",
+        "description": "The part of repayments that is interest, from a date until the next one.",
+        "required": [
+          "from",
+          "percent"
+        ],
+        "properties": {
+          "from": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "percent": {
+            "$ref": "#/components/schemas/Percent"
+          }
+        },
+        "additionalProperties": false
+      },
       "Investment": {
         "allOf": [
           {
@@ -3399,7 +3477,7 @@
           },
           "interest": {
             "$ref": "#/components/schemas/Amount",
-            "description": "Value updates of the year by reason."
+            "description": "Value updates of the year by reason. Interest has the calculated interest of repayments too."
           },
           "market": {
             "$ref": "#/components/schemas/Amount"
@@ -3713,6 +3791,13 @@
           "currency": {
             "$ref": "#/components/schemas/Currency"
           },
+          "interest": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterestFrom"
+            },
+            "description": "The part of each repayment that is interest. Only with regular repayments."
+          },
           "name": {
             "type": "string"
           },
@@ -3842,6 +3927,12 @@
           }
         }
       },
+      "Percent": {
+        "type": "string",
+        "description": "A percentage from 0 to 100 in hundredths. Decimal text such as `\"29.5\"` in the API.",
+        "example": "29.5",
+        "pattern": "^\\d{1,3}(\\.\\d{1,2})?$"
+      },
       "Rate": {
         "type": "object",
         "description": "The rate of an exchange, such as 105.2632 RUB per EUR. It is never below 1.",
@@ -3893,6 +3984,57 @@
           }
         ],
         "description": "Money paid to a tracking account with regular repayments."
+      },
+      "Repayment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Split"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "date"
+            ],
+            "properties": {
+              "date": {
+                "$ref": "#/components/schemas/Day"
+              },
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The entry in the account."
+              }
+            }
+          }
+        ]
+      },
+      "RepaymentYear": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Split"
+          },
+          {
+            "type": "object",
+            "required": [
+              "year",
+              "repayments"
+            ],
+            "properties": {
+              "repayments": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Repayment"
+                }
+              },
+              "year": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          }
+        ],
+        "description": "The repayments of a year, newest first, and their totals."
       },
       "RowChange": {
         "type": "object",
@@ -3982,6 +4124,29 @@
           }
         ],
         "description": "Income or costs of a category."
+      },
+      "Split": {
+        "type": "object",
+        "description": "Amounts of one repayment, or of several.",
+        "required": [
+          "paid",
+          "interest",
+          "repaid"
+        ],
+        "properties": {
+          "interest": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The calculated part that is interest."
+          },
+          "paid": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What was paid."
+          },
+          "repaid": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What the debt fell by: paid without the interest."
+          }
+        }
       },
       "Tag": {
         "type": "object",

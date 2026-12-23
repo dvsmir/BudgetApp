@@ -18,7 +18,8 @@
 //! Value updates exist only in tracking accounts.
 //!
 //! The section Investments and interest has a row per tracking account. Its lines are only an
-//! opening balance, transfers and value updates, so for each row
+//! opening balance, transfers, value updates and the calculated interest of repayments, which
+//! the view `ledger_lines` adds, so for each row
 //! `end = start + transfers + interest + dividend + costs + market`.
 
 use std::collections::{BTreeMap, HashMap};
@@ -91,7 +92,7 @@ pub struct InvestmentColumns {
     start: Amount,
     /// The account's sides of transfers in the year.
     transfers: Amount,
-    /// Value updates of the year by reason.
+    /// Value updates of the year by reason. Interest has the calculated interest of repayments too.
     interest: Amount,
     dividend: Amount,
     costs: Amount,
@@ -137,21 +138,20 @@ struct InvestmentRow {
 const INVESTMENTS: &str = "
     SELECT a.id AS account_id, a.name, a.currency, a.archived,
         coalesce(sum(l.amount) FILTER (
-            WHERE t.date < ?1 OR (l.kind = 'opening' AND t.date < ?2)), 0) AS start,
+            WHERE l.date < ?1 OR (l.kind = 'opening' AND l.date < ?2)), 0) AS start,
         coalesce(sum(l.amount) FILTER (
-            WHERE l.kind = 'transfer' AND t.date >= ?1 AND t.date < ?2), 0) AS transfers,
+            WHERE l.kind = 'transfer' AND l.date >= ?1 AND l.date < ?2), 0) AS transfers,
         coalesce(sum(l.amount) FILTER (
-            WHERE l.reason = 'interest' AND t.date >= ?1 AND t.date < ?2), 0) AS interest,
+            WHERE l.reason = 'interest' AND l.date >= ?1 AND l.date < ?2), 0) AS interest,
         coalesce(sum(l.amount) FILTER (
-            WHERE l.reason = 'dividend' AND t.date >= ?1 AND t.date < ?2), 0) AS dividend,
+            WHERE l.reason = 'dividend' AND l.date >= ?1 AND l.date < ?2), 0) AS dividend,
         coalesce(sum(l.amount) FILTER (
-            WHERE l.reason = 'costs' AND t.date >= ?1 AND t.date < ?2), 0) AS costs,
+            WHERE l.reason = 'costs' AND l.date >= ?1 AND l.date < ?2), 0) AS costs,
         coalesce(sum(l.amount) FILTER (
-            WHERE l.reason = 'market' AND t.date >= ?1 AND t.date < ?2), 0) AS market,
-        count(*) FILTER (WHERE t.date >= ?1 AND t.date < ?2) AS lines
+            WHERE l.reason = 'market' AND l.date >= ?1 AND l.date < ?2), 0) AS market,
+        count(*) FILTER (WHERE l.date >= ?1 AND l.date < ?2) AS lines
     FROM accounts a
-    JOIN transactions t ON t.account_id = a.id
-    JOIN transaction_lines l ON l.transaction_id = t.id
+    JOIN ledger_lines l ON l.account_id = a.id
     WHERE a.type = 'tracking'
     GROUP BY a.id
     ORDER BY a.name_key, a.id";
@@ -594,8 +594,8 @@ fn series(months: [Amount; 12], average_months: Option<i64>) -> Series {
 
 async fn now(conn: &mut SqliteConnection) -> sqlx::Result<Vec<Now>> {
     let accounts: Vec<(Currency, AccountType, bool, Amount)> = sqlx::query_as(
-        "SELECT a.currency, a.type, a.archived, coalesce(sum(t.amount), 0)
-         FROM accounts a LEFT JOIN transactions t ON t.account_id = a.id
+        "SELECT a.currency, a.type, a.archived, coalesce(sum(l.amount), 0)
+         FROM accounts a LEFT JOIN ledger_lines l ON l.account_id = a.id
          GROUP BY a.id",
     )
     .fetch_all(conn)

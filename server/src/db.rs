@@ -327,6 +327,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn balances_stay_the_same_until_there_is_a_percentage() {
+        let dir = tempfile::tempdir().unwrap();
+        let earlier: Vec<_> = MIGRATIONS
+            .iter()
+            .filter(|m| m.version < 9)
+            .cloned()
+            .collect();
+        let db = Db::open_with(dir.path(), &Migrator::with_migrations(earlier))
+            .await
+            .unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO users (name, name_key, password_hash) VALUES ('A', 'a', '');
+             INSERT INTO accounts (name, name_key, currency, type, repayments)
+                 VALUES ('Main', 'main', 'EUR', 'onBudget', 0),
+                        ('Loan', 'loan', 'EUR', 'tracking', 1);
+             INSERT INTO transfers (created_by) VALUES (1);
+             INSERT INTO transactions (account_id, date, amount, created_by)
+                 VALUES (1, '2026-01-01', 500000, 1), (2, '2026-01-01', -900000, 1),
+                        (1, '2026-01-02', -100000, 1), (2, '2026-01-02', 100000, 1);
+             INSERT INTO transaction_lines (transaction_id, position, kind, amount, transfer_id)
+                 VALUES (1, 0, 'opening', 500000, NULL), (2, 0, 'opening', -900000, NULL),
+                        (3, 0, 'transfer', -100000, 1), (4, 0, 'transfer', 100000, 1);",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = Db::open(dir.path()).await.unwrap();
+        assert_eq!(backup::copies(dir.path()).unwrap().len(), 1);
+        let balances = async || -> Vec<i64> {
+            sqlx::query_scalar(
+                "SELECT sum(amount) FROM ledger_lines GROUP BY account_id ORDER BY account_id",
+            )
+            .fetch_all(db.reader())
+            .await
+            .unwrap()
+        };
+        assert_eq!(balances().await, [400_000, -800_000]);
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("INSERT INTO repayment_interest VALUES (2, '2026-01-01', 3000)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(balances().await, [400_000, -830_000]);
+    }
+
+    #[tokio::test]
     async fn an_upgrade_makes_a_backup_first() {
         let dir = tempfile::tempdir().unwrap();
         let old = Migrator::with_migrations(MIGRATIONS.iter().take(1).cloned().collect());

@@ -14,6 +14,7 @@ import type {
   Dashboard,
   Entry,
   Import,
+  RepaymentYear,
   Repaid,
   Series,
   Source,
@@ -59,6 +60,8 @@ export class FakeServer {
   received: { method: string; path: string; body: any }[] = [];
   /** Value updates by the id of their account, newest first. */
   valueUpdates: Record<number, ValueUpdateItem[]> = {};
+  /** Repayments by the id of their account, newest year first. */
+  repayments: Record<number, RepaymentYear[]> = {};
   /** Answers to the next changes, instead of saving them. */
   refusals: { status: number; code: string; message: string }[] = [];
 
@@ -86,6 +89,8 @@ export class FakeServer {
       if (path === "/configuration/csv") return json(200, { content: this.configurationFile });
       const updates = path.match(/^\/accounts\/(\d+)\/value-updates$/);
       if (updates) return json(200, this.valueUpdates[Number(updates[1])] ?? []);
+      const repaid = path.match(/^\/accounts\/(\d+)\/repayments$/);
+      if (repaid) return json(200, this.repayments[Number(repaid[1])] ?? []);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
       const entry = this.entries.find((entry) => path === `/transactions/${entry.id}`);
       if (entry) return json(200, entry);
@@ -130,7 +135,7 @@ export function account(
   archived = false,
 ): Account {
   const amounts = { openingBalance: "0.00", openingDate: "2026-01-01", balance };
-  const rest = { repayments: false, used: true, keywords: [], version: 1 };
+  const rest = { repayments: false, interest: [], used: true, keywords: [], version: 1 };
   return { id, name, currency, type, ...amounts, archived, ...rest };
 }
 

@@ -113,6 +113,11 @@ impl Amount {
         Self(self.0.abs())
     }
 
+    /// The amount times a small number, such as a percentage in hundredths.
+    pub fn times(self, by: i64) -> Self {
+        Self(self.0 * by)
+    }
+
     /// The amount divided by a positive number, rounded to hundredths, halves away from zero.
     pub fn divided(self, by: i64) -> Self {
         assert!(by > 0, "divided by {by}");

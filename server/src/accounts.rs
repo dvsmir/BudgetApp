@@ -13,6 +13,7 @@ use crate::date::Day;
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody, name_taken};
 use crate::extract::{Json, Path, Query, Version};
+use crate::interest::{self, InterestFrom, Percentages, RepaymentYear};
 use crate::keywords::{self, Keywords, Owner};
 use crate::ledger::{self, Reason, Table, ValueAmount, ValueChange, ValueUpdateItem, claim};
 use crate::money::{Amount, Currency};
@@ -39,12 +40,17 @@ pub struct Account {
     opening_date: Day,
     /// The IBAN or the bank's own number of the account, without spaces, in capitals.
     bank_number: Option<String>,
-    /// The opening balance and all entries together.
+    /// The opening balance, all entries and the calculated interest of repayments together.
     balance: Amount,
     archived: bool,
     /// Whether money paid to it is a regular repayment, such as to a mortgage. Only for a
     /// tracking account.
     repayments: bool,
+    /// The part of each repayment that is interest, by date. It counts only while the account has
+    /// regular repayments.
+    #[sqlx(try_from = "String")]
+    #[schema(value_type = Vec<InterestFrom>)]
+    interest: Percentages,
     /// Whether it has entries besides the opening balance. Then its currency and type are fixed,
     /// and it can be archived but not deleted.
     used: bool,
@@ -72,6 +78,10 @@ pub struct NewAccount {
     #[serde(default)]
     #[schema(required = false)]
     pub repayments: bool,
+    /// The part of each repayment that is interest. Only with regular repayments.
+    #[serde(default)]
+    #[schema(required = false)]
+    pub interest: Vec<InterestFrom>,
 }
 
 /// The fields to change.
@@ -88,6 +98,8 @@ pub struct AccountChange {
     bank_number: Option<String>,
     /// An account that becomes on-budget loses it.
     repayments: Option<bool>,
+    /// All its interest percentages, which replace the ones it has.
+    interest: Option<Vec<InterestFrom>>,
     /// All its keywords, which replace the ones it has.
     keywords: Option<Vec<String>>,
 }
@@ -120,10 +132,12 @@ pub struct ValueUpdateChange {
 const SELECT: &str = concat!(
     "SELECT a.id, a.name, a.currency, a.type, a.archived, a.version, a.bank_number,
          a.repayments, ",
+    interest::of_account!(),
+    " AS interest, ",
     keywords::of_account!(),
     " AS keywords,
         o.amount AS opening_balance, o.date AS opening_date,
-        (SELECT sum(amount) FROM transactions WHERE account_id = a.id) AS balance,
+        (SELECT sum(amount) FROM ledger_lines WHERE account_id = a.id) AS balance,
         (SELECT count(*) FROM transactions WHERE account_id = a.id) > 1 AS used
     FROM accounts a
     JOIN transactions o ON o.account_id = a.id
@@ -185,6 +199,7 @@ fn repayments(r#type: AccountType, asked: Option<bool>, has: bool) -> ApiResult<
 pub async fn insert(conn: &mut SqliteConnection, user: i64, input: &NewAccount) -> ApiResult<i64> {
     let name = text::name(&input.name)?;
     let repayments = repayments(input.r#type, Some(input.repayments), false)?;
+    let percentages = interest::check(&input.interest, repayments)?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO accounts (name, name_key, currency, type, repayments)
          VALUES (?, ?, ?, ?, ?) RETURNING id",
@@ -200,6 +215,7 @@ pub async fn insert(conn: &mut SqliteConnection, user: i64, input: &NewAccount) 
     if let Some(number) = &input.bank_number {
         set_bank_number(conn, id, number).await?;
     }
+    interest::replace(conn, id, &percentages).await?;
     ledger::add_opening(conn, user, id, &input.opening_date, input.opening_balance).await?;
     Ok(id)
 }
@@ -246,6 +262,12 @@ pub async fn change_account(
     }
     let r#type = input.r#type.unwrap_or(current.r#type);
     let repayments = repayments(r#type, input.repayments, current.repayments)?;
+    // They stay when regular repayments are turned off, but an on-budget account has none.
+    let percentages = match (&input.interest, r#type) {
+        (Some(list), _) => Some(interest::check(list, repayments)?),
+        (None, AccountType::OnBudget) => Some(Percentages::default()),
+        (None, AccountType::Tracking) => None,
+    };
     sqlx::query(
         "UPDATE accounts SET name = coalesce(?, name), name_key = coalesce(?, name_key),
              currency = coalesce(?, currency), type = ?,
@@ -262,6 +284,9 @@ pub async fn change_account(
     .execute(&mut *tx)
     .await
     .map_err(name_taken)?;
+    if let Some(percentages) = &percentages {
+        interest::replace(&mut tx, id, percentages).await?;
+    }
     if let Some(number) = &input.bank_number {
         set_bank_number(&mut tx, id, number).await?;
     }
@@ -336,6 +361,20 @@ pub async fn list_value_updates(
     Path(id): Path<i64>,
 ) -> ApiResult<axum::Json<Vec<ValueUpdateItem>>> {
     Ok(axum::Json(ledger::value_updates(&db, id).await?))
+}
+
+/// The regular repayments to an account per year, newest first, with their calculated interest.
+#[utoipa::path(
+    get, path = "/accounts/{id}/repayments", tag = "accounts", params(("id" = i64, Path)),
+    responses((status = 200, body = Vec<RepaymentYear>), (status = "default", body = ErrorBody))
+)]
+pub async fn list_repayments(
+    State(db): State<Db>,
+    Path(id): Path<i64>,
+) -> ApiResult<axum::Json<Vec<RepaymentYear>>> {
+    find(&db, id).await?;
+    let mut conn = db.reader().acquire().await?;
+    Ok(axum::Json(interest::repayments(&mut conn, id).await?))
 }
 
 /// Record a value update of a tracking account: state what it is worth, which records the

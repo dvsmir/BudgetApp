@@ -7,7 +7,7 @@ use crate::keywords::{account_named, category_named, give};
 use crate::support::{App, id};
 
 pub const HEADER: &str =
-    "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments\n";
+    "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments,Interest\n";
 
 async fn load(app: &App, content: &str, apply: bool) -> Value {
     let body = json!({ "content": content, "apply": apply });
@@ -484,18 +484,18 @@ async fn set_up_another_app() {
         file,
         format!(
             "{HEADER}\
-             expense,Repairs,Home,,,,,,\n\
-             expense,Bakery,\"Food, drinks\",,,,,,\n\
+             expense,Repairs,Home,,,,,,,\n\
+             expense,Bakery,\"Food, drinks\",,,,,,,\n\
              expense,Groceries,\"Food, drinks\",\
-             \"ALBERT HEIJN; \"\"QUOTED\"\", WITH COMMA; продукты\",,,,,\n\
-             expense,\"Loose \"\"ends\"\"\",,,,,,,\n\
-             expense,Another,,,,,,,\n\
-             income,Bakery,,,,,,,\n\
-             income,Salary,,ACME,,,,,\n\
-             account,Credit card,,ICS; CARD,USD,-627.04,2026-01-01,NL91ABNA0417164300,\n\
-             tracking,House,,,EUR,300000.00,2026-01-01,,\n\
-             tracking,Mortgage,,,EUR,-120000.00,2026-01-01,,yes\n\
-             account,Карта,,,RUB,1000.50,2026-01-01,,\n"
+             \"ALBERT HEIJN; \"\"QUOTED\"\", WITH COMMA; продукты\",,,,,,\n\
+             expense,\"Loose \"\"ends\"\"\",,,,,,,,\n\
+             expense,Another,,,,,,,,\n\
+             income,Bakery,,,,,,,,\n\
+             income,Salary,,ACME,,,,,,\n\
+             account,Credit card,,ICS; CARD,USD,-627.04,2026-01-01,NL91ABNA0417164300,,\n\
+             tracking,House,,,EUR,300000.00,2026-01-01,,,\n\
+             tracking,Mortgage,,,EUR,-120000.00,2026-01-01,,yes,\n\
+             account,Карта,,,RUB,1000.50,2026-01-01,,,\n"
         )
     );
     let other = App::new().await;

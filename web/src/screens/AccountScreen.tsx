@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
@@ -16,6 +15,7 @@ import { KeywordsField, keywordsOf } from "../keywords";
 import { useChange, useFreshCopy, useLists } from "../data";
 import { isPositive, parseAmount } from "../money";
 import { REASONS, reasonName } from "../reasons";
+import { InterestFields, parseInterest, Repayments, useValueUpdates } from "./Interest";
 import { AmountField, ConfirmButton, ErrorNote, Field, Loading, Money } from "../ui";
 
 const CURRENCIES: Currency[] = ["EUR", "USD", "RUB"];
@@ -46,6 +46,7 @@ export function AccountScreen() {
         <Link to={`/transactions?account=${account.id}`}>Show its transactions</Link>
       </p>
       {account.type === "tracking" && !account.archived && <ValueForm account={account} />}
+      {account.repayments && <Repayments account={account} />}
       {account.type === "tracking" && <ValueUpdates account={account} />}
       <AccountForm key={`${id}.${copy}`} account={account} onReload={reload} />
     </>
@@ -198,15 +199,7 @@ function ValueForm({ account }: { account: Account }) {
 
 /** The value updates of a tracking account, newest first, each of which can be changed. */
 function ValueUpdates({ account }: { account: Account }) {
-  const updates = useQuery({
-    queryKey: ["value-updates", account.id],
-    queryFn: () =>
-      call(
-        client.GET("/api/v1/accounts/{id}/value-updates", {
-          params: { path: { id: account.id } },
-        }),
-      ),
-  });
+  const updates = useValueUpdates(account);
   const [editing, setEditing] = useState<number | null>(null);
   return (
     <section className="panel" aria-labelledby="value-updates">
@@ -346,9 +339,13 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
   const [openingDate, setOpeningDate] = useState(base?.openingDate ?? today());
   const [bankNumber, setBankNumber] = useState(base?.bankNumber ?? "");
   const [repayments, setRepayments] = useState(base?.repayments ?? false);
+  const [interest, setInterest] = useState(base?.interest ?? []);
+  const updates = useValueUpdates(account);
   const [keywords, setKeywords] = useState((base?.keywords ?? []).join("\n"));
   const parsed = parseAmount(opening, true);
   const fixed = account?.used ?? false;
+  const regular = type === "tracking" && repayments;
+  const percentages = parseInterest(interest);
 
   const at = base && { path: { id: base.id }, query: { version: base.version } };
   const save = useChange(
@@ -360,7 +357,9 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
         openingBalance,
         openingDate,
         bankNumber,
-        repayments: type === "tracking" && repayments,
+        repayments: regular,
+        // While regular repayments are off, the account keeps its percentages.
+        ...(regular ? { interest: percentages! } : {}),
       };
       return at
         ? call(
@@ -388,7 +387,9 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
     save.error instanceof ApiError && save.error.field === "bankNumber" ? save.error : null;
   const keywordsError =
     save.error instanceof ApiError && save.error.field === "keywords" ? save.error : null;
-  const fieldError = numberError ?? keywordsError;
+  const interestError =
+    save.error instanceof ApiError && save.error.field === "interest" ? save.error : null;
+  const fieldError = numberError ?? keywordsError ?? interestError;
 
   return (
     <form
@@ -458,6 +459,17 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
           </p>
         </div>
       )}
+      {regular && (
+        <InterestFields
+          value={interest}
+          onChange={setInterest}
+          saved={base?.interest ?? []}
+          openingDate={openingDate}
+          currency={currency}
+          updates={updates.data ?? []}
+          problem={interestError?.message}
+        />
+      )}
       <div className="pair">
         <AmountField
           label="Opening balance"
@@ -518,7 +530,9 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
         onReload={onReload}
       />
       <div className="actions">
-        <button type="submit" className="primary" disabled={parsed === null || busy}>
+        <button type="submit" className="primary"
+          disabled={parsed === null || (regular && percentages === null) || busy}
+        >
           {account ? "Save" : "Add account"}
         </button>
         {base && (

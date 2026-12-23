@@ -11,6 +11,7 @@ mod dashboard;
 mod description;
 mod entries;
 mod imports;
+mod interest;
 mod investments;
 mod keywords;
 mod mt940;

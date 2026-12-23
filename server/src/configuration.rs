@@ -20,6 +20,7 @@ use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody};
 use crate::extract::Json;
 use crate::import::file::{Lines, blank, describe};
+use crate::interest::{self, InterestFrom, Percentages};
 use crate::keywords::{self, Keywords, Owner};
 use crate::money::{Amount, Currency};
 use crate::text::{self, Name};
@@ -38,10 +39,11 @@ enum Column {
     OpeningDate,
     Number,
     Repayments,
+    Interest,
 }
 
 impl Column {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 10] = [
         Self::Type,
         Self::Name,
         Self::Group,
@@ -51,6 +53,7 @@ impl Column {
         Self::OpeningDate,
         Self::Number,
         Self::Repayments,
+        Self::Interest,
     ];
 
     fn name(self) -> &'static str {
@@ -64,6 +67,7 @@ impl Column {
             Self::OpeningDate => "Opening date",
             Self::Number => "Number",
             Self::Repayments => "Repayments",
+            Self::Interest => "Interest",
         }
     }
 }
@@ -135,6 +139,8 @@ struct Account {
     bank_number: Option<String>,
     repayments: bool,
     #[sqlx(try_from = "String")]
+    interest: Percentages,
+    #[sqlx(try_from = "String")]
     keywords: Keywords,
 }
 
@@ -167,6 +173,8 @@ impl Current {
         let accounts = sqlx::query_as(concat!(
             "SELECT a.id, a.type, a.name, a.name_key, a.archived, a.currency, a.bank_number, a.repayments,
                  o.amount AS opening_balance, o.date AS opening_date, ",
+            interest::of_account!(),
+            " AS interest, ",
             keywords::of_account!(),
             " AS keywords
              FROM accounts a
@@ -189,7 +197,8 @@ impl Current {
 #[serde(rename_all = "camelCase")]
 pub struct ConfigurationCsv {
     /// A CSV file with the columns Type, Name, Group, Keywords, Currency, Opening balance,
-    /// Opening date, Number and Repayments: one line for each category and account that is not archived.
+    /// Opening date, Number, Repayments and Interest: one line for each category and account that is
+    /// not archived.
     content: String,
 }
 
@@ -224,9 +233,15 @@ fn write(current: &Current) -> anyhow::Result<String> {
             "",
             "",
             "",
+            "",
         ])?;
     }
     for account in current.accounts.iter().filter(|a| !a.archived) {
+        // Percentages kept while regular repayments are off are not written: loading refuses them.
+        let interest: Vec<String> = match account.repayments {
+            true => account.interest.0.iter().map(|p| p.to_string()).collect(),
+            false => vec![],
+        };
         writer.write_record([
             Kind::Account(account.r#type).name(),
             &account.name,
@@ -237,6 +252,7 @@ fn write(current: &Current) -> anyhow::Result<String> {
             account.opening_date.as_str(),
             account.bank_number.as_deref().unwrap_or(""),
             if account.repayments { "yes" } else { "" },
+            &interest.join("; "),
         ])?;
     }
     let bytes = writer
@@ -362,6 +378,7 @@ enum Item {
         /// As it is shown.
         number: Option<Option<String>>,
         repayments: Option<bool>,
+        interest: Option<Percentages>,
     },
     NewAccount(NewAccount),
 }
@@ -381,7 +398,7 @@ fn columns(header: &csv::StringRecord) -> Result<Vec<Option<Column>>, String> {
                 format!(
                     "The column \u{201c}{name}\u{201d} is unknown. The columns are Type, Name, \
                      Group, Keywords, Currency, Opening balance, Opening date, \
-                     Number and Repayments."
+                     Number, Repayments and Interest."
                 )
             })?;
         if columns.contains(&Some(column)) {
@@ -582,6 +599,7 @@ impl Check<'_> {
             (Column::OpeningDate, "an opening date"),
             (Column::Number, "a number"),
             (Column::Repayments, "repayments"),
+            (Column::Interest, "interest"),
         ] {
             if cells.filled(column).is_some() {
                 self.error(cells, column, format!("Only accounts have {what}."));
@@ -672,11 +690,15 @@ impl Check<'_> {
         }
         let on_budget = existing.is_some_and(|a| a.r#type == AccountType::OnBudget);
         let repayments = self.repayments(cells, r#type, on_budget);
+        let regular = r#type == AccountType::Tracking
+            && repayments.unwrap_or(existing.is_some_and(|a| a.repayments));
+        let interest = self.interest(cells, regular);
         if let Some(account) = existing {
             return Some(Item::Account {
                 id: account.id,
                 number,
                 repayments,
+                interest,
             });
         }
         Some(Item::NewAccount(NewAccount {
@@ -687,7 +709,33 @@ impl Check<'_> {
             opening_date: opening_date?,
             bank_number: number.flatten(),
             repayments: repayments.unwrap_or(false),
+            interest: interest.unwrap_or_default().0,
         }))
+    }
+
+    /// The interest percentages of the line, or none without the column or with an error. An
+    /// account without regular repayments keeps what it has, because saving leaves it out.
+    fn interest(&mut self, cells: &Cells, regular: bool) -> Option<Percentages> {
+        let text = cells.get(Column::Interest)?;
+        if !regular {
+            if !text.is_empty() {
+                self.error(
+                    cells,
+                    Column::Interest,
+                    "Only tracking accounts with repayments have interest.",
+                );
+            }
+            return None;
+        }
+        let list: Result<Vec<_>, _> = text
+            .split(';')
+            .filter(|t| !t.trim().is_empty())
+            .map(InterestFrom::parse)
+            .collect();
+        list.map_err(Into::into)
+            .and_then(interest::clean)
+            .map_err(|message: String| self.error(cells, Column::Interest, message))
+            .ok()
     }
 
     /// Whether the line turns regular repayments on, or none without the column or with an error.
@@ -792,6 +840,7 @@ enum AccountStep {
         id: i64,
         number: Option<Option<String>>,
         repayments: Option<bool>,
+        interest: Option<Percentages>,
         keywords: Option<Vec<Name>>,
     },
 }
@@ -841,18 +890,25 @@ fn plan(rows: Vec<Row>, current: &Current) -> Plan {
                 id,
                 number,
                 repayments,
+                interest,
             } => {
                 let Some(account) = current.accounts.iter().find(|a| a.id == id) else {
                     continue;
                 };
                 let number = number.filter(|number| *number != account.bank_number);
                 let repayments = repayments.filter(|on| *on != account.repayments);
+                let interest = interest.filter(|list| *list != account.interest);
                 let keywords = other(keywords, &account.keywords);
-                if number.is_some() || repayments.is_some() || keywords.is_some() {
+                if number.is_some()
+                    || repayments.is_some()
+                    || interest.is_some()
+                    || keywords.is_some()
+                {
                     plan.accounts.push(AccountStep::Change {
                         id,
                         number,
                         repayments,
+                        interest,
                         keywords,
                     });
                 }
@@ -949,6 +1005,7 @@ impl Plan {
                     id,
                     number,
                     repayments,
+                    interest,
                     keywords,
                 } => {
                     if let Some(Some(number)) = number {
@@ -960,6 +1017,9 @@ impl Plan {
                             .bind(id)
                             .execute(&mut *conn)
                             .await?;
+                    }
+                    if let Some(interest) = interest {
+                        interest::replace(conn, id, &interest).await?;
                     }
                     if let Some(keywords) = keywords {
                         keywords::replace(conn, Owner::Account(id), &keywords).await?;
@@ -1004,6 +1064,7 @@ mod tests {
             opening_date: Day::parse("2026-01-01").unwrap(),
             bank_number: number.map(Into::into),
             repayments: false,
+            interest: Percentages::default(),
             keywords: Keywords::default(),
         }
     }
@@ -1024,8 +1085,7 @@ mod tests {
         }
     }
 
-    const HEADER: &str =
-        "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments\n";
+    const HEADER: &str = "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments,Interest\n";
 
     fn rows(content: &str, current: &Current) -> Vec<Row> {
         read(content, current).unwrap_or_else(|errors| panic!("{errors:?}"))
@@ -1096,7 +1156,8 @@ mod tests {
             Item::Account {
                 id: 2,
                 number: None,
-                repayments: None
+                repayments: None,
+                interest: None
             }
         ));
         assert!(shown(&rows[1].keywords).is_empty());
@@ -1263,6 +1324,30 @@ mod tests {
                 "tracking,N,,,EUR,1,2026-01-01,,no",
                 "Repayments: Write yes, or leave it empty.",
             ),
+            (
+                "expense,A,,,,,,,,30% 2026-01-01",
+                "Interest: Only accounts have interest.",
+            ),
+            (
+                "account,N,,,EUR,1,2026-01-01,,,30% 2026-01-01",
+                "Interest: Only tracking accounts with repayments have interest.",
+            ),
+            (
+                "tracking,N,,,EUR,1,2026-01-01,,,30% 2026-01-01",
+                "Interest: Only tracking accounts with repayments have interest.",
+            ),
+            (
+                "tracking,N,,,EUR,1,2026-01-01,,yes,30%",
+                "Interest: Write each percentage with its date, such as 29.5% 2027-01-01.",
+            ),
+            (
+                "tracking,N,,,EUR,1,2026-01-01,,yes,101% 2026-01-01",
+                "Interest: A percentage is from 0 to 100, with at most two decimals.",
+            ),
+            (
+                "tracking,N,,,EUR,1,2026-01-01,,yes,30% 2026-01-01; 31% 2026-01-01",
+                "Interest: Two percentages start on 2026-01-01.",
+            ),
             // The file cannot change the type of an account that the app has.
             (
                 "tracking,Savings,,,,,,,yes",
@@ -1276,7 +1361,7 @@ mod tests {
                 "{row}"
             );
         }
-        let found = errors(&format!("{HEADER}expense,A,,X,,,,,,Y\n"), &app());
+        let found = errors(&format!("{HEADER}expense,A,,X,,,,,,,Y\n"), &app());
         assert!(
             found[0].starts_with("2: This line has more values"),
             "{found:?}"

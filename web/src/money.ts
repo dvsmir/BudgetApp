@@ -16,10 +16,15 @@ export function parseAmount(text: string, allowNegative = false): string | null 
   return `${sign}${BigInt(whole!)}.${cents.padEnd(2, "0")}`;
 }
 
-/** The only calculation in the browser: what the lines do not cover yet. */
+/** What the lines do not cover yet. */
 export function remaining(total: string, lines: string[]): string {
   const rest = lines.reduce((left, line) => left - toCents(line), toCents(total));
   return fromCents(rest);
+}
+
+/** The sum of amounts in one currency. */
+export function sumOf(amounts: string[]): string {
+  return fromCents(amounts.reduce((sum, amount) => sum + toCents(amount), 0n));
 }
 
 export function isZero(amount: string): boolean {

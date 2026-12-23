@@ -8,6 +8,7 @@ export type CurrencyYear = Schemas["CurrencyYear"];
 export type MonthRow = Schemas["MonthRow"];
 export type Source = Schemas["Source"];
 export type Repaid = Schemas["Repaid"];
+export type RepaymentYear = Schemas["RepaymentYear"];
 export type Series = Schemas["Series"];
 export type Investments = Schemas["Investments"];
 export type InvestmentColumns = Schemas["InvestmentColumns"];

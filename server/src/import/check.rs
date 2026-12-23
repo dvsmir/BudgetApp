@@ -11,6 +11,7 @@ use super::file::{Column, Kind, Row, Unit};
 use crate::accounts::AccountType;
 use crate::categories::CategoryType;
 use crate::date::Day;
+use crate::interest::{self, Percentages};
 use crate::ledger::transfer_allows_category;
 use crate::money::{Amount, Currency};
 use crate::text::Name;
@@ -22,6 +23,24 @@ pub struct Account {
     pub currency: Currency,
     pub r#type: AccountType,
     pub balance: Amount,
+    /// Whether it has regular repayments, and the part of them that is interest.
+    pub repayments: bool,
+    pub interest: Percentages,
+}
+
+/// What the names of accounts are looked up in.
+#[derive(sqlx::FromRow)]
+struct AccountRow {
+    id: i64,
+    name: String,
+    name_key: String,
+    currency: Currency,
+    r#type: AccountType,
+    archived: bool,
+    balance: Amount,
+    repayments: bool,
+    #[sqlx(try_from = "String")]
+    interest: Percentages,
 }
 
 /// A category or tag of a row: one that exists, or one that the import creates.
@@ -110,11 +129,13 @@ struct Names {
 }
 
 async fn names(conn: &mut SqliteConnection) -> sqlx::Result<Names> {
-    let accounts: Vec<(i64, String, String, Currency, AccountType, bool, Amount)> = sqlx::query_as(
-        "SELECT a.id, a.name, a.name_key, a.currency, a.type, a.archived,
-                 coalesce((SELECT sum(amount) FROM transactions WHERE account_id = a.id), 0)
-             FROM accounts a",
-    )
+    let accounts: Vec<AccountRow> = sqlx::query_as(concat!(
+        "SELECT a.id, a.name, a.name_key, a.currency, a.type, a.archived, a.repayments,
+             coalesce((SELECT sum(amount) FROM ledger_lines WHERE account_id = a.id), 0)
+                 AS balance, ",
+        interest::of_account!(),
+        " AS interest FROM accounts a",
+    ))
     .fetch_all(&mut *conn)
     .await?;
     let categories: Vec<(CategoryType, String, i64, bool)> =
@@ -127,15 +148,17 @@ async fn names(conn: &mut SqliteConnection) -> sqlx::Result<Names> {
     Ok(Names {
         accounts: accounts
             .into_iter()
-            .map(|(id, name, key, currency, r#type, archived, balance)| {
+            .map(|row| {
                 let account = Account {
-                    id,
-                    name,
-                    currency,
-                    r#type,
-                    balance,
+                    id: row.id,
+                    name: row.name,
+                    currency: row.currency,
+                    r#type: row.r#type,
+                    balance: row.balance,
+                    repayments: row.repayments,
+                    interest: row.interest,
                 };
-                (account, key, archived)
+                (account, row.name_key, row.archived)
             })
             .collect(),
         categories: categories
@@ -420,6 +443,30 @@ fn side(checked: &Checked, row: usize) -> Option<(i64, Day, Amount)> {
     ))
 }
 
+/// The calculated interest of a transfer that is a repayment: the row that arrives, and the
+/// change of its balance on its date, below zero. The view `repayments` does the same for saved
+/// transfers.
+pub fn repayment_interest(checked: &Checked, unit: &Unit) -> Option<(usize, Day, Amount)> {
+    let Unit::Transfer([a, b]) = unit else {
+        return None;
+    };
+    let arrives = |row: &usize| checked.rows[*row].amount.is_some_and(Amount::is_positive);
+    let (to, from) = if arrives(a) { (*a, *b) } else { (*b, *a) };
+    let (loan, payer) = (checked.account_of(to)?, checked.account_of(from)?);
+    if !loan.repayments || payer.r#type != AccountType::OnBudget || !arrives(&to) {
+        return None;
+    }
+    let (_, date, paid) = side(checked, to)?;
+    let interest = loan.interest.of(paid, &date);
+    (interest != Amount::ZERO).then(|| (to, date, interest.negated()))
+}
+
+/// The same, with the id of the account.
+fn interest_side(checked: &Checked, unit: &Unit) -> Option<(i64, Day, Amount)> {
+    let (row, date, amount) = repayment_interest(checked, unit)?;
+    Some((checked.account_of(row)?.id, date, amount))
+}
+
 fn total(checked: &Checked, rows: &[usize]) -> Option<(i64, Day, Amount, String)> {
     let (account, date, _) = side(checked, rows[0])?;
     let mut sum = Amount::ZERO;
@@ -602,7 +649,7 @@ async fn bank_balances(
             continue;
         };
         let mut balance: Amount = sqlx::query_scalar(
-            "SELECT coalesce(sum(amount), 0) FROM transactions WHERE account_id = ? AND date <= ?",
+            "SELECT coalesce(sum(amount), 0) FROM ledger_lines WHERE account_id = ? AND date <= ?",
         )
         .bind(closing.account)
         .bind(&closing.date)
@@ -611,7 +658,10 @@ async fn bank_balances(
         for unit in checked.units.iter().filter(|u| u.saved()) {
             let sides: Vec<(i64, Day, Amount)> = match &unit.unit {
                 Unit::Transaction(rows) => rows.iter().filter_map(|r| side(checked, *r)).collect(),
-                Unit::Transfer(pair) => pair.iter().filter_map(|r| side(checked, *r)).collect(),
+                Unit::Transfer(pair) => {
+                    let sides = pair.iter().filter_map(|r| side(checked, *r));
+                    sides.chain(interest_side(checked, &unit.unit)).collect()
+                }
                 Unit::Change(row) => side(checked, *row).into_iter().collect(),
                 Unit::Value(row) => side(checked, *row)
                     .zip(unit.difference)
@@ -663,6 +713,7 @@ async fn values(conn: &mut SqliteConnection, checked: &mut Checked) -> sqlx::Res
             Unit::Value(_) => continue,
         };
         added.extend(rows.iter().filter_map(|r| side(checked, *r)));
+        added.extend(interest_side(checked, &unit.unit));
     }
 
     for at in order {
@@ -674,7 +725,7 @@ async fn values(conn: &mut SqliteConnection, checked: &mut Checked) -> sqlx::Res
             continue;
         }
         let stored: Amount = sqlx::query_scalar(
-            "SELECT coalesce(sum(amount), 0) FROM transactions WHERE account_id = ? AND date <= ?",
+            "SELECT coalesce(sum(amount), 0) FROM ledger_lines WHERE account_id = ? AND date <= ?",
         )
         .bind(account)
         .bind(&date)

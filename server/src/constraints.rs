@@ -119,6 +119,32 @@ async fn only_a_tracking_account_has_repayments() {
 }
 
 #[tokio::test]
+async fn the_database_refuses_wrong_percentages() {
+    let (_dir, db) = database().await;
+    run(
+        &db,
+        "INSERT INTO repayment_interest VALUES (2, '2026-01-01', 0), (2, '2027-01-01', 10000)",
+    )
+    .await
+    .unwrap();
+    for values in [
+        "(2, '2026-01-01', 3000)",
+        "(2, '2028-01-01', -1)",
+        "(2, '2028-01-01', 10001)",
+        "(2, '2028-01-01', 1.5)",
+        "(2, NULL, 3000)",
+        "(99, '2028-01-01', 3000)",
+    ] {
+        let sql = format!("INSERT INTO repayment_interest VALUES {values}");
+        let mut tx = db.write().await.unwrap();
+        let result = sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&mut *tx)
+            .await;
+        assert!(result.is_err(), "{values}");
+    }
+}
+
+#[tokio::test]
 async fn the_database_refuses_wrong_keywords() {
     let (_dir, db) = database().await;
     run(
@@ -219,6 +245,10 @@ async fn the_check_finds_every_kind_of_damage() {
             "same import",
         ),
         ("DELETE FROM transactions WHERE id = 1", "opening balance"),
+        (
+            "INSERT INTO repayment_interest VALUES (1, '2026-01-01', 3000)",
+            "have interest percentages",
+        ),
         (
             "INSERT INTO budget_settings VALUES (1, '2026-01');
              INSERT INTO budget_assignments VALUES (1, 'EUR', '2026-01', 100)",

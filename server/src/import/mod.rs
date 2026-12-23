@@ -411,6 +411,14 @@ fn report(file_name: String, checked: &Checked) -> ImportCheck {
             *total = total.plus(amount);
             summary.balance_after = summary.balance_after.plus(amount);
         }
+        // Calculated interest changes the value of the account, but is no row and no entry.
+        if let Some((row, _, interest)) = check::repayment_interest(checked, &planned.unit)
+            && let Some(at) = checked.resolved[row].account
+        {
+            let summary = &mut accounts[at];
+            summary.values = summary.values.plus(interest);
+            summary.balance_after = summary.balance_after.plus(interest);
+        }
     }
 
     let dates: Vec<&Day> = checked

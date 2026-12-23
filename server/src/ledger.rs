@@ -727,7 +727,7 @@ pub async fn add_value_update(
         }
         ValueAmount::Stated(value) => {
             let balance: Amount = sqlx::query_scalar(
-                "SELECT coalesce(sum(amount), 0) FROM transactions
+                "SELECT coalesce(sum(amount), 0) FROM ledger_lines
                  WHERE account_id = ? AND date <= ?",
             )
             .bind(account_id)
@@ -965,7 +965,7 @@ pub async fn check(db: &Db) -> sqlx::Result<Vec<String>> {
 
 /// The same check within a transaction, such as before an import is committed.
 pub async fn check_on(conn: &mut SqliteConnection) -> sqlx::Result<Vec<String>> {
-    const RULES: [(&str, &str); 13] = [
+    const RULES: [(&str, &str); 14] = [
         (
             "the lines of an entry add up to its amount",
             "SELECT id FROM transactions t WHERE amount IS NOT
@@ -1035,6 +1035,11 @@ pub async fn check_on(conn: &mut SqliteConnection) -> sqlx::Result<Vec<String>> 
                  (SELECT count(*) FROM transactions t JOIN transaction_lines l
                       ON l.transaction_id = t.id AND l.kind = 'opening'
                   WHERE t.account_id = a.id)",
+        ),
+        (
+            "only tracking accounts have interest percentages",
+            "SELECT r.account_id FROM repayment_interest r JOIN accounts a ON a.id = r.account_id
+             WHERE a.type <> 'tracking'",
         ),
         (
             "money is assigned only to expense categories",

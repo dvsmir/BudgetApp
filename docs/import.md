@@ -110,8 +110,15 @@ A transfer has a category only when it changes what the money is for: between a 
 
 A bank writes one payment that is partly interest and partly repayment, without saying how much of each. There are two ways to record it. Choose one for each loan, or the interest counts twice.
 
-- **The whole payment is a transfer** to the tracking account of the loan. This is the simplest. Give that account a [keyword](#keywords) such as `HYPOTHEEK`, and turn on **Regular repayments** on its page. The dashboard then shows the payments in the column Repayments and takes them from the balance of the month. Record the interest on the loan from the bank's overview, as an `interest` row below zero or on the page of the account, for example once a year. The debt is then right, and the interest is in "Investments and interest".
+- **The whole payment is a transfer** to the tracking account of the loan. This is the simplest. Give that account a [keyword](#keywords) such as `HYPOTHEEK`, and turn on **Regular repayments** on its page. The dashboard then shows the payments in the column Repayments and takes them from the balance of the month. The interest is then calculated, or recorded by hand, as described below. It is in "Investments and interest".
 - **The payment is divided** into an expense for the interest and a transfer for the rest. Then the interest is in Costs. This needs the amounts of every payment.
+
+When the whole payment is a transfer, enter the part that is interest as a percentage on the page of the account, with the date it starts. With 30%, a payment of 1000.00 has 300.00 of interest and lowers the debt by 700.00. The app calculates this for every payment from a budget account and saves only the payment itself. The page lists the payments with their interest.
+
+- **A new percentage.** The part that is interest falls over the years. Add a percentage from a new date, and earlier payments stay as they are. Changing a percentage changes all payments that it is valid for.
+- **A yearly correction.** The percentage is an estimate. When the bank sends its overview, state the value of the account on that date with the reason interest. The difference is recorded.
+- **An extra repayment** has no interest, but the app calculates it like any other. Record the interest that it calculated as a change above zero with the reason interest, or leave it to the yearly correction.
+- **Interest by hand.** Without a percentage, record the interest from the bank's overview, as an `interest` row below zero or on the page of the account. With one, both count. When you enter a percentage for a time that already has interest by hand, the page says so: delete what it replaces.
 
 The balance of a month is the same in both ways. Leave regular repayments off for a loan that you pay back when you can, such as one from family, and for investments: those payments are transfers, which do not lower the balance.
 

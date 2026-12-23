@@ -62,7 +62,8 @@ It passes API requests to `https://localhost:8443`.
 ## Browser tests
 
 They test the real image in Chrome, which must be installed. They create a container and a volume
-named `budgetapp-e2e` and `budgetapp-e2e-data`, use port 18443, and delete both at the end. The
+named `budgetapp-e2e` and `budgetapp-e2e-data`, use port 18443, and delete both at the end. Each
+further worker has its own, such as `budgetapp-e2e-1` on port 18444. The
 image is named `budgetapp:test`, so the image `budgetapp` of the app you use does not change. Build
 it first, then run the tests in `web/`:
 
@@ -71,7 +72,8 @@ docker build -t budgetapp:test .
 ```
 
 ```sh
-npm run e2e
+npm run e2e                  # one file after the other
+npm run e2e -- --workers=4   # four files at a time
 ```
 
 ## How the dashboard is calculated
@@ -108,5 +110,20 @@ is not after today's month, or not after the latest entry of an on-budget accoun
 
 The "now" panels are different: funds are the balances of on-budget accounts, debts the negative
 balances of tracking accounts, and assets their positive balances.
+
+### Interest of repayments
+
+An account with regular repayments can have interest percentages (`repayment_interest`), each valid
+from a date. Interest is never saved. Two views calculate it:
+
+| View | Content |
+| --- | --- |
+| `repayments` | Each payment from an on-budget account to an account with regular repayments, with its interest |
+| `ledger_lines` | The lines of all entries, and the interest of each payment as a line with the reason `interest` |
+
+A balance of an account that can be a tracking account is always a sum of `ledger_lines`, not of
+`transactions`. On-budget accounts have no calculated interest, so the funds and the budget read the
+tables. The check of a file has rows that are not saved yet, so `server/src/interest.rs` does the same
+calculation for them. A migration that changes a table of the views has to drop and create them again.
 
 The colours, fonts and shapes are described in [style](style.md).

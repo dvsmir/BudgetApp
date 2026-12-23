@@ -21,6 +21,7 @@ The first line names the columns, in any order. `Type` and `Name` are required, 
 | `Opening date` | Accounts | The date of the opening balance, such as `2026-01-31` |
 | `Number` | Accounts | The IBAN or the bank's own number, with or without spaces. Bank statements find the account by it. Empty for none |
 | `Repayments` | Tracking accounts | `yes` when money paid to the account is a regular repayment, such as for a mortgage or a car credit. The dashboard then takes it from what is left of a month. Empty for any other account |
+| `Interest` | Tracking accounts with repayments | The part of each repayment that is interest: a percentage and the date it starts, such as `30% 2026-01-01`. Separate several with semicolons. [A mortgage or a credit](import.md#a-mortgage-or-a-credit) describes how it works. Empty for none |
 
 Leave the columns of accounts empty for a category, and `Group` empty for an income category or an account.
 
@@ -41,9 +42,9 @@ For a category or account that the app has, loading sets:
 - its keywords, which replace the ones it has
 - the group of an expense category
 - the number of an account
-- whether a tracking account has regular repayments
+- whether a tracking account has regular repayments, and its interest percentages, which replace the ones it has
 
-An empty cell removes what is there: the keywords, the group or the number, and turns regular repayments off. A column that the file does not have changes nothing, so a file with only `Type`, `Name` and `Keywords` sets only keywords. A file of keywords saved by an earlier version is such a file.
+An empty cell removes what is there: the keywords, the group, the number or the interest percentages, and turns regular repayments off. A column that the file does not have changes nothing, so a file with only `Type`, `Name` and `Keywords` sets only keywords. A file of keywords saved by an earlier version is such a file.
 
 Two accounts can swap their numbers in one file.
 
@@ -58,11 +59,13 @@ Two accounts can swap their numbers in one file.
 
 While any line has an error, nothing changes. The page lists each error with its line and column. Correct the file and load it again.
 
-The rules are those of the pages. For example, two accounts cannot have the same number, a category cannot have the same keyword twice, and only a tracking account can have regular repayments, and the only currencies are the three above. A column with an unknown name is an error too, so that a typing error in it does not go unnoticed.
+The rules are those of the pages. For example, two accounts cannot have the same number, a category cannot have the same keyword twice, and only a tracking account can have regular repayments, only one with regular repayments can have interest percentages, and the only currencies are the three above. A column with an unknown name is an error too, so that a typing error in it does not go unnoticed.
 
 ## What saving writes
 
 The file has all columns, and one line for each category and account that is not archived: expense categories in the order of the Settings page, then income categories, then accounts by name. A group without such a category is not in the file, because each line is a category or an account.
+
+Interest percentages of an account whose regular repayments are turned off are not in the file. Loading leaves them as they are in the app.
 
 Loading the file into the same app again changes nothing.
 
@@ -71,16 +74,16 @@ Loading the file into the same app again changes nothing.
 This made-up file sets up an empty app with 3 groups, 7 categories and 4 accounts:
 
 ```csv configuration
-Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments
-expense,Groceries,Food,ALBERT HEIJN; JUMBO; LIDL,,,,,
-expense,Delivery,Food,ALBERT HEIJN ONLINE,,,,,
-expense,Rent,Home,,,,,,
-expense,Transport,Going out,NS GROEP; WWW.OVPAY.NL,,,,,
-expense,Gifts,,,,,,,
-income,Gifts,,,,,,,
-income,Salary,,ACME B.V.,,,,,
-account,Credit card,,ICS,EUR,-627.04,2024-12-02,,
-account,Joint EUR,,,EUR,1200.00,2024-12-02,NL91ABNA0417164300,
-tracking,Mortgage,,HYPOTHEEK,EUR,-120000.00,2024-12-02,,yes
-tracking,Savings,,,EUR,5000.00,2024-12-02,NL02ABNA0123456789,
+Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments,Interest
+expense,Groceries,Food,ALBERT HEIJN; JUMBO; LIDL,,,,,,
+expense,Delivery,Food,ALBERT HEIJN ONLINE,,,,,,
+expense,Rent,Home,,,,,,,
+expense,Transport,Going out,NS GROEP; WWW.OVPAY.NL,,,,,,
+expense,Gifts,,,,,,,,
+income,Gifts,,,,,,,,
+income,Salary,,ACME B.V.,,,,,,
+account,Credit card,,ICS,EUR,-627.04,2024-12-02,,,
+account,Joint EUR,,,EUR,1200.00,2024-12-02,NL91ABNA0417164300,,
+tracking,Mortgage,,HYPOTHEEK,EUR,-120000.00,2024-12-02,,yes,30% 2024-12-02; 29.5% 2026-01-01
+tracking,Savings,,,EUR,5000.00,2024-12-02,NL02ABNA0123456789,,
 ```

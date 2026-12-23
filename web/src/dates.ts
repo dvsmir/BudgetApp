@@ -44,6 +44,15 @@ export function formatShortDate(date: string, locale?: string): string {
   }).format(new Date(`${date}T00:00:00Z`));
 }
 
+/** A date below a heading with its year, such as "13 Dec". */
+export function formatDay(date: string, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    day: "2-digit",
+    month: "short",
+    timeZone: "UTC",
+  }).format(new Date(`${date}T00:00:00Z`));
+}
+
 export function formatDate(date: string, locale?: string): string {
   return new Intl.DateTimeFormat(locale, {
     weekday: "short",

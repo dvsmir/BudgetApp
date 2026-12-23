@@ -8,13 +8,13 @@ test.use({ viewport: { width: 1440, height: 900 } });
 
 /** A made-up configuration file, with a long name and a long keyword to see how they wrap. */
 const CONFIGURATION = [
-  "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments",
-  "expense,Groceries,Food,ALBERT HEIJN; LIDL; BAKKERIJ VAN DE HOEK EN ZONEN AMSTERDAM,,,,,",
-  "expense,Transport,Going out,WWW.OVPAY.NL; NS GROEP,,,,,",
-  "expense,Supermarket with a long name for the page,,,,,,,",
-  "income,Salary,,ACME,,,,,",
-  "account,Credit card,,ICS,EUR,-627.04,2024-12-02,,",
-  "account,Joint EUR,,,EUR,120.00,2024-12-02,417164300,",
+  "Type,Name,Group,Keywords,Currency,Opening balance,Opening date,Number,Repayments,Interest",
+  "expense,Groceries,Food,ALBERT HEIJN; LIDL; BAKKERIJ VAN DE HOEK EN ZONEN AMSTERDAM,,,,,,",
+  "expense,Transport,Going out,WWW.OVPAY.NL; NS GROEP,,,,,,",
+  "expense,Supermarket with a long name for the page,,,,,,,,",
+  "income,Salary,,ACME,,,,,,",
+  "account,Credit card,,ICS,EUR,-627.04,2024-12-02,,,",
+  "account,Joint EUR,,,EUR,120.00,2024-12-02,417164300,,",
   "",
 ].join("\n");
 

@@ -4,9 +4,11 @@ import type { Page } from "@playwright/test";
 
 // Not "budgetapp", which is the image of the real app on this computer.
 const IMAGE = "budgetapp:test";
-const NAME = "budgetapp-e2e";
-const VOLUME = "budgetapp-e2e-data";
-const PORT = 18443;
+// Each worker has its own container, so that files can run at the same time: --workers=4.
+const WORKER = Number(process.env.TEST_PARALLEL_INDEX ?? 0);
+const NAME = WORKER ? `budgetapp-e2e-${WORKER}` : "budgetapp-e2e";
+const VOLUME = `${NAME}-data`;
+const PORT = 18443 + WORKER;
 export const URL = `https://localhost:${PORT}`;
 export const PASSWORD = "only for this test";
 

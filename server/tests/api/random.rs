@@ -27,6 +27,8 @@ const FIRST: u32 = 6;
 #[derive(Clone, Default)]
 struct Effect {
     balances: Vec<(usize, i64)>,
+    /// Payments from on-budget to tracking accounts: the account, the date and the amount.
+    paid: Vec<(usize, String, i64)>,
     currency: usize,
     income: i64,
     spending: i64,
@@ -50,7 +52,10 @@ struct Model {
     random: StdRng,
     /// Two on-budget accounts and then one tracking account per currency.
     accounts: Vec<i64>,
+    /// The sums of the entries, without calculated interest.
     balances: Vec<i64>,
+    /// Interest percentages in hundredths by date, of accounts with regular repayments.
+    percentages: HashMap<usize, Vec<(String, i64)>>,
     saved: Vec<Saved>,
     /// Food, Pets and "To sort", which MT940 rows choose when they are not sorted otherwise.
     expense: [i64; 3],
@@ -61,12 +66,16 @@ struct Model {
     assigned: HashMap<Place, i64>,
 }
 
-#[tokio::test]
-async fn random_operations_keep_the_books_right() {
-    for seed in 0..4 {
-        run(seed).await;
-    }
+/// A test for each seed, so that they run at the same time.
+macro_rules! random_operations_keep_the_books_right {
+    ($($name:ident: $seed:literal),*) => {
+        $(#[tokio::test]
+        async fn $name() {
+            run($seed).await;
+        })*
+    };
 }
+random_operations_keep_the_books_right!(books_0: 0, books_1: 1, books_2: 2, books_3: 3);
 
 async fn run(seed: u64) {
     let mut m = Model {
@@ -74,6 +83,7 @@ async fn run(seed: u64) {
         random: StdRng::seed_from_u64(seed),
         accounts: vec![],
         balances: vec![],
+        percentages: HashMap::new(),
         saved: vec![],
         expense: [0; 3],
         numbers: vec![],
@@ -120,7 +130,8 @@ async fn run(seed: u64) {
     m.app.ok("PUT", "/budget/first-month", start).await;
 
     for step in 0..200 {
-        match m.random.random_range(0..20) {
+        match m.random.random_range(0..21) {
+            20 => m.change_percentages().await,
             0..=1 => m.delete().await,
             14..=15 => m.import(step).await,
             16..=17 => m.mt940(step).await,
@@ -167,7 +178,71 @@ impl Model {
         // After all other entries, so that the value becomes the balance.
         let body = json!({ "date": "2027-01-01", "value": text(value) });
         self.app.post(&path, body).await;
-        self.balances[account] = value;
+        // The interest that is calculated until then is not part of the entries.
+        self.balances[account] = value + self.interest(account, "2027-01-01");
+    }
+
+    /// The interest that the account's percentages give for its payments until a date.
+    fn interest(&self, account: usize, until: &str) -> i64 {
+        let Some(list) = self.percentages.get(&account) else {
+            return 0;
+        };
+        let paid = self.saved.iter().flat_map(|s| &s.effect.paid);
+        paid.filter(|(to, date, _)| *to == account && date.as_str() <= until)
+            .map(|(_, date, amount)| {
+                let valid = list.iter().rev().find(|(from, _)| from <= date);
+                let part = valid.map_or(0, |(_, hundredths)| *hundredths);
+                (amount * part + 5_000) / 10_000
+            })
+            .sum()
+    }
+
+    /// The balance of an account with everything that counts.
+    fn balance(&self, account: usize) -> i64 {
+        self.balances[account] - self.interest(account, "9999-12-31")
+    }
+
+    /// Replaces the percentages of the loan in euros or rubles.
+    async fn change_percentages(&mut self) {
+        let account = [2, 8][self.random.random_range(0..2)];
+        let mut list: Vec<(String, i64)> = vec![];
+        for _ in 0..self.random.random_range(0..4) {
+            let from = self.date();
+            if list.iter().all(|(date, _)| *date != from) {
+                list.push((from, self.random.random_range(0..=10_000)));
+            }
+        }
+        let interest: Vec<Value> = list
+            .iter()
+            .map(|(from, hundredths)| json!({ "from": from, "percent": text(*hundredths) }))
+            .collect();
+        let id = self.accounts[account];
+        let version = &self.app.find_account(id).await["version"];
+        let path = format!("/accounts/{id}?version={version}");
+        self.app
+            .ok("PATCH", &path, json!({ "interest": interest }))
+            .await;
+        list.sort();
+        self.percentages.insert(account, list);
+        self.compare().await;
+    }
+
+    /// Compares the balances that the check of a file promised with those after its import.
+    async fn compare_check(&self, checked: &Value) {
+        for account in checked["accounts"].as_array().unwrap() {
+            let balance = self.app.balance(account["accountId"].as_i64().unwrap());
+            assert_eq!(account["balanceAfter"], balance.await);
+            let parts = [
+                "balanceNow",
+                "income",
+                "expenses",
+                "refunds",
+                "transfers",
+                "values",
+            ];
+            let sum: i64 = parts.iter().map(|p| minor(&account[*p])).sum();
+            assert_eq!(minor(&account["balanceAfter"]), sum);
+        }
     }
 
     /// A reason that fits the amount of a value update.
@@ -260,6 +335,9 @@ impl Model {
             balances: vec![(from, -sent), (to, received)],
             ..Effect::default()
         };
+        if from % 3 < 2 && to % 3 == 2 {
+            effect.paid.push((to, arrived.clone(), received));
+        }
         for (account, date, amount) in [(from, &left, -sent), (to, &arrived, received)] {
             // Every third account is a tracking account.
             if account % 3 < 2 {
@@ -338,7 +416,12 @@ impl Model {
             let account = currency * 3 + side;
             if self.random.random_range(0..4) == 0 {
                 let amount = self.random.random_range(1..100_000);
-                let other = currency * 3 + 1 - side;
+                let loan = self.random.random_bool(0.5);
+                let other = currency * 3 + if loan { 2 } else { 1 - side };
+                if loan {
+                    effect.paid.push((other, date.clone(), amount));
+                    effect.budget(None, currency, &date, -amount);
+                }
                 for (at, signed) in [(account, -amount), (other, amount)] {
                     rows.push(format!(
                         "{date},Account {at},{},transfer,,,,,T{unit}",
@@ -411,6 +494,7 @@ impl Model {
             version: 1,
             effect,
         });
+        self.compare_check(&checked).await;
         self.compare().await;
     }
 
@@ -544,6 +628,7 @@ impl Model {
             version: 1,
             effect,
         });
+        self.compare_check(&checked).await;
         self.compare().await;
     }
 
@@ -673,8 +758,8 @@ impl Model {
 
     async fn compare(&self) {
         self.app.check().await;
-        for (account, balance) in self.accounts.iter().zip(&self.balances) {
-            assert_eq!(self.app.balance(*account).await, text(*balance));
+        for (index, account) in self.accounts.iter().enumerate() {
+            assert_eq!(self.app.balance(*account).await, text(self.balance(index)));
         }
         let expected: Vec<String> = (0..3)
             .map(|currency| {
@@ -745,7 +830,7 @@ impl Model {
                 }
                 assert_eq!(COLUMNS.map(|c| minor(&section["total"][c])), sum);
             }
-            // End is the sum of all lines of the account up to 31 December.
+            // End is the sum of all lines of the account up to 31 December, without the interest.
             for (account, end) in &next {
                 let sum: i64 = sqlx::query_scalar(
                     "SELECT coalesce(sum(l.amount), 0) FROM transaction_lines l
@@ -757,7 +842,9 @@ impl Model {
                 .fetch_one(self.app.db.reader())
                 .await
                 .unwrap();
-                assert_eq!(*end, sum, "{year}");
+                let index = self.accounts.iter().position(|a| a == account).unwrap();
+                let interest = self.interest(index, &format!("{year}-12-31"));
+                assert_eq!(*end, sum - interest, "{year}");
             }
             // An account without a row starts and ends the year at zero.
             for (account, end) in &ends {
@@ -768,7 +855,7 @@ impl Model {
         for (index, account) in self.accounts.iter().enumerate() {
             if index % 3 == 2 {
                 let end = ends.get(account).copied().unwrap_or(0);
-                assert_eq!(end, self.balances[index]);
+                assert_eq!(end, self.balance(index));
             }
         }
     }
@@ -780,7 +867,7 @@ impl Model {
         let now = board["now"].as_array().unwrap();
         for (currency, code) in CURRENCIES.into_iter().enumerate() {
             let funds = self.balances[currency * 3] + self.balances[currency * 3 + 1];
-            let tracking = self.balances[currency * 3 + 2];
+            let tracking = self.balance(currency * 3 + 2);
             let found = now.iter().find(|n| n["currency"] == code).unwrap();
             let (debts, assets) = (tracking.min(0), tracking.max(0));
             for (part, expected) in [("funds", funds), ("debts", debts), ("assets", assets)] {
