@@ -160,7 +160,7 @@ test("a statement is checked, saved as CSV, imported, skipped again, and undone"
     await page.getByRole("button", { name: /^Category of line 16:/ }).click();
     editor = page.getByRole("group", { name: "Line 16" });
     await editor.getByRole("button", { name: "New category" }).click();
-    await editor.getByLabel("New category", { exact: true }).fill("Salary");
+    await editor.getByLabel("New income category").fill("Salary");
     await editor.getByRole("button", { name: "Add" }).click();
     await editor.getByRole("button", { name: "Done" }).click();
     await expect(page.locator(".new-names li")).toHaveText(["Salary income"]);

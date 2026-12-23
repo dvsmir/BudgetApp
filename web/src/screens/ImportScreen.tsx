@@ -6,6 +6,7 @@ import {
   ApiError,
   call,
   type Category,
+  type CategoryType,
   client,
   type Currency,
   type ImportCheck,
@@ -19,7 +20,7 @@ import { type Lists, useChange, useLists } from "../data";
 import { formatDate, today } from "../dates";
 import { useKeep } from "../keep";
 import { parseAmount } from "../money";
-import { CategoryPicker, type NamedCategory, TagPicker } from "../pickers";
+import { CategoryPicker, KindTabs, type NamedCategory, TagPicker } from "../pickers";
 import { REASONS, reasonName } from "../reasons";
 import { AmountField, ConfirmButton, download, ErrorNote, Field, LoadMore, Money } from "../ui";
 
@@ -1541,6 +1542,12 @@ function ReasonEditor(props: { row: Row; rows: Row[]; onClose: () => void } & Ed
   );
 }
 
+/** What money in can be. The type decides which categories are offered. */
+const MONEY_IN = [
+  { value: "income", label: "Income" },
+  { value: "refund", label: "Refund" },
+];
+
 function Pickers(props: {
   lists: Lists;
   row: Row;
@@ -1550,23 +1557,41 @@ function Pickers(props: {
 }) {
   const { row, state, lists } = props;
   const choice = row.categoryChoice;
+  const moneyIn = choice === "both";
+  /** The type chosen here, until a category is chosen for it: the row changes only then. */
+  const [turned, setTurned] = useState<CategoryType | null>(null);
+  const refund = row.values[COLUMN.type]?.trim().toLowerCase() === "refund";
+  const type: CategoryType = moneyIn
+    ? (turned ?? state.category?.type ?? (refund ? "expense" : "income"))
+    : "expense";
   return (
     <>
+      {moneyIn && (
+        <KindTabs
+          value={type === "income" ? "income" : "refund"}
+          options={MONEY_IN}
+          onChange={(kind) => setTurned(kind === "income" ? "income" : "expense")}
+        />
+      )}
       <CategoryPicker
+        key={type}
         names
         label="Category"
         lists={lists}
-        type={choice === "both" ? "both" : "expense"}
+        type={type}
         none={choice === "transfer" ? "No category" : undefined}
         hint={
-          choice === "both"
-            ? "Money in: an income category makes it income, an expense category a refund."
+          moneyIn && type === "expense"
+            ? "Money back for an earlier expense, in the category of that expense."
             : undefined
         }
-        value={state.category}
-        onChange={props.onCategory}
+        value={state.category?.type === type ? state.category : null}
+        onChange={(category) => {
+          setTurned(category ? null : type);
+          props.onCategory(category);
+        }}
       />
-      {hasTags(row, state.category) && (
+      {type === "expense" && hasTags(row, state.category) && (
         <TagPicker names tags={lists.tags} value={state.tags} onChange={props.onTags} />
       )}
     </>

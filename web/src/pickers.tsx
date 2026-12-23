@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { call, type Category, type CategoryType, client, type Tag } from "./api";
 import { byGroup, choices, type Lists, useChange } from "./data";
 import { ErrorNote, Field } from "./ui";
@@ -60,8 +60,7 @@ interface ById {
 /** Chooses a category by its name. A new one is only typed: the import creates it. */
 interface ByName {
   names: true;
-  /** `both` is for money in: an income category, or an expense category for a refund. */
-  type: CategoryType | "both";
+  type: CategoryType;
   value: NamedCategory | null;
   onChange: (category: NamedCategory | null) => void;
 }
@@ -77,23 +76,20 @@ export function CategoryPicker(
   } & (ById | ByName),
 ) {
   const [adding, setAdding] = useState(false);
-  const typeName = props.type === "income" ? "income " : props.type === "expense" ? "expense " : "";
   if (adding) {
     const done = () => setAdding(false);
     return props.names ? (
       <NewName
-        label={`New ${typeName}category`}
-        types={props.type === "both"}
-        onName={(name, type) => {
-          const kind = props.type === "both" ? (type ?? "income") : props.type;
-          props.onChange(named(props.lists, name, kind));
+        label={`New ${props.type} category`}
+        onName={(name) => {
+          props.onChange(named(props.lists, name, props.type));
           done();
         }}
         onCancel={done}
       />
     ) : (
       <NewName
-        label={`New ${typeName}category`}
+        label={`New ${props.type} category`}
         add={(name) =>
           call(client.POST("/api/v1/categories", { body: { type: props.type, name } }))
         }
@@ -153,23 +149,10 @@ function NamedSelect(
   props: ByName & { lists: Lists; none?: string; control: { id: string } },
 ) {
   const { lists, value } = props;
-  const income = choices(lists.categories.filter((c) => c.type === "income"));
-  const expense = choices(lists.categories.filter((c) => c.type === "expense"));
+  const offered = choices(lists.categories.filter((c) => c.type === props.type));
   const shown = value && existing(lists, value.name, value.type);
   // A name that is new, or archived, is not among the choices, so it gets an option of its own.
   const other = value && (!shown || shown.archived) ? value : null;
-  const expenseOptions = (
-    <ExpenseOptions
-      lists={lists}
-      include={(category) => expense.includes(category)}
-      value={(category) => key({ name: category.name, type: "expense" })}
-    />
-  );
-  const incomeOptions = income.map((category) => (
-    <option key={category.id} value={key({ name: category.name, type: "income" })}>
-      {category.name}
-    </option>
-  ));
   return (
     <select
       {...props.control}
@@ -193,15 +176,18 @@ function NamedSelect(
           {other.name} {shown ? "(archived)" : "(new)"}
         </option>
       )}
-      {props.type === "both" ? (
-        <>
-          <optgroup label="Income">{incomeOptions}</optgroup>
-          {expenseOptions}
-        </>
-      ) : props.type === "income" ? (
-        incomeOptions
+      {props.type === "income" ? (
+        offered.map((category) => (
+          <option key={category.id} value={key(category)}>
+            {category.name}
+          </option>
+        ))
       ) : (
-        expenseOptions
+        <ExpenseOptions
+          lists={lists}
+          include={(category) => offered.includes(category)}
+          value={key}
+        />
       )}
     </select>
   );
@@ -319,20 +305,17 @@ function NewName(props: {
   label: string;
   add?: (name: string) => Promise<{ id: number }>;
   onAdded?: (id: number) => void;
-  onName?: (name: string, type?: CategoryType) => void;
-  /** Whether the user chooses between an income and an expense category. */
-  types?: boolean;
+  onName?: (name: string) => void;
   onCancel: () => void;
 }) {
   const [name, setName] = useState("");
-  const [type, setType] = useState<CategoryType>("income");
   const add = useChange(props.add ?? nothing);
   const submit = async () => {
     if (name.trim() === "" || add.isPending) {
       return;
     }
     if (!props.add) {
-      props.onName?.(name, props.types ? type : undefined);
+      props.onName?.(name);
       return;
     }
     try {
@@ -344,20 +327,6 @@ function NewName(props: {
   };
   return (
     <div className="new-name">
-      {props.types && (
-        <Field label="Type of the new category">
-          {(control) => (
-            <select
-              {...control}
-              value={type}
-              onChange={(event) => setType(event.target.value as CategoryType)}
-            >
-              <option value="income">Income</option>
-              <option value="expense">Expense, which makes the row a refund</option>
-            </select>
-          )}
-        </Field>
-      )}
       <Field label={props.label}>
         {(control) => (
           <span className="with-button">
@@ -393,6 +362,8 @@ export function KindTabs(props: {
   options: { value: string; label: string }[];
   onChange: (value: string) => void;
 }) {
+  // More than one can be on a page: the Import page has one in each open row.
+  const name = useId();
   return (
     <fieldset className="tabs">
       <legend>Type</legend>
@@ -400,7 +371,7 @@ export function KindTabs(props: {
         <label key={option.value}>
           <input
             type="radio"
-            name="kind"
+            name={name}
             checked={props.value === option.value}
             onChange={() => props.onChange(option.value)}
           />

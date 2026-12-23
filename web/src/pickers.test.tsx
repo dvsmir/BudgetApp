@@ -40,7 +40,7 @@ function shown(node: ReactNode) {
 
 /** The picker of the Import page, which keeps what was chosen. */
 function ByName(props: {
-  type: "expense" | "both";
+  type: "expense" | "income";
   start?: NamedCategory | null;
   seen: NamedCategory[];
 }) {
@@ -65,32 +65,26 @@ const labels = (select: HTMLElement) =>
     .getAllByRole("option")
     .map((option) => option.textContent);
 
-test("money in offers income first and then expense categories, by name", async () => {
+test("income offers only income categories, by name", async () => {
   const seen: NamedCategory[] = [];
-  shown(<ByName type="both" seen={seen} />);
+  shown(<ByName type="income" seen={seen} />);
   const select = screen.getByLabelText("Category");
-  expect(labels(select)).toEqual(["Choose…", "Salary", "Food", "Household"]);
-  expect(select.querySelector("optgroup")?.label).toBe("Income");
-  await user.selectOptions(select, "Food");
+  expect(labels(select)).toEqual(["Choose…", "Salary"]);
   await user.selectOptions(select, "Salary");
-  expect(seen).toEqual([
-    { name: "Food", type: "expense" },
-    { name: "Salary", type: "income" },
-  ]);
+  expect(seen).toEqual([{ name: "Salary", type: "income" }]);
 });
 
 test("a new category by name is only typed, not saved", async () => {
   const seen: NamedCategory[] = [];
-  shown(<ByName type="both" seen={seen} />);
+  shown(<ByName type="income" seen={seen} />);
   await user.click(screen.getByRole("button", { name: "New category" }));
-  await user.selectOptions(screen.getByLabelText("Type of the new category"), "expense");
-  await user.type(screen.getByLabelText("New category"), "Bikes{Enter}");
-  expect(seen).toEqual([{ name: "Bikes", type: "expense" }]);
+  await user.type(screen.getByLabelText("New income category"), "Prizes{Enter}");
+  expect(seen).toEqual([{ name: "Prizes", type: "income" }]);
   const select = screen.getByLabelText<HTMLSelectElement>("Category");
-  expect(select.selectedOptions[0]?.textContent).toBe("Bikes (new)");
+  expect(select.selectedOptions[0]?.textContent).toBe("Prizes (new)");
   // A name that exists, in other letter case, is that category.
   await user.click(screen.getByRole("button", { name: "New category" }));
-  await user.type(screen.getByLabelText("New category"), "salary{Enter}");
+  await user.type(screen.getByLabelText("New income category"), "salary{Enter}");
   expect(seen.at(-1)).toEqual({ name: "Salary", type: "income" });
   expect(server.received).toEqual([]);
 });

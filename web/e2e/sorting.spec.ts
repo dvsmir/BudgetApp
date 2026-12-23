@@ -67,9 +67,12 @@ async function checked(page: Page) {
   await expect(page.getByText("Checking…")).toHaveCount(0);
 }
 
-async function category(page: Page, line: number, name: string) {
+async function category(page: Page, line: number, name: string, refund = false) {
   await page.getByRole("button", { name: new RegExp(`^Category of line ${line}:`) }).click();
   const editor = page.getByRole("group", { name: `Line ${line}` });
+  if (refund) {
+    await editor.getByLabel("Refund").check();
+  }
   await editor.getByLabel("Category", { exact: true }).selectOption(name);
   return editor;
 }
@@ -132,7 +135,11 @@ test("a statement is sorted on the Import page, imported, and undone", async ({ 
   });
 
   await test.step("money back becomes a refund", async () => {
-    const editor = await category(page, 17, "Clothes");
+    await page.getByRole("button", { name: /^Category of line 17:/ }).click();
+    const editor = page.getByRole("group", { name: "Line 17" });
+    await editor.getByLabel("Refund").check();
+    await look(page, "refund");
+    await editor.getByLabel("Category", { exact: true }).selectOption("Clothes");
     await checked(page);
     const row = page.getByRole("row", { name: /^17 / });
     await expect(row).toContainText("refund");
@@ -288,7 +295,8 @@ test("rows without history wait for a category, and a skipped duplicate does not
     [19, "Groceries"],
     [22, "Gifts"],
   ] as const) {
-    const opened = await category(page, line, name);
+    // Line 17 is money back from a shop.
+    const opened = await category(page, line, name, line === 17);
     await checked(page);
     await opened.getByRole("button", { name: "Done" }).click();
   }

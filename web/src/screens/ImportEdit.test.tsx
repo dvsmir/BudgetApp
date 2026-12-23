@@ -211,9 +211,14 @@ test("sorting a card payment, and offering the same payee", async () => {
 test("money back becomes a refund, and a refund in an income category loses its tags", async () => {
   await start();
   let editor = await openCategory(17);
-  const select = editor.getByLabelText("Category");
-  expect(select.querySelector("optgroup")?.label).toBe("Income");
-  await user.selectOptions(select, "Food");
+  const offered = () =>
+    [...editor.getByLabelText<HTMLSelectElement>("Category").options].map((o) => o.textContent);
+  expect(offered()).toEqual(["Choose…", "Salary"]);
+  // The type alone changes only what is offered.
+  await user.click(editor.getByLabelText("Refund"));
+  expect(offered()).toEqual(["Choose…", "Food", "Household"]);
+  expect(sent()).toEqual([]);
+  await user.selectOptions(editor.getByLabelText("Category"), "Food");
   expect(sent()).toEqual([{ line: 17, category: food, tags: [] }]);
   await waitFor(() => expect(tableRow(17).getByText("refund")).toBeTruthy());
   // A refund has tags, and its payee has no other rows to offer.
@@ -223,11 +228,64 @@ test("money back becomes a refund, and a refund in an income category loses its 
 
   editor = await openCategory(20);
   expect(editor.getByLabelText<HTMLInputElement>("Renovation").checked).toBe(true);
+  expect(offered()).toEqual(["Choose…", "Food", "Household"]);
+  await user.click(editor.getByLabelText("Income"));
+  expect(offered()).toEqual(["Choose…", "Salary"]);
   await user.selectOptions(editor.getByLabelText("Category"), "Salary");
   expect(sent()).toContainEqual({ line: 20, category: salary, tags: [] });
   expect(editor.queryByRole("group", { name: "Tags" })).toBeNull();
   // Money out to the same payee cannot be income, so nothing is offered.
   expect(screen.queryByRole("group", { name: "Same payee" })).toBeNull();
+});
+
+/** The names that the category of an open editor offers. */
+const offers = (editor: Awaited<ReturnType<typeof openCategory>>) =>
+  [...editor.getByLabelText<HTMLSelectElement>("Category").options].map((o) => o.textContent);
+
+test("selecting a type without choosing a category changes nothing", async () => {
+  fileRows = SORTED;
+  await start();
+  let editor = await openCategory(17);
+  expect(editor.getByLabelText("Income")).toHaveProperty("checked", true);
+  expect(editor.getByLabelText<HTMLSelectElement>("Category").selectedOptions[0]?.text).toBe(
+    "Salary",
+  );
+  const before = checks();
+  await user.click(editor.getByLabelText("Refund"));
+  expect(editor.getByLabelText<HTMLSelectElement>("Category").selectedOptions[0]?.text).toBe(
+    "Choose…",
+  );
+  await user.click(editor.getByRole("button", { name: "Done" }));
+  expect(checks()).toBe(before);
+  expect(tableRow(17).getByText("income")).toBeTruthy();
+  editor = await openCategory(17);
+  expect(editor.getByLabelText("Income")).toHaveProperty("checked", true);
+  expect(offers(editor)).toEqual(["Choose…", "Salary"]);
+});
+
+test("a new category typed for a refund is an expense category", async () => {
+  await start();
+  const editor = await openCategory(17);
+  await user.click(editor.getByLabelText("Refund"));
+  await user.click(editor.getByRole("button", { name: "New category" }));
+  await user.type(editor.getByLabelText("New expense category"), "Bikes{Enter}");
+  expect(sent()).toEqual([{ line: 17, category: { name: "Bikes", type: "expense" }, tags: [] }]);
+  await waitFor(() => expect(tableRow(17).getByText("refund")).toBeTruthy());
+  const list = (await screen.findByText("New categories")).closest(".new-names");
+  expect(list?.querySelector("li")?.textContent).toBe("Bikes expense");
+});
+
+test("undoing a refund selects income again", async () => {
+  await start();
+  const editor = await openCategory(17);
+  await user.click(editor.getByLabelText("Refund"));
+  await user.selectOptions(editor.getByLabelText("Category"), "Food");
+  await waitFor(() => expect(tableRow(17).getByText("refund")).toBeTruthy());
+  expect(editor.getByLabelText("Refund")).toHaveProperty("checked", true);
+  await user.click(editor.getByRole("button", { name: "Undo change" }));
+  await waitFor(() => expect(editor.getByLabelText("Income")).toHaveProperty("checked", true));
+  expect(offers(editor)).toEqual(["Choose…", "Salary"]);
+  expect(sent()).toEqual([]);
 });
 
 test("tags of an expense, and a transfer between two budget accounts has no category", async () => {
@@ -398,6 +456,7 @@ test("the saved CSV has the chosen categories, types and tags", async () => {
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   await start();
   let editor = await openCategory(17);
+  await user.click(editor.getByLabelText("Refund"));
   await user.selectOptions(editor.getByLabelText("Category"), "Food");
   await user.click(editor.getByRole("button", { name: "Done" }));
   await user.click(screen.getByRole("button", { name: "Tags of line 8: none" }));

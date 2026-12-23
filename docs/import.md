@@ -179,7 +179,7 @@ The ones met most often when converting:
 Before importing, the category and tags of a row can be changed on the Import page, for a CSV file and for an MT940 statement alike, and the reason of a value change. Choose the Category, the Tags or, for a value change, the Type of a row in the table. An editor opens below the row. Nothing else of a row can be changed there: correct the date, account, amount, payee, note or group in the file.
 
 - **Money out** gets an expense category, and an expense or a refund gets tags.
-- **Money in** gets an income category, which makes the row income, or an expense category, which makes it a refund, such as money back from a shop. Income has no tags, so they are removed when a refund becomes income.
+- **Money in** is income or a refund, such as money back from a shop. Income offers only income categories. Choose Refund above the category to get the expense categories instead. The row changes when a category is chosen, and a new category gets the type that is selected. Income has no tags, so they are removed when a refund becomes income.
 - **A transfer** gets an expense category, or none, only where a transfer can have one: between a budget account and a tracking account, or between budget accounts in two currencies. Value rows keep what the file says.
 - **A value change** gets a reason: interest, dividend, costs or market change, which becomes its type. A dividend is only offered for money in.
 - **New names.** A category or tag that does not exist can be typed in. It is not created then: the check lists it with the other new names, the import creates it, and undoing the import deletes it again when nothing else uses it. A name that exists in other letter case is that one.
