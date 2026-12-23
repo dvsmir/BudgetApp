@@ -291,14 +291,14 @@ The project SHALL describe the CSV format in a document with every column, every
 - **THEN** the document says everything needed to write a file that passes the check, apart from choosing the categories
 
 ### Requirement: Change the category of a row
-The Import page SHALL let the user choose the category of an income, expense, refund or transfer row, for a file in any format. Money out SHALL offer expense categories. Money in SHALL offer income and expense categories: an income category makes the row income, and an expense category makes it a refund. A transfer SHALL offer expense categories only where a transfer allows one, and no category. Value rows SHALL NOT change.
+The Import page SHALL let the user choose the category of an income, expense, refund or transfer row, for a file in any format. Money out SHALL offer expense categories. Money in SHALL offer the categories of its selected type: an income category makes the row income, and an expense category makes it a refund. A transfer SHALL offer expense categories only where a transfer allows one, and no category. Value rows SHALL NOT change.
 
 #### Scenario: Sort a card payment
 - **WHEN** a row of -42.10 at "ALBERT HEIJN 1234" has no category and the user chooses "Groceries"
 - **THEN** the row is an expense in "Groceries", and importing saves it so
 
 #### Scenario: Money back
-- **WHEN** a row of +35.00 from "ZALANDO" is income without a category and the user chooses the expense category "Clothes"
+- **WHEN** a row of +35.00 from "ZALANDO" is income without a category and the user selects Refund and chooses the expense category "Clothes"
 - **THEN** the row is a refund in "Clothes"
 
 #### Scenario: Transfer between two budget accounts
@@ -454,3 +454,41 @@ In the table of rows, a row with an error SHALL be marked as a whole, and its li
 #### Scenario: Scrolling through a long file
 - **WHEN** the user scrolls through the rows and line 191 has no type
 - **THEN** the row of line 191 is marked as a row with an error, its line number reads as having an error, and the message is beside the column Type
+
+### Requirement: Calculated interest in the check
+The balances that the check of a file shows, and the balance that a value row is compared with, SHALL include the calculated interest of repayments, both of those in the app and of those that the file adds. The interest SHALL NOT be a row of the file or count as a transaction.
+
+#### Scenario: A payment in a statement
+- **WHEN** "Mortgage" has a balance of -120000.00 and interest of 30%, and a statement of "Joint EUR" has a payment of 1000.00 to it
+- **THEN** the check shows a balance of -119300.00 for "Mortgage" after the import, the balance of "Joint EUR" falls by 1000.00, and the balance of "Mortgage" is -119300.00 after importing
+
+#### Scenario: Value row after a payment
+- **WHEN** a file has a payment of 1000.00 to that "Mortgage" and a value row of -119310.00 on a later date
+- **THEN** importing records a value update of -10.00
+
+#### Scenario: A skipped duplicate
+- **WHEN** the payment is skipped as a possible duplicate
+- **THEN** its interest is counted once, for the payment that the app has
+
+### Requirement: Income or refund for money in
+For a row of money in, the Import page SHALL let the user select income or refund, starting with the type of the row. Income SHALL offer only income categories, and refund only expense categories. A new category typed for the row SHALL have the type that is offered. Selecting a type SHALL NOT change the row until a category is chosen.
+
+#### Scenario: Income offers income categories
+- **WHEN** the user opens the category of an income row, and the app has the income category "Salary" and the expense category "Groceries"
+- **THEN** Income is selected, "Salary" is offered and "Groceries" is not
+
+#### Scenario: Refund offers expense categories
+- **WHEN** the user opens the category of a refund row
+- **THEN** Refund is selected and only expense categories are offered
+
+#### Scenario: Select a type without choosing a category
+- **WHEN** an income row is in "Salary", and the user selects Refund and closes the editor
+- **THEN** the row is still income in "Salary"
+
+#### Scenario: New category for a refund
+- **WHEN** the user selects Refund for a row of money in and types the new category "Bikes"
+- **THEN** the row is a refund in "Bikes", and the check lists "Bikes" as a new expense category
+
+#### Scenario: Undo a change of the type
+- **WHEN** the user has made an income row a refund in "Clothes" and undoes the change
+- **THEN** the row is income again, and the editor selects Income and offers only income categories

@@ -227,7 +227,7 @@ The dashboard SHALL have a section for the viewed year that lists, per currency,
 - **THEN** the dashboard has no section for investments and interest
 
 ### Requirement: Columns of investments and interest
-Start SHALL be the balance at the end of the previous year, or the opening balance when the account was opened in the viewed year. In/out SHALL be the sum of the account's sides of transfers in the year. Interest, Dividends, Costs and Market change SHALL be the sums of its value updates of the year with that reason. Result SHALL be the sum of these four. The section SHALL show the whole year, also when a month is chosen for the lists.
+Start SHALL be the balance at the end of the previous year, or the opening balance when the account was opened in the viewed year. In/out SHALL be the sum of the account's sides of transfers in the year. Interest, Dividends, Costs and Market change SHALL be the sums of its value updates of the year with that reason, Interest with the calculated interest. Result SHALL be the sum of these four. The section SHALL show the whole year, also when a month is chosen for the lists.
 
 #### Scenario: Opened this year
 - **WHEN** "Brokerage" was opened on 2026-03-01 with 2000.00 USD
@@ -240,6 +240,10 @@ Start SHALL be the balance at the end of the previous year, or the opening balan
 #### Scenario: A month chosen
 - **WHEN** the user chooses February for the lists by category
 - **THEN** the section still shows the amounts of the whole year
+
+#### Scenario: Calculated and recorded interest
+- **WHEN** "Mortgage" had -120000.00 EUR at the end of 2025, received 12000.00 in 2026 with interest of 30%, and has a value update of -50.00 with the reason interest
+- **THEN** its row for 2026 shows Start -120000.00, In/out +12000.00, Interest -3650.00, End -111650.00 and Result -3650.00
 
 ### Requirement: Investments and interest add up
 For each row, End SHALL equal Start plus In/out plus Result, and End SHALL equal the account's balance at the end of the viewed year. The total row of a currency SHALL be the sum of its rows in each column. Amounts in different currencies MUST NOT be added together or converted.
@@ -276,3 +280,10 @@ When the viewed year has repayments, the dashboard SHALL list them by account, p
 #### Scenario: Two debts
 - **WHEN** a year has 9360.00 EUR paid to "Mortgage" and 2400.00 EUR to "Car credit", both with regular repayments
 - **THEN** the list has "Mortgage" with 9360.00, then "Car credit" with 2400.00, and a total of 11760.00 EUR
+
+### Requirement: Calculated interest and the cash flow
+The calculated interest of repayments SHALL lower wealth through the debt. It SHALL NOT change income, costs, repayments, transfers or funds of the dashboard, nor anything in the budget: repayments SHALL show the whole amount that was paid.
+
+#### Scenario: A payment with interest
+- **WHEN** 1000.00 EUR is paid in March from a bank account to "Mortgage" with interest of 30%
+- **THEN** March shows repayments of -1000.00 EUR and no costs from it, and debts now are 700.00 EUR smaller than before the payment
