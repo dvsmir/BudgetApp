@@ -17,4 +17,4 @@
 
 ## 4. Publish
 
-- [ ] 4.1 Publish 1.0.0 and verify that both processors are there, and that it can be downloaded without an account
+- [x] 4.1 Publish 1.0.0 and verify that both processors are there, and that it can be downloaded without an account
