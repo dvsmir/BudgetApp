@@ -455,7 +455,7 @@ function AccountForm({ account, onReload }: { account?: Account; onReload?: () =
           </label>
           <p className="hint" id="repayments-hint">
             For a debt with a fixed payment, such as a mortgage or a car credit. The dashboard takes
-            what you pay to this account from the balance of the month.
+            what you pay to this account from what is left of the month.
           </p>
         </div>
       )}

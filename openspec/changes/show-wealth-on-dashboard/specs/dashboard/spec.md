@@ -277,11 +277,15 @@ For the chosen month, the dashboard SHALL show per currency its income, costs an
 - **THEN** after what is left, May shows -950.00 EUR and 90000.00 RUB as exchanged
 
 ### Requirement: Borrowed money in the cash flow
-Money from or to a tracking account that is below zero at the start or the end of the month SHALL be shown as borrowed or paid back, with the name of the account, unless it counts as a repayment. Borrowed money MUST NOT count as income or in what is left. In a month with borrowed money, why wealth changed SHALL say how much it is and that it does not change wealth.
+Money from or to a tracking account that is below zero at the start or the end of the month SHALL be shown as borrowed or paid back, with the name of the account, unless it counts as a repayment. Borrowed money MUST NOT count as income or in what is left. When the loan is in the same currency, why wealth changed SHALL say how much was borrowed and that it does not change wealth. Otherwise the money is shown there as exchanged.
 
 #### Scenario: Borrow from family
 - **WHEN** December has income of 18000.00 RUB and costs of 6000.00 RUB, and "Family loan", which had no balance, lends 100000.00 RUB to an on-budget account
 - **THEN** 12000.00 RUB is left, 100000.00 RUB is shown as borrowed from "Family loan", available money changed by +112000.00 RUB, and wealth by +12000.00 RUB
+
+#### Scenario: Borrow in another currency
+- **WHEN** a loan in RUB lends 90000.00 RUB, which arrive as 950.00 EUR in an on-budget account
+- **THEN** 950.00 EUR is shown as borrowed, wealth changed by +950.00 EUR and -90000.00 RUB as exchanged, and nothing says that borrowing does not change wealth
 
 #### Scenario: Pay back without regular repayments
 - **WHEN** 50000.00 RUB is transferred to "Family loan", which has no regular repayments

@@ -17,10 +17,8 @@
 //! they do not make the household poorer.
 //! Value updates exist only in tracking accounts.
 //!
-//! The section Investments and interest has a row per tracking account. Its lines are only an
-//! opening balance, transfers, value updates and the calculated interest of repayments, which
-//! the view `ledger_lines` adds, so for each row
-//! `end = start + transfers + interest + dividend + costs + market`.
+//! The other transfers of a month are listed one by one as its moves, which add up to its column
+//! of transfers. The wealth of all accounts, which value updates change, is in [`crate::wealth`].
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -29,12 +27,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use utoipa::{IntoParams, ToSchema};
 
-use crate::accounts::AccountType;
 use crate::date::Month;
 use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody};
 use crate::extract::Query;
 use crate::money::{Amount, Currency};
+use crate::wealth::{self, Accounts, Wealth};
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -59,161 +57,9 @@ pub struct Dashboard {
     now: Vec<Now>,
     /// Currencies with entries in on-budget accounts in the year or funds at its start.
     currencies: Vec<CurrencyYear>,
-    /// Tracking accounts in the year, per currency. Empty when there are none.
-    investments: Vec<Investments>,
-}
-
-/// The tracking accounts of one currency in the year, sorted by name.
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Investments {
-    currency: Currency,
-    rows: Vec<Investment>,
-    /// The sum of the rows in each column.
-    total: InvestmentColumns,
-}
-
-/// A tracking account with entries in the year, or a balance other than zero at its start or end.
-#[derive(Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct Investment {
-    account_id: i64,
-    name: String,
-    archived: bool,
-    #[serde(flatten)]
-    columns: InvestmentColumns,
-}
-
-#[derive(Clone, Copy, Default, Serialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct InvestmentColumns {
-    /// The balance at the end of the previous year, with the opening balance when the account
-    /// was opened in the year.
-    start: Amount,
-    /// The account's sides of transfers in the year.
-    transfers: Amount,
-    /// Value updates of the year by reason. Interest has the calculated interest of repayments too.
-    interest: Amount,
-    dividend: Amount,
-    costs: Amount,
-    market: Amount,
-    /// The balance at the end of the year: start, transfers and result together.
-    end: Amount,
-    /// Interest, dividend, costs and market together.
-    result: Amount,
-}
-
-impl InvestmentColumns {
-    fn plus(self, other: Self) -> Self {
-        Self {
-            start: self.start.plus(other.start),
-            transfers: self.transfers.plus(other.transfers),
-            interest: self.interest.plus(other.interest),
-            dividend: self.dividend.plus(other.dividend),
-            costs: self.costs.plus(other.costs),
-            market: self.market.plus(other.market),
-            end: self.end.plus(other.end),
-            result: self.result.plus(other.result),
-        }
-    }
-}
-
-#[derive(sqlx::FromRow)]
-struct InvestmentRow {
-    account_id: i64,
-    name: String,
-    currency: Currency,
-    archived: bool,
-    start: Amount,
-    transfers: Amount,
-    interest: Amount,
-    dividend: Amount,
-    costs: Amount,
-    market: Amount,
-    /// Lines dated in the year.
-    lines: i64,
-}
-
-/// The columns of each tracking account for the year from `?1` to before `?2`.
-const INVESTMENTS: &str = "
-    SELECT a.id AS account_id, a.name, a.currency, a.archived,
-        coalesce(sum(l.amount) FILTER (
-            WHERE l.date < ?1 OR (l.kind = 'opening' AND l.date < ?2)), 0) AS start,
-        coalesce(sum(l.amount) FILTER (
-            WHERE l.kind = 'transfer' AND l.date >= ?1 AND l.date < ?2), 0) AS transfers,
-        coalesce(sum(l.amount) FILTER (
-            WHERE l.reason = 'interest' AND l.date >= ?1 AND l.date < ?2), 0) AS interest,
-        coalesce(sum(l.amount) FILTER (
-            WHERE l.reason = 'dividend' AND l.date >= ?1 AND l.date < ?2), 0) AS dividend,
-        coalesce(sum(l.amount) FILTER (
-            WHERE l.reason = 'costs' AND l.date >= ?1 AND l.date < ?2), 0) AS costs,
-        coalesce(sum(l.amount) FILTER (
-            WHERE l.reason = 'market' AND l.date >= ?1 AND l.date < ?2), 0) AS market,
-        count(*) FILTER (WHERE l.date >= ?1 AND l.date < ?2) AS lines
-    FROM accounts a
-    JOIN ledger_lines l ON l.account_id = a.id
-    WHERE a.type = 'tracking'
-    GROUP BY a.id
-    ORDER BY a.name_key, a.id";
-
-async fn investments(
-    conn: &mut SqliteConnection,
-    from: &str,
-    to: &str,
-) -> sqlx::Result<Vec<Investments>> {
-    let found: Vec<InvestmentRow> = sqlx::query_as(INVESTMENTS)
-        .bind(from)
-        .bind(to)
-        .fetch_all(conn)
-        .await?;
-    let rows: Vec<(Currency, Investment)> = found
-        .into_iter()
-        .filter_map(|r| {
-            let result = [r.interest, r.dividend, r.costs]
-                .into_iter()
-                .fold(r.market, Amount::plus);
-            let end = r.start.plus(r.transfers).plus(result);
-            let listed = r.lines > 0 || r.start != Amount::ZERO || end != Amount::ZERO;
-            let columns = InvestmentColumns {
-                start: r.start,
-                transfers: r.transfers,
-                interest: r.interest,
-                dividend: r.dividend,
-                costs: r.costs,
-                market: r.market,
-                end,
-                result,
-            };
-            listed.then_some((
-                r.currency,
-                Investment {
-                    account_id: r.account_id,
-                    name: r.name,
-                    archived: r.archived,
-                    columns,
-                },
-            ))
-        })
-        .collect();
-    let mut sections = vec![];
-    let mut rows = rows;
-    for currency in Currency::ALL {
-        let (mine, rest): (Vec<_>, Vec<_>) = rows.into_iter().partition(|(c, _)| *c == currency);
-        rows = rest;
-        if mine.is_empty() {
-            continue;
-        }
-        let rows: Vec<Investment> = mine.into_iter().map(|(_, row)| row).collect();
-        let total = rows.iter().fold(InvestmentColumns::default(), |sum, row| {
-            sum.plus(row.columns)
-        });
-        sections.push(Investments {
-            currency,
-            rows,
-            total,
-        });
-    }
-    Ok(sections)
+    /// The wealth of all accounts, for each currency with an account that has entries in the year
+    /// or a balance other than zero at its start.
+    wealth: Vec<Wealth>,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -226,6 +72,12 @@ pub struct Now {
     debts: Amount,
     /// Tracking accounts above zero.
     assets: Amount,
+    /// Funds, debts and assets together.
+    wealth: Amount,
+    /// What the wealth changed by in the current month.
+    month_change: Amount,
+    /// What the wealth changed by in the current year.
+    year_change: Amount,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -252,13 +104,49 @@ pub struct CurrencyYear {
 #[serde(rename_all = "camelCase")]
 pub struct MonthRow {
     month: Month,
-    /// False for a month after the current one, unless it or a later month has an entry in an
-    /// on-budget account. Such a month has no amounts.
+    /// False for a month after the current one, unless it or a later month has an entry in any
+    /// account. Such a month has no amounts.
     started: bool,
     /// Whether the month has entries in this currency or funds at its end.
     in_use: bool,
+    /// The transfers of the month, which add up to its column.
+    moves: Vec<Move>,
+    /// How much of the repayments is calculated interest. Not set without interest, or when one
+    /// of them went to an account in another currency.
+    repaid_interest: Option<Amount>,
+    /// The repayments without the interest. Set together with it.
+    repaid_off: Option<Amount>,
     #[serde(flatten)]
     columns: Columns,
+}
+
+/// Transfers of a month that are not repayments, with one other account or of one kind.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Move {
+    kind: MoveKind,
+    /// The tracking account, for the first four kinds.
+    account_id: Option<i64>,
+    /// Below zero when it lowers the funds.
+    amount: Amount,
+}
+
+/// An account is a debt when it is below zero at the start or the end of the month.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub enum MoveKind {
+    /// Money from a debt.
+    Borrowed,
+    /// Money to a debt.
+    PaidBack,
+    /// Money from another tracking account.
+    From,
+    /// Money to another tracking account.
+    To,
+    /// With on-budget accounts in another currency.
+    Exchanged,
+    /// Between on-budget accounts in one currency, when it arrives in another month.
+    OnItsWay,
 }
 
 #[derive(Clone, Copy, Default, Serialize, ToSchema)]
@@ -320,8 +208,12 @@ struct Part {
     part: String,
     /// Set for income and costs, and only for them.
     category_id: Option<i64>,
-    /// Set for repayments, and only for them.
+    /// The other account of a transfer when it is a tracking account.
     account_id: Option<i64>,
+    /// Whether the other account of a transfer is an on-budget account in another currency.
+    exchanged: bool,
+    /// Whether a transfer leaves the on-budget account.
+    leaves: bool,
     amount: Amount,
     /// Lines with an amount other than zero.
     lines: i64,
@@ -338,7 +230,9 @@ const PARTS: &str = "
             ELSE 'transfers'
         END AS part,
         l.category_id,
-        CASE WHEN l.amount < 0 AND b.repayments THEN b.id END AS account_id,
+        CASE WHEN b.type = 'tracking' THEN b.id END AS account_id,
+        coalesce(b.type = 'onBudget' AND b.currency <> a.currency, 0) AS exchanged,
+        l.kind = 'transfer' AND l.amount < 0 AS leaves,
         sum(l.amount) AS amount,
         count(*) FILTER (WHERE l.amount <> 0) AS lines
     FROM transactions t
@@ -348,7 +242,23 @@ const PARTS: &str = "
     LEFT JOIN transactions ot ON ot.id = o.transaction_id
     LEFT JOIN accounts b ON b.id = ot.account_id
     WHERE t.date >= ?1 AND t.date < ?2
-    GROUP BY 1, 2, 3, 4, 5";
+    GROUP BY 1, 2, 3, 4, 5, 6, 7";
+
+/// The calculated interest of the repayments that left on-budget accounts in each month, and
+/// whether one of them went to an account in another currency. The view `repayments` has the
+/// entry that arrives. `CROSS JOIN` keeps the order, from the payments of the year to the view.
+const REPAID_INTEREST: &str = "
+    SELECT a.currency, substr(t.date, 1, 7) AS month, sum(r.interest) AS interest,
+        max(b.currency <> a.currency) AS other
+    FROM transactions t
+    CROSS JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
+    CROSS JOIN transaction_lines l ON l.transaction_id = t.id
+        AND l.kind = 'transfer' AND l.amount < 0
+    CROSS JOIN transaction_lines o ON o.transfer_id = l.transfer_id AND o.id <> l.id
+    CROSS JOIN repayments r ON r.id = o.transaction_id
+    CROSS JOIN accounts b ON b.id = r.account_id
+    WHERE t.date >= ?1 AND t.date < ?2
+    GROUP BY 1, 2";
 
 /// The dashboard of a year.
 #[utoipa::path(
@@ -381,7 +291,7 @@ async fn dashboard(
     let year_of = |date: Option<String>| date.and_then(|d| d[..4].parse::<i32>().ok());
     let this_year = current.year();
     let first_year = year_of(first).map_or(this_year, |y| y.min(this_year));
-    let last_year = year_of(last).map_or(this_year, |y| y.max(this_year));
+    let last_year = year_of(last.clone()).map_or(this_year, |y| y.max(this_year));
 
     let from = format!("{year:04}-01-01");
     let to = format!("{:04}-01-01", year + 1);
@@ -401,28 +311,45 @@ async fn dashboard(
     .into_iter()
     .collect();
 
-    // The latest entry of an on-budget account says until when months have started.
-    let latest: Option<Month> = sqlx::query_scalar(
-        "SELECT substr(t.date, 1, 7) FROM transactions t
+    // The latest entry of any account says until when months have started. For averages only
+    // on-budget accounts count, so that a value stated ahead does not lower them.
+    let started = months_until(year, current, last.as_deref());
+    let latest: Option<String> = sqlx::query_scalar(
+        "SELECT t.date FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
          ORDER BY t.date DESC LIMIT 1",
     )
     .fetch_optional(&mut *conn)
     .await?;
-    let started: Vec<bool> = (1..=12)
-        .map(|number| {
-            let month = Month::of(year, number).expect("the year is checked");
-            month <= *current || latest.as_ref().is_some_and(|latest| month <= *latest)
-        })
-        .collect();
-
-    let months = average_months(conn, year, &started).await?;
+    let months =
+        average_months(conn, year, &months_until(year, current, latest.as_deref())).await?;
+    let interest: HashMap<(Currency, Month), Amount> =
+        sqlx::query_as::<_, (Currency, Month, Amount, bool)>(REPAID_INTEREST)
+            .bind(&from)
+            .bind(&to)
+            .fetch_all(&mut *conn)
+            .await?
+            .into_iter()
+            .filter(|(_, _, interest, other)| !other && *interest != Amount::ZERO)
+            .map(|(currency, month, interest, _)| ((currency, month), interest))
+            .collect();
+    let accounts = Accounts::read(conn, &from, &to).await?;
     let currencies = Currency::ALL
         .into_iter()
         .filter_map(|currency| {
             let parts: Vec<&Part> = parts.iter().filter(|p| p.currency == currency).collect();
             let start = starts.get(&currency).copied().unwrap_or_default();
-            currency_year(currency, year, start, &parts, &started, months)
+            let mut found = currency_year(currency, year, start, &parts, &started, months)?;
+            for (index, row) in found.months.iter_mut().enumerate() {
+                row.moves = moves(&parts, &row.month, |account| {
+                    accounts.is_debt(account, index)
+                });
+                if let Some(interest) = interest.get(&(currency, row.month.clone())) {
+                    row.repaid_interest = Some(*interest);
+                    row.repaid_off = Some(row.columns.repayments.plus(interest.negated()));
+                }
+            }
+            Some(found)
         })
         .collect();
 
@@ -430,10 +357,52 @@ async fn dashboard(
         year,
         first_year,
         last_year,
-        now: now(conn).await?,
+        now: now(conn, &accounts, current).await?,
         currencies,
-        investments: investments(conn, &from, &to).await?,
+        wealth: wealth::of_year(conn, &accounts, year, (&from, &to), &started).await?,
     })
+}
+
+/// For each month of a year whether it is not after the current one, or not after a later entry.
+fn months_until(year: i32, current: &Month, latest: Option<&str>) -> Vec<bool> {
+    (1..=12)
+        .map(|number| {
+            let month = Month::of(year, number).expect("the year is checked");
+            month <= *current
+                || latest
+                    .and_then(|d| Month::parse(&d[..7]))
+                    .is_some_and(|l| month <= l)
+        })
+        .collect()
+}
+
+/// The moves of a month, those of a kind next to each other.
+fn moves(parts: &[&Part], month: &Month, is_debt: impl Fn(i64) -> bool) -> Vec<Move> {
+    let mut found = BTreeMap::<(MoveKind, Option<i64>), Amount>::new();
+    let transfers = parts.iter().filter(|p| p.part == "transfers");
+    for part in transfers.filter(|p| p.month == *month) {
+        let kind = match part.account_id {
+            Some(account) => match (is_debt(account), part.leaves) {
+                (true, false) => MoveKind::Borrowed,
+                (true, true) => MoveKind::PaidBack,
+                (false, false) => MoveKind::From,
+                (false, true) => MoveKind::To,
+            },
+            None if part.exchanged => MoveKind::Exchanged,
+            None => MoveKind::OnItsWay,
+        };
+        let sum = found.entry((kind, part.account_id)).or_default();
+        *sum = sum.plus(part.amount);
+    }
+    found
+        .into_iter()
+        .filter(|(_, amount)| *amount != Amount::ZERO)
+        .map(|((kind, account_id), amount)| Move {
+            kind,
+            account_id,
+            amount,
+        })
+        .collect()
 }
 
 /// The number of months that averages are taken over, or `None` when the year has no income,
@@ -539,6 +508,9 @@ fn currency_year(
                 month: Month::of(year, index as u32 + 1).expect("a month of the year"),
                 started,
                 in_use: started && (lines[index] > 0 || funds != Amount::ZERO),
+                moves: vec![],
+                repaid_interest: None,
+                repaid_off: None,
                 columns,
             }
         })
@@ -592,33 +564,26 @@ fn series(months: [Amount; 12], average_months: Option<i64>) -> Series {
     }
 }
 
-async fn now(conn: &mut SqliteConnection) -> sqlx::Result<Vec<Now>> {
-    let accounts: Vec<(Currency, AccountType, bool, Amount)> = sqlx::query_as(
-        "SELECT a.currency, a.type, a.archived, coalesce(sum(l.amount), 0)
-         FROM accounts a LEFT JOIN ledger_lines l ON l.account_id = a.id
-         GROUP BY a.id",
-    )
-    .fetch_all(conn)
-    .await?;
-    let now = Currency::ALL
+async fn now(
+    conn: &mut SqliteConnection,
+    accounts: &Accounts,
+    current: &Month,
+) -> sqlx::Result<Vec<Now>> {
+    let changes = wealth::changes(conn, current).await?;
+    Ok(Currency::ALL
         .into_iter()
         .filter_map(|currency| {
-            let mine = || accounts.iter().filter(move |a| a.0 == currency);
-            if !mine().any(|a| !a.2 || a.3 != Amount::ZERO) {
-                return None;
-            }
-            let sum = |wanted: fn(&AccountType, Amount) -> bool| {
-                mine()
-                    .filter(|a| wanted(&a.1, a.3))
-                    .fold(Amount::ZERO, |sum, a| sum.plus(a.3))
-            };
+            let balances = accounts.balances(currency)?;
+            let (month_change, year_change) = changes.get(&currency).copied().unwrap_or_default();
             Some(Now {
                 currency,
-                funds: sum(|t, _| *t == AccountType::OnBudget),
-                debts: sum(|t, b| *t == AccountType::Tracking && b.is_negative()),
-                assets: sum(|t, b| *t == AccountType::Tracking && b.is_positive()),
+                funds: balances.funds,
+                debts: balances.debts,
+                assets: balances.assets,
+                wealth: balances.funds.plus(balances.debts).plus(balances.assets),
+                month_change,
+                year_change,
             })
         })
-        .collect();
-    Ok(now)
+        .collect())
 }

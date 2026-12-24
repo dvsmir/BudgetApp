@@ -26,7 +26,7 @@ has to be made here too.
 | --- | --- |
 | `#7dd3fc` | Links, focus, the current page, what is chosen, and the main button |
 | `#eb6263` | Errors, overspending and deleting, always together with a word |
-| `#338ced`, `#e76624` | Income and costs in charts. Not for text |
+| `#338ced`, `#e76624`, `#9b6bd6` | Income, costs and repayments in charts. The first two also mark what raised and lowered wealth. Not for text |
 
 `web/src/style.test.ts` checks that every text has a contrast of at least 4.5 to 1 with each
 background it is used on. Add a line there when a text gets a new background.
@@ -39,3 +39,13 @@ background it is used on. Add a line there when a text gets a new background.
 | From 768px | The budget is a table |
 | From 768px | The Settings page has on-budget beside tracking accounts, and expenses beside income. Its sections are always under each other, with links to them at the top |
 | From 1024px | A form is beside its list, and assigned amounts are typed in the table. `useWide()` in `web/src/ui.tsx` uses the same width |
+
+Pages are at most 1240px wide. Two are wider: the check of an import has no limit, and the dashboard goes
+up to 2400px:
+
+| Width | Dashboard |
+| --- | --- |
+| Below 768px | One column |
+| From 768px | What there is now in two columns |
+| From 1024px | What there is now in four columns, the graphs in three, costs beside income and repayments, and wealth beside the cash flow of the month |
+| From 1600px | Why wealth changed beside the table of months, and the lists in three columns. "By account" of the year is open at first |

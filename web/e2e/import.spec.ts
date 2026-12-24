@@ -104,7 +104,7 @@ test("a file is checked, imported, skipped the second time, and undone", async (
 
   await test.step("the dashboard counts the imported money", async () => {
     await page.getByRole("link", { name: "Dashboard" }).click();
-    const funds = page.getByRole("region", { name: "Funds now" });
+    const funds = page.getByRole("region", { name: "Available now" });
     await expect(funds).toContainText("€2,417.90");
     await expect(funds).toContainText("₽25,500");
   });

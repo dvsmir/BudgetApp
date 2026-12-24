@@ -16,8 +16,9 @@ converted. Every total, budget and graph is shown per currency.
 - **Zero-based budget.** Each month and in each currency, you give every unit of money a category
   until nothing is left to assign. What is not spent stays in its category, and overspending is
   shown clearly.
-- **Dashboard.** The year at a glance in each currency: what there is now, income and costs month by
-  month and by category, and a graph of the funds.
+- **Dashboard.** One page in each currency: what you have, owe and are worth now, then the year and one
+  month with the same parts: why your wealth changed, the cash flow, and income and costs by category.
+  Graphs show wealth, balance and available money.
 - **CSV import.** History from bank exports and spreadsheets comes in through one CSV format of the
   app's own, described in [docs/import.md](docs/import.md). That description is written so that it
   can be given to an AI together with an export. The whole file is checked before anything is saved,

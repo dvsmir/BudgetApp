@@ -11,14 +11,17 @@ use crate::support::{App, id};
 
 const CURRENCIES: [&str; 3] = ["EUR", "USD", "RUB"];
 const COLUMNS: [&str; 8] = [
-    "start",
-    "transfers",
-    "interest",
-    "dividend",
-    "costs",
+    "start", "moved", "interest", "dividend", "fees", "market", "opened", "end",
+];
+const REASONS: [&str; 8] = [
+    "incomeLessCosts",
+    "gains",
+    "debtInterest",
+    "fees",
     "market",
-    "end",
-    "result",
+    "exchanged",
+    "opened",
+    "onItsWay",
 ];
 /// Budgeting starts in June 2026.
 const FIRST: u32 = 6;
@@ -775,7 +778,7 @@ impl Model {
         assert_eq!(self.app.totals("").await, expected);
 
         self.compare_dashboard().await;
-        self.compare_investments().await;
+        self.compare_wealth().await;
         for (currency, code) in CURRENCIES.into_iter().enumerate() {
             for viewed in [FIRST, 9, 12] {
                 let budget = view(&self.app, &month(viewed), code).await;
@@ -792,71 +795,70 @@ impl Model {
 }
 
 impl Model {
-    /// Checks that each row of investments adds up, that a year ends where the next one starts,
-    /// and that the last year ends with the balance of each tracking account.
-    async fn compare_investments(&self) {
+    /// Checks that wealth and each account add up in every month and year, that each month starts
+    /// where the one before ends, and that the last year ends with the balances of the accounts.
+    async fn compare_wealth(&self) {
         // Entries are dated in 2026, and stated values on 2027-01-01.
-        let mut ends: HashMap<i64, i64> = HashMap::new();
+        let mut ends: HashMap<(usize, Option<i64>), i64> = HashMap::new();
         for year in 2025..=2028 {
-            let board = self
-                .app
-                .get(&format!("/dashboard?year={year}&month=2026-12"))
-                .await;
-            let mut next: HashMap<i64, i64> = HashMap::new();
-            for section in board["investments"].as_array().unwrap() {
-                let mut sum = [0; 8];
-                for row in section["rows"].as_array().unwrap() {
-                    let [
-                        start,
-                        transfers,
-                        interest,
-                        dividend,
-                        costs,
-                        market,
-                        end,
-                        result,
-                    ] = COLUMNS.map(|c| minor(&row[c]));
-                    assert_eq!(result, interest + dividend + costs + market);
-                    assert_eq!(end, start + transfers + result);
-                    let account = row["accountId"].as_i64().unwrap();
-                    // The year an account is opened starts with its opening balance.
-                    if let Some(before) = ends.get(&account) {
-                        assert_eq!(start, *before, "{year}");
+            let path = format!("/dashboard?year={year}&month=2026-12");
+            let board = self.app.get(&path).await;
+            let mut next = HashMap::new();
+            for shown in board["wealth"].as_array().unwrap() {
+                let code = shown["currency"].as_str().unwrap();
+                let currency = CURRENCIES.iter().position(|c| *c == code).unwrap();
+                let get = |row: &Value, columns: [&str; 8]| columns.map(|c| minor(&row[c]));
+                let months = shown["months"].as_array().unwrap();
+                let accounts = shown["accounts"].as_array().unwrap();
+                for (index, row) in months.iter().chain([&shown["total"]]).enumerate() {
+                    let place = format!("{code} {year} {index}");
+                    let reasons: i64 = get(row, REASONS).iter().sum();
+                    let [start, .., end] = get(row, COLUMNS);
+                    assert_eq!(minor(&row["change"]), reasons, "{place}");
+                    assert_eq!(end, start + reasons, "{place}");
+                    let mut sum = [0; 8];
+                    for account in accounts {
+                        let part = account["months"].get(index).unwrap_or(&account["total"]);
+                        let columns = get(part, COLUMNS);
+                        assert_eq!(columns[7], columns[..7].iter().sum::<i64>(), "{place}");
+                        for at in 0..8 {
+                            sum[at] += columns[at];
+                        }
                     }
-                    next.insert(account, end);
-                    for (at, column) in COLUMNS.iter().enumerate() {
-                        sum[at] += minor(&row[*column]);
-                    }
+                    assert_eq!(get(row, COLUMNS), sum, "{place}");
                 }
-                assert_eq!(COLUMNS.map(|c| minor(&section["total"][c])), sum);
+                for column in REASONS {
+                    let sum: i64 = months.iter().map(|m| minor(&m[column])).sum();
+                    assert_eq!(
+                        minor(&shown["total"][column]),
+                        sum,
+                        "{code} {year} {column}"
+                    );
+                }
+                for account in accounts {
+                    let key = (currency, account["accountId"].as_i64());
+                    let mut end = ends.get(&key).copied().unwrap_or(0);
+                    assert_eq!(minor(&account["total"]["start"]), end);
+                    for month in account["months"].as_array().unwrap() {
+                        assert_eq!(minor(&month["start"]), end);
+                        end = minor(&month["end"]);
+                    }
+                    assert_eq!(minor(&account["total"]["end"]), end);
+                    next.insert(key, end);
+                }
             }
-            // End is the sum of all lines of the account up to 31 December, without the interest.
-            for (account, end) in &next {
-                let sum: i64 = sqlx::query_scalar(
-                    "SELECT coalesce(sum(l.amount), 0) FROM transaction_lines l
-                     JOIN transactions t ON t.id = l.transaction_id
-                     WHERE t.account_id = ? AND t.date <= ?",
-                )
-                .bind(account)
-                .bind(format!("{year}-12-31"))
-                .fetch_one(self.app.db.reader())
-                .await
-                .unwrap();
-                let index = self.accounts.iter().position(|a| a == account).unwrap();
-                let interest = self.interest(index, &format!("{year}-12-31"));
-                assert_eq!(*end, sum - interest, "{year}");
-            }
-            // An account without a row starts and ends the year at zero.
-            for (account, end) in &ends {
-                assert!(next.contains_key(account) || *end == 0);
+            // An account that is not listed starts the year at zero.
+            for (key, end) in &ends {
+                assert!(next.contains_key(key) || *end == 0);
             }
             ends = next;
         }
-        for (index, account) in self.accounts.iter().enumerate() {
-            if index % 3 == 2 {
-                let end = ends.get(account).copied().unwrap_or(0);
-                assert_eq!(end, self.balance(index));
-            }
+        for currency in 0..3 {
+            let of = |key| ends.get(&(currency, key)).copied().unwrap_or(0);
+            let funds = self.balances[currency * 3] + self.balances[currency * 3 + 1];
+            assert_eq!(of(None), funds);
+            let tracking = currency * 3 + 2;
+            assert_eq!(of(Some(self.accounts[tracking])), self.balance(tracking));
         }
     }
 
@@ -870,7 +872,13 @@ impl Model {
             let tracking = self.balance(currency * 3 + 2);
             let found = now.iter().find(|n| n["currency"] == code).unwrap();
             let (debts, assets) = (tracking.min(0), tracking.max(0));
-            for (part, expected) in [("funds", funds), ("debts", debts), ("assets", assets)] {
+            let wealth = funds + tracking;
+            for (part, expected) in [
+                ("funds", funds),
+                ("debts", debts),
+                ("assets", assets),
+                ("wealth", wealth),
+            ] {
                 assert_eq!(found[part], text(expected), "{code} {part}");
             }
 
@@ -890,6 +898,12 @@ impl Model {
                     get("change"),
                     get("balance") + get("transfers") + get("opened")
                 );
+                let moves = month["moves"].as_array().unwrap();
+                let moved: i64 = moves.iter().map(|m| minor(&m["amount"])).sum();
+                assert_eq!(moved, get("transfers"), "{code} moves {}", index + 1);
+                if !month["repaidInterest"].is_null() {
+                    assert_eq!(get("repaidInterest") + get("repaidOff"), get("repayments"));
+                }
                 running += get("change");
                 assert_eq!(get("funds"), running, "{code} month {}", index + 1);
                 for (list, sum, column) in [

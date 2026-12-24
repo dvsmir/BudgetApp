@@ -78,9 +78,15 @@ npm run e2e -- --workers=4   # four files at a time
 
 ## How the dashboard is calculated
 
-The dashboard counts only the lines of on-budget accounts, per currency. The service does all the
-calculations in `server/src/dashboard.rs`. The web app only shows the amounts. Every kind of line
-that the database allows goes into exactly one column:
+The dashboard has two calculations, both per currency and never converted. The service does them, and
+the web app only shows the amounts:
+
+- **Cash flow** (`server/src/dashboard.rs`): the lines of on-budget accounts.
+- **Wealth** (`server/src/wealth.rs`): the lines of all accounts.
+
+### Cash flow
+
+Every kind of line that the database allows goes into exactly one column:
 
 | Line | Column | In the lists by category |
 | --- | --- | --- |
@@ -92,11 +98,11 @@ that the database allows goes into exactly one column:
 | Opening balance | Opened | Not listed |
 | Revaluation | Not counted, because it is only in tracking accounts | Not listed |
 
-So, in each currency and month:
+So, in each currency and month (the API calls available money `funds` and what is left `balance`):
 
-- funds = funds at the end of the month before + income − costs − repayments + transfers + opened
-- balance = income − costs − repayments
-- change = funds − funds at the end of the month before
+- available = available at the end of the month before + income − costs − repayments + transfers + opened
+- left = income − costs − repayments
+- change = available − available at the end of the month before
 
 Regular repayments are a setting of a tracking account. The setting counts for every year, because
 every year is calculated from the entries. Only money that leaves an on-budget account is a
@@ -106,10 +112,48 @@ repayments has neither the column nor the list.
 The table shows costs and repayments as negative amounts. The start of a year is the sum of all on-budget lines
 before it. "Per month" in the lists is the total divided by the months from January, or from the
 first month with income, costs or repayments, to the last month that has started. A month has started when it
-is not after today's month, or not after the latest entry of an on-budget account.
+is not after today's month, or not after the latest entry of any account. The averages use the latest entry of an on-budget account
+instead, so that a value stated ahead does not lower them.
 
-The "now" panels are different: funds are the balances of on-budget accounts, debts the negative
-balances of tracking accounts, and assets their positive balances.
+The "now" panels are different: available money is the balances of on-budget accounts, debts the
+negative balances of tracking accounts, assets their positive balances, and wealth all three together.
+Its changes are those of the current month and year, whatever year is shown.
+
+### Transfers of a month
+
+The cash flow of one month divides its transfers. Each belongs to the first row that fits:
+
+| Transfer between an on-budget account and | Shown as |
+| --- | --- |
+| A tracking account that is below zero at the start or the end of the month | Borrowed, or paid back |
+| Any other tracking account | From or to that account |
+| An on-budget account in another currency | Exchanged |
+| An on-budget account in the same currency, with the other side in another month | On its way between accounts |
+
+Together they are the column Transfers. When the repayments of a month have calculated interest, the
+cash flow also says how much is interest and how much was paid off. It does not when one of them went to
+an account in another currency.
+
+### Wealth
+
+Wealth is what all accounts have together, so debts lower it. Every kind of line is in exactly one
+reason why it changed:
+
+| Line | Reason | Column by account |
+| --- | --- | --- |
+| Income, expense, refund | Income less costs | In/out |
+| Transfer to or from an account in another currency | Exchanged | In/out |
+| Any other transfer | On its way. Both sides cancel out when they are in the same period | In/out |
+| Opening balance | Opened accounts | Opened |
+| Revaluation with the reason interest, above zero | Interest and dividends | Interest |
+| Revaluation with the reason interest, below zero | Interest on debts | Interest |
+| Calculated interest of a repayment | Interest on debts | Interest |
+| Revaluation with the reason dividend | Interest and dividends | Dividends |
+| Revaluation with the reason costs | Fees | Fees |
+| Revaluation with the reason market | Market changes | Market change |
+
+So, for wealth and for each account, end = start + all columns, and the wealth of a currency is the sum
+of its accounts. The randomised test in `server/tests/api/random.rs` checks this for every month.
 
 ### Interest of repayments
 
@@ -122,7 +166,7 @@ from a date. Interest is never saved. Two views calculate it:
 | `ledger_lines` | The lines of all entries, and the interest of each payment as a line with the reason `interest` |
 
 A balance of an account that can be a tracking account is always a sum of `ledger_lines`, not of
-`transactions`. On-budget accounts have no calculated interest, so the funds and the budget read the
+`transactions`. On-budget accounts have no calculated interest, so the cash flow and the budget read the
 tables. The check of a file has rows that are not saved yet, so `server/src/interest.rs` does the same
 calculation for them. A migration that changes a table of the views has to drop and create them again.
 

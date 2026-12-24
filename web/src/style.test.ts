@@ -40,6 +40,12 @@ test("every text can be read on every background", () => {
   expect(contrast(color("field"), color("bg"))).toBeGreaterThanOrEqual(3);
 });
 
+test("bars can be seen on a panel", () => {
+  for (const bar of ["income", "costs", "repayments"]) {
+    expect(contrast(color(bar), color("surface")), bar).toBeGreaterThanOrEqual(3);
+  }
+});
+
 test("colors are written only once, as variables", () => {
   const rules = css.slice(css.indexOf("*::before"));
   expect(rules.match(/#[0-9a-f]{3,8}\b|rgb|hsl/gi)).toBeNull();

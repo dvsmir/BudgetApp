@@ -2183,6 +2183,55 @@
         },
         "additionalProperties": false
       },
+      "AccountPeriod": {
+        "type": "object",
+        "description": "Accounts in a month or in the year. `end` is `start` and all other amounts together.",
+        "required": [
+          "inUse",
+          "start",
+          "moved",
+          "interest",
+          "dividend",
+          "fees",
+          "market",
+          "opened",
+          "end"
+        ],
+        "properties": {
+          "dividend": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "end": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "fees": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Value updates with the reason costs."
+          },
+          "inUse": {
+            "type": "boolean",
+            "description": "Whether there are entries in the period or a balance other than zero at its start."
+          },
+          "interest": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Value updates by reason. Interest has the calculated interest of repayments too."
+          },
+          "market": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "moved": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Transfers, and for on-budget accounts income, expenses and refunds."
+          },
+          "opened": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Opening balances."
+          },
+          "start": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        }
+      },
       "AccountSummary": {
         "type": "object",
         "required": [
@@ -2977,7 +3026,7 @@
           "lastYear",
           "now",
           "currencies",
-          "investments"
+          "wealth"
         ],
         "properties": {
           "currencies": {
@@ -2992,13 +3041,6 @@
             "format": "int32",
             "description": "The year of the first entry, or the current year when there is none."
           },
-          "investments": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Investments"
-            },
-            "description": "Tracking accounts in the year, per currency. Empty when there are none."
-          },
           "lastYear": {
             "type": "integer",
             "format": "int32",
@@ -3010,6 +3052,13 @@
               "$ref": "#/components/schemas/Now"
             },
             "description": "The balances now, whatever year is shown. A currency is listed when it has an account\nthat is not archived or a balance that is not zero."
+          },
+          "wealth": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Wealth"
+            },
+            "description": "The wealth of all accounts, for each currency with an account that has entries in the year\nor a balance other than zero at its start."
           },
           "year": {
             "type": "integer",
@@ -3424,102 +3473,6 @@
         },
         "additionalProperties": false
       },
-      "Investment": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/InvestmentColumns"
-          },
-          {
-            "type": "object",
-            "required": [
-              "accountId",
-              "name",
-              "archived"
-            ],
-            "properties": {
-              "accountId": {
-                "type": "integer",
-                "format": "int64"
-              },
-              "archived": {
-                "type": "boolean"
-              },
-              "name": {
-                "type": "string"
-              }
-            }
-          }
-        ],
-        "description": "A tracking account with entries in the year, or a balance other than zero at its start or end."
-      },
-      "InvestmentColumns": {
-        "type": "object",
-        "required": [
-          "start",
-          "transfers",
-          "interest",
-          "dividend",
-          "costs",
-          "market",
-          "end",
-          "result"
-        ],
-        "properties": {
-          "costs": {
-            "$ref": "#/components/schemas/Amount"
-          },
-          "dividend": {
-            "$ref": "#/components/schemas/Amount"
-          },
-          "end": {
-            "$ref": "#/components/schemas/Amount",
-            "description": "The balance at the end of the year: start, transfers and result together."
-          },
-          "interest": {
-            "$ref": "#/components/schemas/Amount",
-            "description": "Value updates of the year by reason. Interest has the calculated interest of repayments too."
-          },
-          "market": {
-            "$ref": "#/components/schemas/Amount"
-          },
-          "result": {
-            "$ref": "#/components/schemas/Amount",
-            "description": "Interest, dividend, costs and market together."
-          },
-          "start": {
-            "$ref": "#/components/schemas/Amount",
-            "description": "The balance at the end of the previous year, with the opening balance when the account\nwas opened in the year."
-          },
-          "transfers": {
-            "$ref": "#/components/schemas/Amount",
-            "description": "The account's sides of transfers in the year."
-          }
-        }
-      },
-      "Investments": {
-        "type": "object",
-        "description": "The tracking accounts of one currency in the year, sorted by name.",
-        "required": [
-          "currency",
-          "rows",
-          "total"
-        ],
-        "properties": {
-          "currency": {
-            "$ref": "#/components/schemas/Currency"
-          },
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Investment"
-            }
-          },
-          "total": {
-            "$ref": "#/components/schemas/InvestmentColumns",
-            "description": "The sum of the rows in each column."
-          }
-        }
-      },
       "Line": {
         "type": "object",
         "required": [
@@ -3716,7 +3669,8 @@
             "required": [
               "month",
               "started",
-              "inUse"
+              "inUse",
+              "moves"
             ],
             "properties": {
               "inUse": {
@@ -3726,13 +3680,67 @@
               "month": {
                 "$ref": "#/components/schemas/Month"
               },
+              "moves": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Move"
+                },
+                "description": "The transfers of the month, which add up to its column."
+              },
+              "repaidInterest": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Amount",
+                    "description": "How much of the repayments is calculated interest. Not set without interest, or when one\nof them went to an account in another currency."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "repaidOff": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Amount",
+                    "description": "The repayments without the interest. Set together with it."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "started": {
                 "type": "boolean",
-                "description": "False for a month after the current one, unless it or a later month has an entry in an\non-budget account. Such a month has no amounts."
+                "description": "False for a month after the current one, unless it or a later month has an entry in any\naccount. Such a month has no amounts."
               }
             }
           }
         ]
+      },
+      "Move": {
+        "type": "object",
+        "description": "Transfers of a month that are not repayments, with one other account or of one kind.",
+        "required": [
+          "kind",
+          "amount"
+        ],
+        "properties": {
+          "accountId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The tracking account, for the first four kinds."
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Below zero when it lowers the funds."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MoveKind"
+          }
+        }
       },
       "MoveInput": {
         "type": "object",
@@ -3770,6 +3778,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "MoveKind": {
+        "type": "string",
+        "description": "An account is a debt when it is below zero at the start or the end of the month.",
+        "enum": [
+          "borrowed",
+          "paidBack",
+          "from",
+          "to",
+          "exchanged",
+          "onItsWay"
+        ]
       },
       "NewAccount": {
         "type": "object",
@@ -3907,7 +3927,10 @@
           "currency",
           "funds",
           "debts",
-          "assets"
+          "assets",
+          "wealth",
+          "monthChange",
+          "yearChange"
         ],
         "properties": {
           "assets": {
@@ -3924,6 +3947,18 @@
           "funds": {
             "$ref": "#/components/schemas/Amount",
             "description": "All on-budget accounts."
+          },
+          "monthChange": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What the wealth changed by in the current month."
+          },
+          "wealth": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Funds, debts and assets together."
+          },
+          "yearChange": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What the wealth changed by in the current year."
           }
         }
       },
@@ -4535,6 +4570,134 @@
             "format": "int64"
           }
         }
+      },
+      "Wealth": {
+        "type": "object",
+        "description": "The wealth of one currency in a year.",
+        "required": [
+          "currency",
+          "months",
+          "total",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WealthAccount"
+            },
+            "description": "The on-budget accounts together, and then the tracking accounts by name. Only those with\nentries in the year or a balance other than zero at its start."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WealthMonth"
+            },
+            "description": "January to December."
+          },
+          "total": {
+            "$ref": "#/components/schemas/WealthPeriod"
+          }
+        }
+      },
+      "WealthAccount": {
+        "type": "object",
+        "description": "An account in a year.",
+        "required": [
+          "months",
+          "total"
+        ],
+        "properties": {
+          "accountId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Not set for the on-budget accounts together."
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountPeriod"
+            },
+            "description": "January to December."
+          },
+          "total": {
+            "$ref": "#/components/schemas/AccountPeriod"
+          }
+        }
+      },
+      "WealthMonth": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/WealthPeriod"
+          },
+          {
+            "type": "object",
+            "required": [
+              "month",
+              "started"
+            ],
+            "properties": {
+              "month": {
+                "$ref": "#/components/schemas/Month"
+              },
+              "started": {
+                "type": "boolean",
+                "description": "False for a month after the current one, unless it or a later month has an entry in any\naccount. Such a month has no amounts."
+              }
+            }
+          }
+        ]
+      },
+      "WealthPeriod": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AccountPeriod",
+            "description": "All accounts of the currency together."
+          },
+          {
+            "type": "object",
+            "required": [
+              "change",
+              "incomeLessCosts",
+              "gains",
+              "debtInterest",
+              "exchanged",
+              "onItsWay"
+            ],
+            "properties": {
+              "change": {
+                "$ref": "#/components/schemas/Amount"
+              },
+              "debtInterest": {
+                "$ref": "#/components/schemas/Amount",
+                "description": "Interest below zero, with the calculated interest of repayments."
+              },
+              "exchanged": {
+                "$ref": "#/components/schemas/Amount",
+                "description": "Transfers between accounts of different currencies."
+              },
+              "gains": {
+                "$ref": "#/components/schemas/Amount",
+                "description": "Dividends, and interest above zero."
+              },
+              "incomeLessCosts": {
+                "$ref": "#/components/schemas/Amount",
+                "description": "Income minus expenses, with refunds."
+              },
+              "onItsWay": {
+                "$ref": "#/components/schemas/Amount",
+                "description": "The other transfers: money that left in one period and arrives in another."
+              }
+            }
+          }
+        ],
+        "description": "The wealth in a month or in the year. `change` is the sum of the reasons."
       }
     }
   }

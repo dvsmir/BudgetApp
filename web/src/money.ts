@@ -70,6 +70,11 @@ export function formatShown(amount: string, currency: Currency, locale?: string)
   }).format(amount as `${number}`);
 }
 
+/** With a plus when it is above zero, for something that changed. */
+export function formatSigned(amount: string, currency: Currency, locale?: string): string {
+  return (isPositive(amount) ? "+" : "") + formatShown(amount, currency, locale);
+}
+
 /** The amount with the other sign. Only the text changes. */
 export function negated(amount: string): string {
   if (isZero(amount)) {

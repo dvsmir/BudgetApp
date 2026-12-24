@@ -14,6 +14,7 @@ import type {
   Dashboard,
   Entry,
   Import,
+  Move,
   RepaymentYear,
   Repaid,
   Series,
@@ -21,6 +22,9 @@ import type {
   Tag,
   Transfer,
   ValueUpdateItem,
+  AccountPeriod,
+  Wealth,
+  WealthPeriod,
 } from "./api";
 import { App } from "./App";
 import { createQueryClient } from "./data";
@@ -44,7 +48,7 @@ export class FakeServer {
     lastYear: year,
     now: [],
     currencies: [],
-    investments: [],
+    wealth: [],
   });
   tags: Tag[] = [{ id: 1, name: "Renovation", archived: false, used: false, version: 1 }];
   entries: Entry[] = [];
@@ -198,7 +202,10 @@ function series(months: Record<number, string>, average: string): Series {
 }
 
 const FLOWS = ["income", "costs", "repayments", "transfers", "opened"] as const;
-type Flows = Partial<Record<(typeof FLOWS)[number], string>>;
+type Flows = Partial<Record<(typeof FLOWS)[number], string>> & {
+  moves?: Move[];
+  repaidInterest?: string;
+};
 
 /**
  * A currency in a year. The service calculates balance, change and funds, and the sums of the
@@ -245,6 +252,9 @@ export function currencyYear(
       month: `${year}-${String(index + 1).padStart(2, "0")}`,
       started: index < started,
       inUse: index < started && (Object.keys(flows).length > 0 || funds !== 0),
+      moves: flows.moves ?? [],
+      repaidInterest: flows.repaidInterest ?? null,
+      repaidOff: flows.repaidInterest ? text(repayments - cents(flows.repaidInterest)) : null,
       ...Object.fromEntries(Object.entries(amounts).map(([name, value]) => [name, text(value)])),
       funds: text(funds),
     } as CurrencyYear["months"][number];
@@ -273,6 +283,91 @@ export function currencyYear(
     costsSum: sum(given.costs ?? []),
     repayments: given.repayments ?? [],
     repaymentsSum: sum(given.repayments ?? []),
+  };
+}
+
+const CHANGES = ["moved", "interest", "dividend", "fees", "market", "opened"] as const;
+const REASONS = [
+  "incomeLessCosts",
+  "gains",
+  "debtInterest",
+  "fees",
+  "market",
+  "exchanged",
+  "opened",
+  "onItsWay",
+] as const;
+type Changes = Partial<Record<(typeof CHANGES)[number], string>>;
+type Reasons = Partial<Record<(typeof REASONS)[number], string>>;
+
+/**
+ * The wealth of a currency in a year. The reasons are given by month from 1 to 12, and the
+ * accounts with their start and changes. Everything else is calculated, as the service does.
+ */
+export function wealthYear(
+  currency: Currency,
+  given: {
+    year?: number;
+    start?: string;
+    started?: number;
+    months?: Record<number, Reasons>;
+    accounts?: { id: number | null; start?: string; months?: Record<number, Changes> }[];
+  },
+): Wealth {
+  const all = Array.from({ length: 12 }, (_, index) => index + 1);
+  const periods = <K extends string>(
+    keys: readonly K[],
+    start: string | undefined,
+    months: Record<number, Partial<Record<K, string>>> | undefined,
+  ) => {
+    const row = (of: number[], start: number) => {
+      const sums = keys.map((key) =>
+        of.reduce((sum, month) => sum + cents(months?.[month]?.[key] ?? "0.00"), 0),
+      );
+      const change = sums.reduce((a, b) => a + b, 0);
+      return {
+        inUse: start !== 0 || of.some((month) => months?.[month] !== undefined),
+        start: text(start),
+        change: text(change),
+        end: text(start + change),
+        ...(Object.fromEntries(keys.map((key, at) => [key, text(sums[at]!)])) as Record<K, string>),
+      };
+    };
+    let balance = cents(start ?? "0.00");
+    const total = row(all, balance);
+    const rows = all.map((month) => {
+      const found = row([month], balance);
+      balance = cents(found.end);
+      return found;
+    });
+    return { months: rows, total };
+  };
+  const zero = Object.fromEntries(CHANGES.map((key) => [key, "0.00"])) as Record<string, string>;
+  const own = periods(REASONS, given.start, given.months);
+  const accounts = (given.accounts ?? []).map(({ id, start, months }) => ({
+    accountId: id,
+    ...(periods(CHANGES, start, months) as { months: AccountPeriod[]; total: AccountPeriod }),
+  }));
+  const withSums = (row: object, pick: (a: (typeof accounts)[number]) => AccountPeriod) => {
+    const sums = CHANGES.map((key) => [
+      key,
+      text(accounts.reduce((sum, account) => sum + cents(pick(account)[key]), 0)),
+    ]);
+    return {
+      ...zero,
+      ...Object.fromEntries(sums),
+      ...row,
+    } as unknown as WealthPeriod;
+  };
+  return {
+    currency,
+    months: own.months.map((row, index) => ({
+      month: `${given.year ?? 2026}-${String(index + 1).padStart(2, "0")}`,
+      started: index < (given.started ?? 12),
+      ...withSums(row, (account) => account.months[index]!),
+    })),
+    total: withSums(own.total, (account) => account.total),
+    accounts,
   };
 }
 

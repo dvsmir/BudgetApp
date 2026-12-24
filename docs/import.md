@@ -110,7 +110,7 @@ A transfer has a category only when it changes what the money is for: between a 
 
 A bank writes one payment that is partly interest and partly repayment, without saying how much of each. There are two ways to record it. Choose one for each loan, or the interest counts twice.
 
-- **The whole payment is a transfer** to the tracking account of the loan. This is the simplest. Give that account a [keyword](#keywords) such as `HYPOTHEEK`, and turn on **Regular repayments** on its page. The dashboard then shows the payments in the column Repayments and takes them from the balance of the month. The interest is then calculated, or recorded by hand, as described below. It is in "Investments and interest".
+- **The whole payment is a transfer** to the tracking account of the loan. This is the simplest. Give that account a [keyword](#keywords) such as `HYPOTHEEK`, and turn on **Regular repayments** on its page. The dashboard then shows the payments in the column Repayments and takes them from what is left of the month. The interest is then calculated, or recorded by hand, as described below. It is under "Why wealth changed" as interest on debts.
 - **The payment is divided** into an expense for the interest and a transfer for the rest. Then the interest is in Costs. This needs the amounts of every payment.
 
 When the whole payment is a transfer, enter the part that is interest as a percentage on the page of the account, with the date it starts. With 30%, a payment of 1000.00 has 300.00 of interest and lowers the debt by 700.00. The app calculates this for every payment from a budget account and saves only the payment itself. The page lists the payments with their interest.
@@ -135,7 +135,7 @@ A row of the type `interest`, `dividend`, `costs` or `change` records a value up
 - In a budget account these rows are errors: interest and dividends paid there are income, and costs are an expense.
 - A value row on the same date counts them, so `interest` of 12.34 and a value row for the end of that day record the interest and the rest of the difference.
 
-None of them is income or spending. The dashboard shows them under Investments and interest.
+None of them is income or spending. The dashboard shows them under "Why wealth changed".
 
 ## Names
 

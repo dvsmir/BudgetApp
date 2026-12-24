@@ -282,17 +282,11 @@ async fn a_yearly_correction() {
 
     // The dashboard has both in Interest, and ends with the balance of the account.
     let board = s.app.get("/dashboard?year=2026&month=2027-01").await;
-    let row = &board["investments"][0]["rows"][0];
-    let columns = ["start", "transfers", "interest", "end", "result"];
+    let row = &board["wealth"][0]["accounts"][1]["total"];
+    let columns = ["opened", "moved", "interest", "end"];
     assert_eq!(
         columns.map(|c| row[c].as_str().unwrap()),
-        [
-            "-120000.00",
-            "12000.00",
-            "-3650.00",
-            "-111650.00",
-            "-3650.00"
-        ]
+        ["-120000.00", "12000.00", "-3650.00", "-111650.00"]
     );
     s.app.check().await;
 }
@@ -309,7 +303,12 @@ async fn interest_stays_outside_the_cash_flow_and_the_budget() {
     s.percent(&[("30", "2026-01-01")]).await;
     let after = (s.app.get(budget).await, s.app.get(board).await);
     assert_eq!(before.0, after.0);
-    assert_eq!(before.1["currencies"], after.1["currencies"]);
+    // Only the split of the repayments is new.
+    let mut flow = after.1["currencies"].clone();
+    for part in ["repaidInterest", "repaidOff"] {
+        flow[0]["months"][2][part] = Value::Null;
+    }
+    assert_eq!(before.1["currencies"], flow);
     let march = &after.1["currencies"][0]["months"][2];
     assert_eq!(
         (&march["repayments"], &march["costs"]),

@@ -17,9 +17,10 @@
   --field: #636b78;
   --focus: #7dd3fc;
   --bad: #eb6263;
-  /* Bars of income and costs. Never text. */
+  /* Bars of income, costs and repayments. Never text. */
   --income: #338ced;
   --costs: #e76624;
+  --repayments: #9b6bd6;
   --radius: 6px;
   --mono: "Site Mono", ui-monospace, Consolas, monospace;
   --sans: "Site Sans", "Segoe UI", system-ui, sans-serif;
@@ -1486,7 +1487,9 @@ summary {
 /* Dashboard */
 
 .now,
+.graphs,
 .overview,
+.one-month,
 .breakdown {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1499,6 +1502,58 @@ summary {
   flex-wrap: wrap;
   gap: 0 1.25rem;
   font: 500 1.25rem/1.4 var(--mono);
+}
+
+/* The page is long and has tables side by side, so it may be wider than the others. */
+main:has(> .now) {
+  max-width: 150rem;
+  gap: 1rem;
+  padding-inline: max(clamp(1rem, 2vw, 2.5rem), env(safe-area-inset-left))
+    max(clamp(1rem, 2vw, 2.5rem), env(safe-area-inset-right));
+}
+
+.now .changes {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.now .changes div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 1rem;
+}
+
+.now .changes dt {
+  margin-right: auto;
+  color: var(--ink-2);
+}
+
+.now .changes dd {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+/* The head of the year and of the month. */
+.part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1rem;
+  margin-top: 1.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--edge);
+}
+
+.part h2 {
+  font-size: 1.625rem;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  text-transform: none;
+  scroll-margin-top: 1rem;
 }
 
 .now .accounts {
@@ -1536,9 +1591,12 @@ summary {
   font: 400 0.8125rem/1.5 var(--mono);
 }
 
-.year-table,
-.investments {
+.year-table {
   min-width: 34rem;
+}
+
+.investments {
+  min-width: 46rem;
 }
 
 .year-table th,
@@ -1571,8 +1629,7 @@ summary {
   background: var(--surface);
 }
 
-.year-table th[scope="row"] .bare,
-.investments th[scope="row"] .bare {
+.year-table th[scope="row"] .bare {
   white-space: nowrap;
   min-height: 0;
   padding: 0;
@@ -1590,33 +1647,158 @@ summary {
 }
 
 .year-table tfoot tr,
-.investments tfoot tr,
+.investments .total,
 .sources tfoot tr {
   border-top: 1px solid var(--edge);
 }
 
 .year-table tfoot th,
-.investments tfoot th,
 .year-table tfoot td,
-.investments tfoot td,
+.investments .total th[scope="row"],
+.investments .total td,
 .sources tfoot {
   font-weight: 500;
 }
 
 .year-table tr[aria-current],
-.investments tr[aria-current],
-.year-table tr[aria-current] th[scope="row"],
-.investments tr[aria-current] th[scope="row"] {
+.year-table tr[aria-current] th[scope="row"] {
   background: var(--wash);
 }
 
 .year-table .start,
-.investments .start,
 .year-table .later,
 .investments .later,
 .nil,
 .sources .average {
   color: var(--ink-2);
+}
+
+.whys {
+  display: grid;
+  gap: 1rem;
+}
+
+.why {
+  display: grid;
+  gap: 0.5rem;
+  align-content: start;
+}
+
+.why + .why {
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+}
+
+.why .sum {
+  font: 500 1.25rem/1.4 var(--mono);
+}
+
+.why .sum small {
+  display: block;
+  font-size: 0.8125rem;
+  font-weight: 400;
+  color: var(--ink-2);
+}
+
+.reasons {
+  width: 100%;
+  border-collapse: collapse;
+  font: 400 0.8125rem/1.5 var(--mono);
+}
+
+.reasons tr + tr {
+  border-top: 1px solid var(--rule);
+}
+
+.reasons th,
+.reasons td {
+  padding: 0.35rem 0.45rem;
+  text-align: right;
+  vertical-align: middle;
+}
+
+.reasons th {
+  padding-left: 0;
+  font: 400 0.875rem/1.5 var(--sans);
+  text-align: left;
+}
+
+.reasons td:last-child {
+  padding-right: 0;
+}
+
+/* Gains go right from the middle, losses left. */
+.reasons .both {
+  width: 26%;
+  background: linear-gradient(var(--edge), var(--edge)) center / 1px 100% no-repeat;
+}
+
+.reasons .both span {
+  display: block;
+  height: 0.5625rem;
+  margin-left: 50%;
+  background: var(--income);
+  border-radius: 0 4px 4px 0;
+}
+
+.reasons .both span[data-below] {
+  margin: 0 50% 0 auto;
+  background: var(--costs);
+  border-radius: 4px 0 0 4px;
+}
+
+.by-account summary {
+  padding: 0.35rem 0;
+  font-size: 0.875rem;
+  color: var(--focus);
+  cursor: pointer;
+}
+
+.by-account .hint {
+  margin-top: 0.5rem;
+}
+
+.investments a {
+  color: inherit;
+}
+
+.flow {
+  display: grid;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.flow + .flow {
+  margin-top: 0.75rem;
+}
+
+.flow div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 1rem;
+  padding: 0.25rem 0;
+}
+
+.flow .sum {
+  font-weight: 500;
+  border-top: 1px solid var(--edge);
+}
+
+.flow dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.flow dt small {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+
+.flow dd {
+  margin: 0 0 0 auto;
+  font-size: 0.8125rem;
 }
 
 .graph .title .marked {
@@ -1637,7 +1819,7 @@ summary {
 
 .strip {
   display: grid;
-  grid-template-columns: 2.75rem minmax(0, 1fr);
+  grid-template-columns: 3.5rem minmax(0, 1fr);
   gap: 0.3rem 0;
 }
 
@@ -1682,6 +1864,58 @@ summary {
   stroke-linejoin: round;
   stroke-linecap: round;
   vector-effect: non-scaling-stroke;
+}
+
+.strip .column {
+  position: absolute;
+  width: 5%;
+  transform: translateX(-50%);
+  background: var(--income);
+}
+
+.strip [data-kind="costs"] {
+  --kind: var(--costs);
+}
+
+.strip [data-kind="repayments"] {
+  --kind: var(--repayments);
+}
+
+.strip .column[data-kind="costs"],
+.strip .column[data-kind="repayments"] {
+  background: var(--kind);
+}
+
+/* What is left is a line over the bars, in the color of the text. */
+.strip[data-kind="balance"] polyline {
+  stroke: var(--ink);
+}
+
+.strip[data-kind="balance"] .dot {
+  background: var(--ink);
+}
+
+.strip[data-kind="balance"] .readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  font-weight: 400;
+}
+
+.key::before {
+  content: "";
+  display: inline-block;
+  width: 0.6rem;
+  height: 0.6rem;
+  margin-right: 0.35rem;
+  background: var(--kind, var(--income));
+  border-radius: 2px;
+}
+
+.key[data-kind="left"]::before {
+  height: 2px;
+  vertical-align: middle;
+  background: var(--ink);
 }
 
 .strip .zero {
@@ -1729,8 +1963,8 @@ summary {
   border: 0;
   top: 0;
   bottom: 0;
-  left: 2.75rem;
-  width: calc(100% - 3.25rem);
+  left: 3.5rem;
+  width: calc(100% - 4rem);
   height: 100%;
   margin: 0;
   opacity: 0;
@@ -1739,8 +1973,9 @@ summary {
 
 .ticks {
   position: relative;
+  grid-column: 2;
   height: 1rem;
-  margin: 0 0.5rem 0 2.75rem;
+  margin-right: 0.5rem;
   font: 400 0.75rem/1 var(--mono);
   color: var(--ink-2);
 }
@@ -1748,13 +1983,6 @@ summary {
 .ticks span {
   position: absolute;
   transform: translateX(-50%);
-}
-
-.period {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
 }
 
 .choice {
@@ -1797,9 +2025,12 @@ summary {
   background: var(--income);
 }
 
-.sources[data-kind="costs"] .bar span,
-.sources[data-kind="repayments"] .bar span {
+.sources[data-kind="costs"] .bar span {
   background: var(--costs);
+}
+
+.sources[data-kind="repayments"] .bar span {
+  background: var(--repayments);
 }
 
 .graph {
@@ -1832,33 +2063,58 @@ summary {
   }
 }
 
-/* The note is as wide as the table, and never makes it wider. */
-.overview .hint {
-  width: 0;
-  min-width: 100%;
-}
-
 @media (min-width: 48rem) {
   .now {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .strip .plot {
     height: 10rem;
   }
+
+  /* The bars of all currencies start from one line. */
+  .reasons {
+    table-layout: fixed;
+  }
 }
 
 @media (min-width: 64rem) {
+  .now {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .graphs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .graphs:not(:has(> :nth-child(2))) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .one-month:has(> :nth-child(2)),
   .breakdown {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (min-width: 80rem) {
-  /* The table as wide as its amounts need. The graphs take the rest, at least 20rem. */
-  .overview {
-    grid-template-columns: auto minmax(20rem, 1fr);
-    align-items: stretch;
+/* Costs are the longest list, so they are beside the other two. */
+@media (min-width: 64rem) and (max-width: 99.99rem) {
+  .breakdown:has(> :nth-child(3)) {
+    grid-template-rows: auto 1fr;
+  }
+
+  .breakdown:has(> :nth-child(3)) > :nth-child(2) {
+    grid-area: 1 / 2 / 3 / 3;
+  }
+}
+
+@media (min-width: 100rem) {
+  .overview:has(> :nth-child(2)) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  }
+
+  .breakdown:has(> :nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2163,7 +2419,7 @@ main:has(> .import) {
   margin-left: auto;
 }
 
-/* Investments and interest: long account names wrap in the column that stays in place. */
+/* Wealth by account: long account names wrap in the column that stays in place. */
 .investments {
   min-width: 46rem;
 }

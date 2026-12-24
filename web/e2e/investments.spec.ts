@@ -30,9 +30,9 @@ const STATEMENT = [
   "",
 ].join("\r\n");
 
-/** The texts of the cells of a row of the section, by the name of its account. */
+/** The texts of the cells of a row of the wealth of the year, by the name of its account. */
 async function investment(page: Page, name: string): Promise<string[]> {
-  const row = page.locator(".investments tr", { has: page.getByRole("rowheader", { name }) });
+  const row = page.locator("[aria-labelledby=why-year] .investments tr", { has: page.getByRole("rowheader", { name }) });
   return row.locator("td").allTextContents();
 }
 
@@ -113,17 +113,17 @@ test("value changes by hand and from a statement, on the dashboard", async ({ pa
 
   await test.step("the dashboard shows each amount in its column", async () => {
     await page.goto(`${URL}/?year=2024`);
-    const section = page.getByRole("region", { name: "Investments and interest" });
-    await expect(section).toBeVisible();
+    const section = page.getByRole("region", { name: "Why wealth changed in 2024" });
+    await section.getByText("By account").click();
     expect(await investment(page, "Savings")).toEqual([
-      "€5,000.00",
+      "€0.00",
       "€500.00",
       "€108.20",
       "€40.00",
       "-€1.50",
       "·",
+      "€5,000.00",
       "€5,646.70",
-      "€146.70",
     ]);
     // The transfer to the savings changed the funds. Nothing changed income or costs.
     const board = await send(page, "GET", "/dashboard?year=2024&month=2024-12", null);
@@ -185,17 +185,20 @@ test("the account page and the section fit every screen", async ({ page }) => {
     const shown =
       name === "account"
         ? page.getByRole("region", { name: "Value updates" })
-        : page.getByRole("region", { name: "Investments and interest" });
+        : page.getByRole("region", { name: "Why wealth changed in 2025" });
     await expect(shown).toBeVisible();
-    for (const width of [1440, 1024, 360]) {
+    if (name === "dashboard") {
+      for (const table of await page.getByText("By account").all()) await table.click();
+    }
+    for (const width of [1920, 1440, 1024, 360]) {
       await page.setViewportSize({ width, height: 900 });
       const sideways = await page.evaluate(() => document.documentElement.scrollWidth);
       expect(sideways, `${name} at ${width}`).toBe(width);
       if (name === "dashboard") {
         // The names of the accounts stay in place when the table scrolls.
-        const frame = page.locator(".scroll", { has: page.locator(".investments") });
+        const frame = shown.locator(".scroll");
         await frame.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
-        const header = page.getByRole("rowheader", { name: /^Savings for the renovation/ });
+        const header = shown.getByRole("rowheader", { name: /^Savings for the renovation/ });
         const box = await header.boundingBox();
         expect(box!.x, `the name is visible at ${width}`).toBeGreaterThanOrEqual(0);
         await frame.evaluate((element) => element.scrollTo({ left: 0 }));

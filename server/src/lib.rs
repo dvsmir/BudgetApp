@@ -27,6 +27,7 @@ pub mod text;
 pub mod tls;
 pub mod transactions;
 pub mod transfers;
+pub mod wealth;
 pub mod web;
 
 #[cfg(test)]

@@ -1,26 +1,21 @@
+import { useRef } from "react";
 import { Link, useSearchParams } from "react-router";
-import type {
-  Account,
-  CurrencyYear,
-  Dashboard,
-  InvestmentColumns,
-  Investments,
-  MonthRow,
-  Series,
-} from "../api";
+import type { Account, CurrencyYear, Dashboard, MonthRow, Series } from "../api";
 import { type Lists, nameOf, useDashboard, useLists } from "../data";
 import { currentMonth, formatMonth, shortMonth } from "../dates";
 import {
   CURRENCIES,
   compareAmounts,
   formatShown,
+  formatSigned,
   isNegative,
   isPositive,
   isZero,
   negated,
 } from "../money";
 import { Loading } from "../ui";
-import { FundsGraph } from "./FundsGraph";
+import { MonthFlow, Why } from "./WealthParts";
+import { YearGraphs } from "./YearGraphs";
 
 const COLUMNS = [
   "income",
@@ -36,10 +31,10 @@ const TITLES: Record<Column, string> = {
   income: "Income",
   costs: "Costs",
   repayments: "Repayments",
-  balance: "Balance",
+  balance: "Left",
   transfers: "Transfers",
   opened: "Opened",
-  funds: "Funds",
+  funds: "Available",
 };
 
 /** The year and the chosen month are part of the address, so going back returns to them. */
@@ -48,6 +43,7 @@ export const dashboardAddress = (year: number, detail?: number | null) =>
 
 export function DashboardScreen() {
   const [search, setSearch] = useSearchParams();
+  const monthTitle = useRef<HTMLHeadingElement>(null);
   const current = currentMonth();
   const year = Number(search.get("year")) || Number(current.slice(0, 4));
   const detailNumber = Number(search.get("detail"));
@@ -68,15 +64,42 @@ export function DashboardScreen() {
       </>
     );
   }
-  const { firstYear, lastYear, currencies } = board.data;
-  const choose = (month: number | null) =>
+  const { firstYear, lastYear, currencies, wealth } = board.data;
+  const started = wealth[0]?.months.map((month) => month.started) ?? [];
+  // The current month, or the last one of another year that has started.
+  const atFirst = started.findLastIndex(
+    (isStarted, index) => isStarted && (index === 0 || monthOf(year, index) <= current),
+  );
+  const chosen = detail !== null && started[detail] ? detail : atFirst;
+  const choose = (month: number) =>
     setSearch(dashboardAddress(year, month).slice(2), { replace: true });
-  const started = currencies[0]?.months.map((month) => month.started) ?? [];
-  const chosen = detail !== null && started[detail] ? detail : null;
+  const lead = (month: number) => {
+    choose(month);
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    monthTitle.current?.scrollIntoView({ behavior: still ? "auto" : "smooth" });
+    monthTitle.current?.focus({ preventScroll: true });
+  };
+  const name = chosen < 0 ? "" : formatMonth(monthOf(year, chosen), "name");
+  const breakdown = (month: number | null) => (
+    <div className="breakdown" data-period={month === null ? "year" : "month"}>
+      {(["income", "costs", "repayments"] as const)
+        .filter((which) => which !== "repayments" || currencies.some((c) => c[which].length > 0))
+        .map((which) => (
+          <Sources
+            key={which}
+            which={which}
+            currencies={currencies}
+            lists={lists}
+            chosen={month}
+            period={month === null ? String(year) : name}
+          />
+        ))}
+    </div>
+  );
   return (
     <>
       <Now lists={lists} now={board.data.now} />
-      <div className="months year">
+      <div className="part">
         {year > firstYear ? (
           <Link to={dashboardAddress(year - 1)} className="button" aria-label="Previous year">
             ‹
@@ -87,34 +110,38 @@ export function DashboardScreen() {
         <h1>
           <span className="unseen">Dashboard of</span> {year}
         </h1>
-        {year < lastYear ? (
+        {year < lastYear && (
           <Link to={dashboardAddress(year + 1)} className="button" aria-label="Next year">
             ›
           </Link>
-        ) : (
-          <span />
         )}
       </div>
-      {currencies.length === 0 && board.data.investments.length === 0 && (
+      {wealth.length === 0 || chosen < 0 ? (
         <p className="empty">Nothing was recorded in {year}.</p>
-      )}
-      {currencies.length > 0 && (
-        <div className="overview">
-          <YearTable currencies={currencies} chosen={chosen} onChoose={choose} />
-          <FundsGraph year={year} currencies={currencies} chosen={chosen} current={current} />
-        </div>
-      )}
-      {board.data.investments.length > 0 && (
-        <InvestmentTable year={year} investments={board.data.investments} />
-      )}
-      {currencies.length > 0 && (
+      ) : (
         <>
-          <div className="period">
-            <h2 id="period">By category</h2>
-            <div role="group" aria-labelledby="period" className="choice">
-              <button type="button" aria-pressed={chosen === null} onClick={() => choose(null)}>
-                Year
-              </button>
+          <YearGraphs board={board.data} chosen={chosen} />
+          <div className="overview">
+            <Why
+              id="why-year"
+              wealth={wealth}
+              period={null}
+              name={String(year)}
+              lists={lists}
+              currencies={currencies}
+              open={window.matchMedia?.("(min-width: 100rem)").matches}
+            />
+            {currencies.length > 0 && (
+              <YearTable currencies={currencies} chosen={chosen} onChoose={lead} />
+            )}
+          </div>
+          {currencies.length > 0 && breakdown(null)}
+          <div className="part">
+            <h2 ref={monthTitle} tabIndex={-1}>
+              {name}
+              {monthOf(year, chosen) === current && ", so far"}
+            </h2>
+            <div role="group" aria-label="Month" className="choice">
               {started.map((isStarted, index) => (
                 <button
                   key={index}
@@ -128,36 +155,20 @@ export function DashboardScreen() {
               ))}
             </div>
           </div>
-          <div className="breakdown">
-            <Sources
-              title="Income"
-              which="income"
-              currencies={currencies}
+          <div className="one-month">
+            <Why
+              id="why-month"
+              wealth={wealth}
+              period={chosen}
+              name={name}
               lists={lists}
-              chosen={chosen}
-              period={chosen === null ? String(year) : formatMonth(monthOf(year, chosen), "name")}
-            />
-            <Sources
-              title="Costs"
-              which="costs"
               currencies={currencies}
-              lists={lists}
-              chosen={chosen}
-              period={chosen === null ? String(year) : formatMonth(monthOf(year, chosen), "name")}
             />
-            {currencies.some((c) => c.repayments.length > 0) && (
-              <Sources
-                title="Repayments"
-                which="repayments"
-                currencies={currencies}
-                lists={lists}
-                chosen={chosen}
-                period={
-                  chosen === null ? String(year) : formatMonth(monthOf(year, chosen), "name")
-                }
-              />
+            {currencies.length > 0 && (
+              <MonthFlow currencies={currencies} month={chosen} name={name} lists={lists} />
             )}
           </div>
+          {currencies.length > 0 && breakdown(chosen)}
         </>
       )}
     </>
@@ -169,22 +180,22 @@ const monthOf = (year: number, index: number) =>
 
 const PARTS = [
   {
-    title: "Funds",
+    title: "Available",
     key: "funds",
     empty: "No on-budget account.",
     holds: (a: Account) => a.type === "onBudget" && (!a.archived || !isZero(a.balance)),
-  },
-  {
-    title: "Debts",
-    key: "debts",
-    empty: "No debts.",
-    holds: (a: Account) => a.type === "tracking" && isNegative(a.balance),
   },
   {
     title: "Assets",
     key: "assets",
     empty: "No assets.",
     holds: (a: Account) => a.type === "tracking" && isPositive(a.balance),
+  },
+  {
+    title: "Debts",
+    key: "debts",
+    empty: "No debts.",
+    holds: (a: Account) => a.type === "tracking" && isNegative(a.balance),
   },
 ] as const;
 
@@ -231,6 +242,29 @@ function Now(props: { lists: Lists; now: Dashboard["now"] }) {
           </section>
         );
       })}
+      <section className="panel" aria-labelledby="now-wealth">
+        <h2 id="now-wealth">Wealth now</h2>
+        <p className="sums">
+          {props.now.map(({ currency, wealth }) => (
+            <span key={currency} className="money">
+              {formatShown(wealth, currency)}
+            </span>
+          ))}
+        </p>
+        <dl className="changes">
+          {(["monthChange", "yearChange"] as const).map((key) => (
+            <div key={key}>
+              <dt>{key === "monthChange" ? "This month" : "This year"}</dt>
+              {props.now.map((n) => (
+                <dd key={n.currency} className="money">
+                  {formatSigned(n[key], n.currency)}
+                </dd>
+              ))}
+            </div>
+          ))}
+        </dl>
+        <p className="hint">Available money and assets, minus debts.</p>
+      </section>
     </div>
   );
 }
@@ -247,8 +281,8 @@ function Cell(props: { amount: string; currency: CurrencyYear["currency"]; colum
 
 function YearTable(props: {
   currencies: CurrencyYear[];
-  chosen: number | null;
-  onChoose: (month: number | null) => void;
+  chosen: number;
+  onChoose: (month: number) => void;
 }) {
   const { currencies } = props;
   // Repayments and opened accounts only have a column in years that have them.
@@ -271,7 +305,7 @@ function YearTable(props: {
   );
   return (
     <section className="panel" aria-labelledby="year-table">
-      <h2 id="year-table">Month by month</h2>
+      <h2 id="year-table">Cash flow by month</h2>
       <div className="scroll">
         <table className="year-table">
           <thead>
@@ -316,7 +350,7 @@ function YearTable(props: {
                         type="button"
                         className="bare"
                         aria-pressed={chosen}
-                        onClick={() => props.onChoose(chosen ? null : index)}
+                        onClick={() => props.onChoose(index)}
                       >
                         {formatMonth(month.month, "name")}
                       </button>
@@ -344,79 +378,11 @@ function YearTable(props: {
       </div>
       <p className="hint">
         {repayments
-          ? "Balance is income without costs and repayments: what is left of the month. Repayments are what you paid to accounts with regular repayments. "
-          : "Balance is income without costs. "}
+          ? "Left is income without costs and repayments. Repayments are what you paid to accounts with regular repayments. "
+          : "Left is income without costs. "}
         Transfers are neither income nor costs. The column shows what {repayments && "the other "}
-        {repayments ? "transfers" : "they"} changed the funds by: money moved to or from debts and
-        assets, and money exchanged into another currency.
-      </p>
-    </section>
-  );
-}
-
-const INVESTMENT_COLUMNS = [
-  ["start", "Start"],
-  ["transfers", "In/out"],
-  ["interest", "Interest"],
-  ["dividend", "Dividends"],
-  ["costs", "Costs"],
-  ["market", "Market change"],
-  ["end", "End"],
-  ["result", "Result"],
-] as const;
-
-/** Tracking accounts in the whole year, per currency, whatever month is chosen for the lists. */
-function InvestmentTable(props: { year: number; investments: Investments[] }) {
-  const cells = (row: InvestmentColumns, currency: Investments["currency"]) =>
-    INVESTMENT_COLUMNS.map(([key]) => (
-      <td key={key}>
-        {isZero(row[key]) && key !== "start" && key !== "end" ? (
-          <span className="money nil">·</span>
-        ) : (
-          <span className="money">{formatShown(row[key], currency)}</span>
-        )}
-      </td>
-    ));
-  return (
-    <section className="panel" aria-labelledby="investments">
-      <h2 id="investments">Investments and interest</h2>
-      <div className="scroll">
-        <table className="investments">
-          <thead>
-            <tr>
-              <th scope="col">
-                <span className="unseen">Account</span>
-              </th>
-              {INVESTMENT_COLUMNS.map(([key, title]) => (
-                <th key={key} scope="col">
-                  {title}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          {props.investments.map((section) => (
-            <tbody key={section.currency} aria-label={section.currency}>
-              {section.rows.map((row) => (
-                <tr key={row.accountId}>
-                  <th scope="row">
-                    <Link to={`/accounts/${row.accountId}`}>{row.name}</Link>
-                    {row.archived && <span className="later"> (archived)</span>}
-                  </th>
-                  {cells(row, section.currency)}
-                </tr>
-              ))}
-              <tr className="total">
-                <th scope="row">Total {section.currency}</th>
-                {cells(section.total, section.currency)}
-              </tr>
-            </tbody>
-          ))}
-        </table>
-      </div>
-      <p className="hint">
-        The tracking accounts in {props.year}. End is Start with In/out and Result, and Result is
-        interest, dividends, costs and market changes together. None of it counts as income or
-        costs above.
+        {repayments ? "transfers" : "they"} changed the available money by: money moved to savings
+        and investments, borrowed or paid back, and exchanged into another currency.
       </p>
     </section>
   );
@@ -424,33 +390,36 @@ function InvestmentTable(props: { year: number; investments: Investments[] }) {
 
 /** Income or costs by category, or repayments by account, per currency, for the year or one month. */
 function Sources(props: {
-  title: string;
   which: "income" | "costs" | "repayments";
   currencies: CurrencyYear[];
   lists: Lists;
   chosen: number | null;
   period: string;
 }) {
-  const { chosen } = props;
+  const { chosen, which } = props;
+  const title = { income: "Income", costs: "Costs", repayments: "Repayments" }[which];
+  const id = `sources-${chosen === null ? "year" : "month"}-${which}`;
   const amountOf = (series: Series) => (chosen === null ? series.total : series.months[chosen]!);
-  const shown = props.currencies.filter((c) => c[props.which].length > 0);
+  const shown = props.currencies.filter((c) => c[which].length > 0);
   return (
-    <section className="panel" aria-labelledby={`sources-${props.which}`}>
-      <h2 id={`sources-${props.which}`}>{props.title}</h2>
+    <section className="panel" aria-labelledby={id}>
+      <h2 id={id}>
+        {title} <span className="unseen">in {props.period}</span>
+      </h2>
       {shown.length === 0 && (
         <p className="empty">
-          No {props.title.toLowerCase()} in {props.period}.
+          No {title.toLowerCase()} in {props.period}.
         </p>
       )}
       {shown.map((year) => {
         const sources =
-          props.which === "repayments"
+          which === "repayments"
             ? year.repayments.map((s) => ({
                 ...s,
                 id: s.accountId,
                 name: nameOf(props.lists.accounts, s.accountId),
               }))
-            : year[props.which].map((s) => ({
+            : year[which].map((s) => ({
                 ...s,
                 id: s.categoryId,
                 name: nameOf(props.lists.categories, s.categoryId),
@@ -463,9 +432,9 @@ function Sources(props: {
           });
         }
         const largest = Math.max(0, ...sources.map((s) => Number(amountOf(s))));
-        const sum = year[`${props.which}Sum`];
+        const sum = year[`${which}Sum`];
         return (
-          <table key={year.currency} className="sources" data-kind={props.which}>
+          <table key={year.currency} className="sources" data-kind={which}>
             <thead>
               <tr>
                 <th scope="col">{year.currency}</th>

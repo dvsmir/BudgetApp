@@ -122,7 +122,9 @@ test("a percentage of a mortgage splits its payments, also those of a statement"
     await look(page, "saved");
 
     await page.goto(`${URL}/?year=2025`);
-    const row = page.locator(".investments tr", {
+    const why = page.getByRole("region", { name: "Why wealth changed in 2025" });
+    await why.getByText("By account").click();
+    const row = why.locator(".investments tr", {
       has: page.getByRole("rowheader", { name: "Mortgage" }),
     });
     await expect(row).toContainText("€600.00");
