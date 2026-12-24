@@ -509,6 +509,8 @@ test("on a phone only the tables scroll", async ({ page }) => {
     expect(await tables.evaluateAll((all) => all.map((t) => (t as HTMLDetailsElement).open))).toEqual(
       [width >= 1600, false],
     );
+    // Three currencies under each other: the wealth, and its changes in the month and the year.
+    expect(new Set(await top("[aria-labelledby=now-wealth] .money")).size).toBe(9);
     // The graphs are beside each other when there is room.
     expect(new Set(await top(".graph")).size, `graphs at ${width}`).toBe(width < 1024 ? 3 : 1);
     expect(new Set(await top(".now > section")).size).toBe(width < 768 ? 4 : 1);

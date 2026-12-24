@@ -1497,10 +1497,9 @@ summary {
   align-items: start;
 }
 
+/* Each currency has its own line. */
 .now .sums {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 1.25rem;
+  display: grid;
   font: 500 1.25rem/1.4 var(--mono);
 }
 
@@ -1520,19 +1519,19 @@ main:has(> .now) {
 }
 
 .now .changes div {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 0 1rem;
 }
 
 .now .changes dt {
-  margin-right: auto;
   color: var(--ink-2);
 }
 
 .now .changes dd {
+  grid-column: 2;
   margin: 0;
+  text-align: right;
   font-size: 0.8125rem;
 }
 
