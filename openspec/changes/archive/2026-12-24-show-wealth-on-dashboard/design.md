@@ -118,6 +118,8 @@ For the whole page, a month has started when it is not after the current one, or
 
 ### 9. Arrangement
 
+In the parts of now, each currency has its own line at every width, also when there is room beside it.
+
 The order is the same at every width: now, year (graphs, why wealth changed, cash flow by month, lists), month (why wealth changed, cash flow, lists).
 
 | Width | Arrangement |

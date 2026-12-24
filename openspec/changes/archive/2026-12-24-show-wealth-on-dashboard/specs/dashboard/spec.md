@@ -8,7 +8,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: What there is now
-The dashboard SHALL show the current balances in three parts, whatever year is viewed: funds, shown as available, are all on-budget accounts, debts are tracking accounts below zero, and assets are tracking accounts above zero. Each part SHALL list its accounts and show one total per currency. Archived accounts are listed only while their balance is not zero.
+The dashboard SHALL show the current balances in three parts, whatever year is viewed: funds, shown as available, are all on-budget accounts, debts are tracking accounts below zero, and assets are tracking accounts above zero. Each part SHALL list its accounts and show one total per currency, each on its own line. Archived accounts are listed only while their balance is not zero.
 
 #### Scenario: Three parts
 - **WHEN** the household has 12000.00 EUR in two on-budget accounts, a mortgage of -120000.00 EUR and a house of 215000.00 EUR
@@ -16,7 +16,7 @@ The dashboard SHALL show the current balances in three parts, whatever year is v
 
 #### Scenario: Assets in two currencies
 - **WHEN** there are assets of 18500.00 EUR and 4500000.00 RUB
-- **THEN** both totals are shown, and nothing is converted
+- **THEN** both totals are shown, the one in RUB below the one in EUR, and nothing is converted
 
 #### Scenario: Debt is paid off
 - **WHEN** the balance of a tracking account reaches zero
@@ -153,7 +153,11 @@ When the viewed year has repayments, the dashboard SHALL list them by account, p
 ## ADDED Requirements
 
 ### Requirement: Wealth now
-Beside funds, debts and assets, the dashboard SHALL show the wealth now per currency: the funds and assets minus what is owed. It SHALL also show how much wealth changed in the current month and in the current year, whatever year is viewed.
+Beside funds, debts and assets, the dashboard SHALL show the wealth now per currency: the funds and assets minus what is owed. It SHALL also show how much wealth changed in the current month and in the current year, whatever year is viewed. The wealth and each change SHALL have one line per currency.
+
+#### Scenario: Two currencies in the wealth
+- **WHEN** the household has wealth of 107000.00 EUR and 59000.00 RUB
+- **THEN** the two amounts are below each other, and so are their changes in the month and in the year
 
 #### Scenario: A house with a mortgage
 - **WHEN** the household has funds of 12000.00 EUR, a mortgage of -120000.00 EUR and a house of 215000.00 EUR
