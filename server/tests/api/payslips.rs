@@ -441,6 +441,33 @@ async fn retroactive_amounts_are_lines_of_their_own() {
 }
 
 #[tokio::test]
+async fn the_sum_of_retroactive_amounts_is_not_counted_twice() {
+    let app = setup().await.app;
+    // January is corrected by 300.00 of salary and 120.00 of tax. Their net is also a payment.
+    let mut slip = march();
+    slip.payments
+        .insert(0, ("Net res retroactive", ["180,00", "", "", "", ""]));
+    slip.payments[1].1[4] = "300,00";
+    slip.deductions[0].1[4] = "120,00";
+    slip.totals = [["6280,00", "540,00"], ["2220,00", "360,00"]];
+    slip.paid = "4060,00";
+    let shown = lines(&read(&app, &slip).await);
+    assert!(shown.contains(&"Salary (retroactive) 300.00 + pay".to_owned()));
+    assert!(shown.contains(&"Wage tax (retroactive) 120.00 - tax".to_owned()));
+    assert!(!shown.iter().any(|line| line.starts_with("Net res")));
+
+    // The row has another amount than the corrections, so nothing is left out.
+    slip.payments[0].1[0] = "170,00";
+    slip.totals[0][0] = "6270,00";
+    slip.paid = "4050,00";
+    let message = refused(&app, &slip.pdf()).await;
+    assert!(
+        message.contains("4230.00") && message.contains("4050.00"),
+        "{message}"
+    );
+}
+
+#[tokio::test]
 async fn a_payslip_must_add_up() {
     let app = App::new().await;
     let change = |change: fn(&mut Slip)| {

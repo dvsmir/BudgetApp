@@ -30,6 +30,9 @@ const RETROACTIVE: usize = 98;
 /// Taxable by table, taxable at the special rate, and the year to date.
 const OTHERS: [usize; 3] = [65, 76, 87];
 
+/// A payment that repeats what all retroactive amounts together are, so that this period has it too.
+const RETROACTIVE_NET: &str = "net res retroactive";
+
 const WRONG_LAYOUT: &str = "The layout of this payslip is not supported.";
 
 /// The row below the heading "period description": the customer, employee, period, a letter or
@@ -91,13 +94,19 @@ pub fn read(rows: &[String]) -> Option<Result<Payslip, String>> {
 /// Reads the payments and deductions, and compares them with every total on the payslip.
 fn lines(table: &[String]) -> Result<Vec<SlipLine>, String> {
     let mut rows = table.iter();
-    let mut found = vec![];
+    let mut found: Vec<SlipLine> = vec![];
+    let mut retroactive = Amount::ZERO;
     for (total, deduction) in [("payments", false), ("deductions", true)] {
         let mut sums = [Amount::ZERO; 2];
         loop {
             let row = Row::parse(rows.next().ok_or(WRONG_LAYOUT)?)?;
             if row.description == total {
                 compare(total, sums, &row)?;
+                retroactive = retroactive.plus(if deduction {
+                    sums[1].negated()
+                } else {
+                    sums[1]
+                });
                 break;
             }
             for (sum, (amount, mark)) in sums
@@ -119,6 +128,14 @@ fn lines(table: &[String]) -> Result<Vec<SlipLine>, String> {
             }
         }
     }
+    // The retroactive amounts are lines already. Any other amount in this row is left to the
+    // comparison with what was paid.
+    found.retain(|line| {
+        let repeats = line.description.to_lowercase() == RETROACTIVE_NET
+            && !line.deduction
+            && line.amount == retroactive;
+        !repeats
+    });
     // Everything until the net amount only informs, such as worked days and taxable wages.
     if !rows.any(|row| Row::parse(row).is_ok_and(|r| r.description == "net")) {
         return Err(WRONG_LAYOUT.into());

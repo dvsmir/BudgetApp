@@ -52,7 +52,7 @@ Give each source its own category. For example, if one payment service pays you 
 
 A payslip can be saved before the salary is in the app. It is then listed under "Not counted yet". When the salary has arrived, open it there and save it with the income.
 
-Amounts for earlier months, which a payslip has in its column "retroactive", are lines of their own.
+Amounts for earlier months, which a payslip has in its column "retroactive", are lines of their own. Their total, "Net res retroactive", is left out, because it would count them twice.
 
 Only the employer, the period, the date and the lines are kept, and a code that recognizes the same payslip. The file, the address, the date of birth, the citizen service number and the bank account number are neither saved nor logged.
 
