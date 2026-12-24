@@ -14,6 +14,8 @@ mod imports;
 mod interest;
 mod keywords;
 mod mt940;
+mod pay;
+mod payslips;
 mod random;
 mod search;
 mod summary;

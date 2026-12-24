@@ -43,10 +43,13 @@ async fn main() -> Result<()> {
 }
 
 async fn serve() -> Result<()> {
-    tracing_subscriber::fmt()
+    let log = tracing_subscriber::fmt()
         .with_target(false)
         .with_ansi(std::io::stdout().is_terminal())
-        .init();
+        .finish();
+    // Not `init`, which also collects the messages of libraries that use the crate `log`. Those
+    // that read a PDF put parts of the file in them.
+    tracing::subscriber::set_global_default(log)?;
     let config = Config::from_env()?;
     let tls = tls::server_config(&config, OffsetDateTime::now_utc())?;
     let db = Db::open(&config.data_dir).await?;

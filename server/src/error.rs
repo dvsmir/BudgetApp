@@ -33,6 +33,8 @@ pub enum ApiError {
     /// The change is based on an outdated copy.
     VersionConflict,
     NameTaken,
+    /// The payslip was saved before.
+    AlreadySaved,
     /// The record is used and can only be archived.
     InUse(&'static str),
     /// The category still has money in the budget, or is overspent.
@@ -103,6 +105,11 @@ impl IntoResponse for ApiError {
                     "This name is already taken.".into(),
                 )
             }
+            Self::AlreadySaved => (
+                StatusCode::CONFLICT,
+                "already_saved",
+                "This payslip is already saved.".into(),
+            ),
             Self::InUse(what) => (
                 StatusCode::CONFLICT,
                 "in_use",

@@ -11,8 +11,8 @@ use utoipa_axum::routes;
 use crate::db::Db;
 use crate::error::{ApiError, ErrorBody};
 use crate::{
-    accounts, auth, budget, categories, category_groups, configuration, dashboard, entries, import,
-    summary, tags, transactions, transfers,
+    accounts, auth, budget, categories, category_groups, configuration, dashboard, deductions,
+    entries, import, pay, payslip, summary, tags, transactions, transfers,
 };
 
 const ROOT: &str = "/api/v1";
@@ -92,6 +92,15 @@ fn protected() -> OpenApiRouter<Db> {
         .routes(routes!(budget::move_money))
         .routes(routes!(budget::copy_previous_month))
         .routes(routes!(dashboard::get_dashboard))
+        .routes(routes!(deductions::get_deductions))
+        .routes(routes!(pay::add_pay_details))
+        .routes(routes!(pay::list_candidates))
+        .routes(routes!(pay::list_payers))
+        .routes(routes!(
+            pay::get_pay_details,
+            pay::change_pay_details,
+            pay::delete_pay_details
+        ))
         .routes(routes!(import::list_imports))
         .routes(routes!(import::delete_import))
         .merge(files())
@@ -102,6 +111,7 @@ fn files() -> OpenApiRouter<Db> {
     OpenApiRouter::new()
         .routes(routes!(import::check_file))
         .routes(routes!(import::add_import))
+        .routes(routes!(payslip::read_payslip))
         .layer(DefaultBodyLimit::max(import::MAX_BODY))
 }
 

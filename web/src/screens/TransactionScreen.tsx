@@ -155,6 +155,7 @@ function MixedTransaction({ entry, onReload }: { entry: Entry; onReload: () => v
         This transaction of {formatMoney(entry.amount, entry.currency)} has lines of different
         types, so it cannot be changed on this screen.
       </p>
+      <PayLink entry={entry} />
       <ErrorNote error={remove.error} onReload={onReload} />
       <ConfirmButton
         label="Delete"
@@ -162,6 +163,22 @@ function MixedTransaction({ entry, onReload }: { entry: Entry; onReload: () => v
         onConfirm={() => remove.mutate(undefined)}
       />
     </>
+  );
+}
+
+/** Leads from income to what it was before taxes and other deductions. */
+function PayLink({ entry }: { entry: Entry }) {
+  if (!entry.lines.some((line) => line.type === "income")) {
+    return null;
+  }
+  return (
+    <p>
+      {entry.payDetailsId == null ? (
+        <Link to={`/deductions/new?transaction=${entry.id}`}>Add gross pay and deductions</Link>
+      ) : (
+        <Link to={`/deductions/${entry.payDetailsId}`}>Gross pay and deductions</Link>
+      )}
+    </p>
   );
 }
 
@@ -451,6 +468,7 @@ function TransactionForm(props: {
         )}
       </Field>
 
+      {entry && <PayLink entry={entry} />}
       <ErrorNote error={save.error ?? remove.error} onReload={onReload} />
       <div className="actions">
         <button type="submit" className="primary" disabled={!ready || save.isPending}>

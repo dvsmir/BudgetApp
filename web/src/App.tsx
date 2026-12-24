@@ -16,7 +16,9 @@ import { AccountScreen } from "./screens/AccountScreen";
 import { BudgetScreen } from "./screens/BudgetScreen";
 import { DashboardScreen } from "./screens/DashboardScreen";
 import { ImportScreen } from "./screens/ImportScreen";
+import { DeductionsScreen } from "./screens/DeductionsScreen";
 import { LoginScreen } from "./screens/LoginScreen";
+import { NewPayScreen, PayScreen } from "./screens/PayScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { NewTransactionScreen, TransactionScreen } from "./screens/TransactionScreen";
 import { TransactionsScreen } from "./screens/TransactionsScreen";
@@ -27,6 +29,7 @@ const PLACES = [
   ["/", "Dashboard"],
   ["/budget", "Budget"],
   ["/transactions", "Transactions"],
+  ["/deductions", "Deductions"],
   ["/settings", "Settings"],
 ] as const;
 
@@ -50,6 +53,9 @@ function Pages() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/entries" element={<MovedTo path="/transactions" />} />
+          <Route path="/deductions" element={<DeductionsScreen />} />
+          <Route path="/deductions/new" element={<NewPayScreen />} />
+          <Route path="/deductions/:id" element={<PayScreen />} />
           <Route path="/budget" element={<BudgetScreen />} />
           {/* The list stays the same while the forms beside it change. */}
           <Route element={<TransactionsScreen />}>

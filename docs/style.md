@@ -40,8 +40,8 @@ background it is used on. Add a line there when a text gets a new background.
 | From 768px | The Settings page has on-budget beside tracking accounts, and expenses beside income. Its sections are always under each other, with links to them at the top |
 | From 1024px | A form is beside its list, and assigned amounts are typed in the table. `useWide()` in `web/src/ui.tsx` uses the same width |
 
-Pages are at most 1240px wide. Two are wider: the check of an import has no limit, and the dashboard goes
-up to 2400px:
+Pages are at most 1240px wide. Three are wider: the check of an import has no limit, and the dashboard and the
+Deductions page go up to 2400px:
 
 | Width | Dashboard |
 | --- | --- |

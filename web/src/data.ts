@@ -176,3 +176,11 @@ export function useDashboard(year: number, month: string) {
     placeholderData: keepPreviousData,
   });
 }
+
+/** Everyone with pay details, with the lines of the latest ones. */
+export function usePayers() {
+  return useQuery({
+    queryKey: ["payers"],
+    queryFn: () => call(client.GET("/api/v1/pay-details/payers")),
+  });
+}

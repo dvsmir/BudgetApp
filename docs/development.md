@@ -170,4 +170,51 @@ A balance of an account that can be a tracking account is always a sum of `ledge
 tables. The check of a file has rows that are not saved yet, so `server/src/interest.rs` does the same
 calculation for them. A migration that changes a table of the views has to drop and create them again.
 
+## Gross pay
+
+Pay details (`server/src/pay.rs`) say what a payment was before taxes and other deductions. They are
+beside the ledger and explain income that is in it, so they change neither the dashboard nor the
+budget:
+
+| Table | Content |
+| --- | --- |
+| `pay_details` | Who paid, when, in which currency, and for a payslip the `reference` that recognizes it |
+| `pay_lines` | Descriptions and amounts. The groups pay and allowance are the gross amount, and the others are deductions |
+| `pay_transactions` | The income with which the net amount arrived. A transaction belongs to at most one |
+
+The ledger does not know about them. A connected transaction can be changed or deleted at any time,
+so the state is calculated each time and never saved:
+
+| State | Rule |
+| --- | --- |
+| Waiting | No connected transaction |
+| Matching | All connected transactions have income in the currency, in one month, and together the net amount |
+| Not matching | Anything else |
+
+The Deductions page (`server/src/deductions.rs`) covers only payments of which something is deducted.
+These are the income connected to pay details, and all other income with the same payee, category and
+currency. Each category in a currency is a source with its own table. Matching pay details count in
+the month in which the money arrived. So, for each source and month:
+
+- gross − taxes − pension − commissions − other deductions = net
+- net + payments without details = arrived
+
+The breakdown has the same amounts by group and description. `kind` in `pay.rs` decides which
+descriptions are the same row. The randomised test checks all of this too.
+
+### Payslips
+
+A payslip is read in `server/src/payslip/`, and only what is needed goes on. The file has personal
+data, so nothing of it may be saved or logged. For this reason the service does not collect messages
+of libraries that use the crate `log`, and does not print a panic of the library that reads the PDF.
+
+To support another layout:
+
+1. Look at its rows, which `rows` in `text.rs` makes from the PDF. The library does not know the widths
+   of every font, so rows keep their spaces, and columns are better counted in characters than measured.
+2. Add a file next to `fixed.rs` with a function `read`. It returns `None` for any other layout. For its
+   own it returns a `Payslip`, or a message for the user when the lines do not add up to the totals.
+3. Add the function to `LAYOUTS` in `mod.rs`, and its descriptions to `usual_group`.
+4. Add a made-up payslip to `server/tests/api/payslips.rs`. Never use a real one.
+
 The colours, fonts and shapes are described in [style](style.md).

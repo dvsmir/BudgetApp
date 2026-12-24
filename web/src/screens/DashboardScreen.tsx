@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { Link, useSearchParams } from "react-router";
 import type { Account, CurrencyYear, Dashboard, MonthRow, Series } from "../api";
 import { type Lists, nameOf, useDashboard, useLists } from "../data";
@@ -13,6 +13,7 @@ import {
   isZero,
   negated,
 } from "../money";
+import { deductionsAddress } from "../pay";
 import { Loading } from "../ui";
 import { MonthFlow, Why } from "./WealthParts";
 import { YearGraphs } from "./YearGraphs";
@@ -92,6 +93,12 @@ export function DashboardScreen() {
             lists={lists}
             chosen={month}
             period={month === null ? String(year) : name}
+            more={
+              month === null &&
+              which === "income" && (
+                <Link to={deductionsAddress(year)}>Before taxes and deductions</Link>
+              )
+            }
           />
         ))}
     </div>
@@ -395,6 +402,8 @@ function Sources(props: {
   lists: Lists;
   chosen: number | null;
   period: string;
+  /** A link below the lists. */
+  more?: ReactNode;
 }) {
   const { chosen, which } = props;
   const title = { income: "Income", costs: "Costs", repayments: "Repayments" }[which];
@@ -487,6 +496,7 @@ function Sources(props: {
           </table>
         );
       })}
+      {shown.length > 0 && props.more}
     </section>
   );
 }

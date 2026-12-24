@@ -67,6 +67,16 @@ struct Model {
     /// On-budget opening balances by currency.
     opened: [i64; 3],
     assigned: HashMap<Place, i64>,
+    pays: Vec<Pay>,
+}
+
+/// Pay details as they were saved. Their transactions change or disappear later.
+struct Pay {
+    id: i64,
+    currency: usize,
+    gross: i64,
+    net: i64,
+    transactions: Vec<i64>,
 }
 
 /// A test for each seed, so that they run at the same time.
@@ -92,6 +102,7 @@ async fn run(seed: u64) {
         numbers: vec![],
         opened: [0; 3],
         assigned: HashMap::new(),
+        pays: vec![],
     };
     for (index, currency) in CURRENCIES.into_iter().enumerate() {
         for kind in ["onBudget", "onBudget", "tracking"] {
@@ -133,7 +144,8 @@ async fn run(seed: u64) {
     m.app.ok("PUT", "/budget/first-month", start).await;
 
     for step in 0..200 {
-        match m.random.random_range(0..21) {
+        match m.random.random_range(0..24) {
+            21..=23 => m.pay().await,
             20 => m.change_percentages().await,
             0..=1 => m.delete().await,
             14..=15 => m.import(step).await,
@@ -729,6 +741,175 @@ impl Model {
             .sum()
     }
 
+    /// Explains one or two transactions of a month with pay details, or deletes such details. This
+    /// must change neither the dashboard nor the budget.
+    async fn pay(&mut self) {
+        let currency = self.random.random_range(0..3);
+        let code = CURRENCIES[currency];
+        let app = &self.app;
+        let around = async || {
+            (
+                app.get("/dashboard?year=2026&month=2026-12").await,
+                view(app, &month(12), code).await,
+            )
+        };
+        let before = around().await;
+        if !self.pays.is_empty() && self.random.random_range(0..4) == 0 {
+            let index = self.random.random_range(0..self.pays.len());
+            let pay = self.pays.remove(index);
+            let path = format!("/pay-details/{}?version=1", pay.id);
+            app.ok("DELETE", &path, Value::Null).await;
+        } else {
+            let date = format!("2026-{:02}-15", self.random.random_range(1..=12));
+            let path = format!("/pay-details/candidates?currency={code}&date={date}");
+            let found = app.get(&path).await;
+            let found = found.as_array().unwrap();
+            let chosen: Vec<&Value> = found
+                .iter()
+                .filter(|c| c["date"].as_str().unwrap()[..7] == date[..7])
+                .take(self.random.random_range(1..=2))
+                .collect();
+            if chosen.is_empty() {
+                return;
+            }
+            let net: i64 = chosen.iter().map(|c| minor(&c["amount"])).sum();
+            let deducted = ["tax", "pension", "commission", "other"]
+                .map(|group| (group, self.random.random_range(1..50_000)));
+            let gross = net + deducted.iter().map(|d| d.1).sum::<i64>();
+            let mut lines = vec![json!({
+                "description": "Pay", "group": "pay", "amount": text(gross + 700),
+            })];
+            lines.push(json!({
+                "description": "Correction", "group": "allowance", "amount": "-7.00",
+            }));
+            lines.extend(deducted.iter().map(
+                |(group, amount)| json!({ "description": group, "group": group, "amount": text(*amount) }),
+            ));
+            let transactions: Vec<i64> = chosen.into_iter().map(id).collect();
+            let payer = ["Works", "Studio"][self.random.random_range(0..2)];
+            let body = json!({
+                "payer": payer, "date": date, "currency": code, "lines": lines,
+                "transactionIds": transactions,
+            });
+            let saved = app.post("/pay-details", body).await;
+            assert_eq!(saved["state"], "matching");
+            self.pays.push(Pay {
+                id: id(&saved),
+                currency,
+                gross,
+                net,
+                transactions,
+            });
+        }
+        assert_eq!(around().await, before);
+        self.compare_income().await;
+    }
+
+    /// Checks that the Deductions page adds up to the dashboard, and counts exactly the pay details
+    /// that still equal their transactions.
+    async fn compare_income(&self) {
+        let year = self.app.get("/deductions?year=2026&month=2026-12").await;
+        let board = self.app.get("/dashboard?year=2026&month=2026-12").await;
+        let shown = year["sources"].as_array().unwrap();
+        // Income of which nothing is deducted is not on the page.
+        for of_dashboard in board["currencies"].as_array().unwrap() {
+            let code = &of_dashboard["currency"];
+            let sources = || shown.iter().filter(|s| s["currency"] == *code);
+            for month in 0..12 {
+                let arrived = sources().map(|s| minor(&s["months"][month]["arrived"]));
+                let income = minor(&of_dashboard["months"][month]["income"]);
+                assert!(arrived.sum::<i64>() <= income);
+            }
+        }
+        for found in shown {
+            let months = found["months"].as_array().unwrap();
+            for row in months.iter().chain([&found["total"]]) {
+                let get = |column: &str| minor(&row[column]);
+                let deducted = get("tax") + get("pension") + get("commission") + get("other");
+                assert_eq!(get("gross") - deducted, get("net"));
+                assert_eq!(get("net") + get("withoutDetails"), get("arrived"));
+                assert!(get("withoutDetails") >= 0);
+                assert_eq!(get("pay") + get("allowance"), get("gross"));
+                assert_eq!(get("deducted"), deducted);
+            }
+            let missing = found["missing"].as_array().unwrap();
+            let missing: i64 = missing.iter().map(|m| minor(&m["amount"])).sum();
+            assert_eq!(missing, minor(&found["total"]["withoutDetails"]));
+            // The rows of each group are its column in every month and in the year.
+            let rows = found["breakdown"].as_array().unwrap();
+            for (group, column) in [
+                (json!("pay"), "pay"),
+                (json!("allowance"), "allowance"),
+                (json!("tax"), "tax"),
+                (json!("pension"), "pension"),
+                (json!("commission"), "commission"),
+                (json!("other"), "other"),
+            ] {
+                let rows: Vec<_> = rows.iter().filter(|r| r["group"] == group).collect();
+                for month in 0..12 {
+                    let sum: i64 = rows.iter().map(|r| minor(&r["months"][month])).sum();
+                    assert_eq!(sum, minor(&found["months"][month][column]), "{column}");
+                }
+                let sum: i64 = rows.iter().map(|r| minor(&r["total"])).sum();
+                assert_eq!(sum, minor(&found["total"][column]), "{column}");
+            }
+        }
+
+        // Each entry again, from its transactions as they are now.
+        let mut counted = [(0, 0); 3];
+        let mut open = vec![];
+        for pay in &self.pays {
+            let mut income = vec![];
+            for transaction in &pay.transactions {
+                let path = format!("/transactions/{transaction}");
+                let reply = self.app.call("GET", &path, Value::Null).await;
+                if reply.status == 404 {
+                    continue;
+                }
+                let entry = reply.body;
+                let lines = entry["lines"].as_array().unwrap();
+                let amounts = lines.iter().filter(|l| l["type"] == "income");
+                let amount: i64 = amounts.map(|l| minor(&l["amount"])).sum();
+                let month = entry["date"].as_str().unwrap()[..7].to_owned();
+                income.push((entry["currency"].clone(), month, amount));
+            }
+            let matches = !income.is_empty()
+                && income
+                    .iter()
+                    .all(|i| i.0 == CURRENCIES[pay.currency] && i.1 == income[0].1 && i.2 > 0)
+                && income.iter().map(|i| i.2).sum::<i64>() == pay.net;
+            if matches {
+                counted[pay.currency].0 += pay.gross;
+                counted[pay.currency].1 += pay.net;
+            } else {
+                let state = if income.is_empty() {
+                    "waiting"
+                } else {
+                    "notMatching"
+                };
+                open.push((pay.id, state.to_owned()));
+            }
+        }
+        for (currency, (gross, net)) in counted.into_iter().enumerate() {
+            let sources = || {
+                shown
+                    .iter()
+                    .filter(|s| s["currency"] == CURRENCIES[currency])
+            };
+            let get = |column: &str| -> i64 { sources().map(|s| minor(&s["total"][column])).sum() };
+            assert_eq!((get("gross"), get("net")), (gross, net));
+        }
+        let mut listed: Vec<(i64, String)> = year["open"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| (id(o), o["state"].as_str().unwrap().to_owned()))
+            .collect();
+        listed.sort();
+        open.sort();
+        assert_eq!(listed, open);
+    }
+
     /// Replaces an earlier record of the same kind in one of three cases, or adds a new one.
     async fn save(&mut self, kind: &str, body: Value, effect: Effect) {
         let replace = self.random.random_range(0..3) == 0;
@@ -778,6 +959,7 @@ impl Model {
         assert_eq!(self.app.totals("").await, expected);
 
         self.compare_dashboard().await;
+        self.compare_income().await;
         self.compare_wealth().await;
         for (currency, code) in CURRENCIES.into_iter().enumerate() {
             for viewed in [FIRST, 9, 12] {

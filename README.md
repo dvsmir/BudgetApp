@@ -19,6 +19,9 @@ converted. Every total, budget and graph is shown per currency.
 - **Dashboard.** One page in each currency: what you have, owe and are worth now, then the year and one
   month with the same parts: why your wealth changed, the cash flow, and income and costs by category.
   Graphs show wealth, balance and available money.
+- **Deductions.** Payslips are read from their PDF files, and commissions are entered by
+  hand. The Deductions page shows each kind of pay, tax and commission before the money arrived, as
+  [docs/deductions.md](docs/deductions.md) describes. The files are read at home and not kept.
 - **CSV import.** History from bank exports and spreadsheets comes in through one CSV format of the
   app's own, described in [docs/import.md](docs/import.md). That description is written so that it
   can be given to an AI together with an export. The whole file is checked before anything is saved,
@@ -57,6 +60,7 @@ settings, how to install the certificate, backups and upgrades.
 | [docs/operations.md](docs/operations.md) | Running the app: start, settings, users, certificate, backups, upgrade |
 | [docs/development.md](docs/development.md) | Building and testing, and how the dashboard is calculated |
 | [docs/import.md](docs/import.md) | The CSV format for imports, and MT940 from ABN AMRO |
+| [docs/deductions.md](docs/deductions.md) | Gross pay: payslips, commissions and the Deductions page |
 | [docs/configuration.md](docs/configuration.md) | The configuration file: categories, groups, accounts and keywords |
 | [docs/style.md](docs/style.md) | Colors, fonts and components |
 | [openspec/specs/](openspec/specs/) | What the app does, as requirements with scenarios |

@@ -107,6 +107,7 @@ pub enum Table {
     Tags,
     Transactions,
     Transfers,
+    PayDetails,
 }
 
 /// Confirms that a change is based on the current version of a record, and counts the version up.
@@ -141,6 +142,10 @@ pub async fn claim(
         Table::Transfers => (
             "UPDATE transfers SET version = version + 1 WHERE id = ? AND version = ?",
             "SELECT EXISTS (SELECT 1 FROM transfers WHERE id = ?)",
+        ),
+        Table::PayDetails => (
+            "UPDATE pay_details SET version = version + 1 WHERE id = ? AND version = ?",
+            "SELECT EXISTS (SELECT 1 FROM pay_details WHERE id = ?)",
         ),
     };
     let claimed = sqlx::query(update)

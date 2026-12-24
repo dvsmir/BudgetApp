@@ -284,14 +284,10 @@ async fn dashboard(
     year: i32,
     current: &Month,
 ) -> sqlx::Result<Dashboard> {
-    let (first, last): (Option<String>, Option<String>) =
-        sqlx::query_as("SELECT min(date), max(date) FROM transactions")
-            .fetch_one(&mut *conn)
-            .await?;
-    let year_of = |date: Option<String>| date.and_then(|d| d[..4].parse::<i32>().ok());
-    let this_year = current.year();
-    let first_year = year_of(first).map_or(this_year, |y| y.min(this_year));
-    let last_year = year_of(last.clone()).map_or(this_year, |y| y.max(this_year));
+    let (first_year, last_year) = entry_years(conn, current.year()).await?;
+    let last: Option<String> = sqlx::query_scalar("SELECT max(date) FROM transactions")
+        .fetch_one(&mut *conn)
+        .await?;
 
     let from = format!("{year:04}-01-01");
     let to = format!("{:04}-01-01", year + 1);
@@ -361,6 +357,19 @@ async fn dashboard(
         currencies,
         wealth: wealth::of_year(conn, &accounts, year, (&from, &to), &started).await?,
     })
+}
+
+/// The first and the last year that can be shown: those with entries, and the current one.
+pub async fn entry_years(conn: &mut SqliteConnection, this_year: i32) -> sqlx::Result<(i32, i32)> {
+    let (first, last): (Option<String>, Option<String>) =
+        sqlx::query_as("SELECT min(date), max(date) FROM transactions")
+            .fetch_one(conn)
+            .await?;
+    let year_of = |date: Option<String>| date.and_then(|d| d[..4].parse::<i32>().ok());
+    Ok((
+        year_of(first).map_or(this_year, |y| y.min(this_year)),
+        year_of(last).map_or(this_year, |y| y.max(this_year)),
+    ))
 }
 
 /// For each month of a year whether it is not after the current one, or not after a later entry.

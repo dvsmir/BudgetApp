@@ -1027,6 +1027,58 @@
         }
       }
     },
+    "/api/v1/deductions": {
+      "get": {
+        "tags": [
+          "deductions"
+        ],
+        "summary": "What was deducted from the payments of a year before they arrived.",
+        "operationId": "get_deductions",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "description": "The year to show. The year of `month` when not set.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 9999,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "description": "The current month of the device. The service does not decide what today is.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeductionsYear"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/imports": {
       "get": {
         "tags": [
@@ -1249,6 +1301,330 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pay-details": {
+      "post": {
+        "tags": [
+          "income"
+        ],
+        "operationId": "add_pay_details",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayDetails"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pay-details/candidates": {
+      "get": {
+        "tags": [
+          "income"
+        ],
+        "summary": "Income that belongs to no other pay details, near a date and in its month. Oldest first.",
+        "operationId": "list_candidates",
+        "parameters": [
+          {
+            "name": "currency",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Currency"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "description": "The date of the pay details.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Day"
+            }
+          },
+          {
+            "name": "net",
+            "in": "query",
+            "description": "The net amount, to find the income that equals it.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Amount"
+            }
+          },
+          {
+            "name": "pay",
+            "in": "query",
+            "description": "The pay details that are changed. Their own transactions are listed too.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "transaction",
+            "in": "query",
+            "description": "A transaction to list whatever its date is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Candidate"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pay-details/payers": {
+      "get": {
+        "tags": [
+          "income"
+        ],
+        "summary": "Everyone who paid before, by name.",
+        "operationId": "list_payers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Payer"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pay-details/{id}": {
+      "get": {
+        "tags": [
+          "income"
+        ],
+        "operationId": "get_pay_details",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayDetails"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "income"
+        ],
+        "summary": "Replace pay details with all their lines and connections.",
+        "operationId": "change_pay_details",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayDetails"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "income"
+        ],
+        "summary": "Delete pay details. The connected transactions stay.",
+        "operationId": "delete_pay_details",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "204": {},
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payslips/read": {
+      "post": {
+        "tags": [
+          "income"
+        ],
+        "summary": "Read a payslip without saving anything.",
+        "operationId": "read_payslip",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayslipFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayslipRead"
                 }
               }
             }
@@ -2433,6 +2809,26 @@
           }
         }
       },
+      "Candidate": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PayIncome"
+          },
+          {
+            "type": "object",
+            "required": [
+              "fits"
+            ],
+            "properties": {
+              "fits": {
+                "type": "boolean",
+                "description": "Whether it equals the net amount and is dated near the pay details."
+              }
+            }
+          }
+        ],
+        "description": "Income that pay details can be connected to."
+      },
       "Category": {
         "type": "object",
         "required": [
@@ -3072,6 +3468,156 @@
         "description": "A date in the form `2026-12-13`. Text order is date order.",
         "example": "2026-12-13"
       },
+      "DeductionsColumns": {
+        "type": "object",
+        "required": [
+          "pay",
+          "allowance",
+          "gross",
+          "tax",
+          "pension",
+          "commission",
+          "other",
+          "net",
+          "withoutDetails",
+          "deducted",
+          "arrived"
+        ],
+        "properties": {
+          "allowance": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "arrived": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "All payments, from their transactions."
+          },
+          "commission": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "deducted": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "All deductions together."
+          },
+          "gross": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Pay and allowances."
+          },
+          "net": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Gross without all deductions: what arrived with pay details."
+          },
+          "other": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Other deductions."
+          },
+          "pay": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "pension": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "tax": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Deductions are above zero when they lower the net amount."
+          },
+          "withoutDetails": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What arrived without pay details."
+          }
+        }
+      },
+      "DeductionsMonth": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DeductionsColumns"
+          },
+          {
+            "type": "object",
+            "required": [
+              "month",
+              "hasDetails"
+            ],
+            "properties": {
+              "hasDetails": {
+                "type": "boolean",
+                "description": "Whether any payment of the month has pay details. Otherwise only `arrived` is known."
+              },
+              "month": {
+                "$ref": "#/components/schemas/Month"
+              }
+            }
+          }
+        ]
+      },
+      "DeductionsRow": {
+        "type": "object",
+        "description": "One kind of pay or deduction in each month.",
+        "required": [
+          "group",
+          "name",
+          "months",
+          "total"
+        ],
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/PayGroup"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Amount"
+            },
+            "description": "January to December. A deduction is above zero when it lowers the net amount."
+          },
+          "name": {
+            "type": "string",
+            "description": "The description of the lines, without a percentage at its end."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        }
+      },
+      "DeductionsYear": {
+        "type": "object",
+        "required": [
+          "year",
+          "firstYear",
+          "lastYear",
+          "open",
+          "sources"
+        ],
+        "properties": {
+          "firstYear": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The year of the first entry, or the current year when there is none."
+          },
+          "lastYear": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The current year, or the year of the latest entry if that is later."
+          },
+          "open": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayDetails"
+            },
+            "description": "Pay details of any year that wait for their money or do not match it. Oldest first."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SourceDeductions"
+            },
+            "description": "Where such payments of the year come from. Largest first in each currency."
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "Entry": {
         "type": "object",
         "description": "Anything that changes the balance of one account.",
@@ -3123,6 +3669,14 @@
               "string",
               "null"
             ]
+          },
+          "payDetailsId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The pay details that explain its income."
           },
           "payee": {
             "type": [
@@ -3653,6 +4207,34 @@
           }
         }
       },
+      "MissingDetails": {
+        "type": "object",
+        "description": "A payment without its payslip or commission.",
+        "required": [
+          "id",
+          "date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "date": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The transaction."
+          },
+          "payee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "Month": {
         "type": "string",
         "description": "A month in the form `2026-12`. Text order is time order.",
@@ -3962,6 +4544,309 @@
           }
         }
       },
+      "PayDetails": {
+        "type": "object",
+        "description": "What a payment was before taxes and other deductions.",
+        "required": [
+          "id",
+          "payer",
+          "date",
+          "currency",
+          "lines",
+          "gross",
+          "deducted",
+          "net",
+          "state",
+          "transactions",
+          "fromPayslip",
+          "createdBy",
+          "version"
+        ],
+        "properties": {
+          "createdBy": {
+            "type": "string"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "date": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "deducted": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "All deductions together."
+          },
+          "difference": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "What arrived minus the net amount. Not set while waiting."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fromPayslip": {
+            "type": "boolean",
+            "description": "Whether it was read from a payslip."
+          },
+          "gross": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Pay and allowances."
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayLine"
+            }
+          },
+          "net": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Gross minus deducted."
+          },
+          "payer": {
+            "type": "string"
+          },
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/PayState"
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayIncome"
+            }
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "PayGroup": {
+        "type": "string",
+        "enum": [
+          "pay",
+          "allowance",
+          "tax",
+          "pension",
+          "commission",
+          "other"
+        ]
+      },
+      "PayIncome": {
+        "type": "object",
+        "description": "Income as pay details can be connected to it.",
+        "required": [
+          "id",
+          "accountId",
+          "currency",
+          "date",
+          "amount"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Its income, without other lines of the transaction. Zero when it has none any more."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "date": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The transaction."
+          },
+          "payee": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PayInput": {
+        "type": "object",
+        "required": [
+          "payer",
+          "date",
+          "currency",
+          "lines",
+          "transactionIds"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "date": {
+            "$ref": "#/components/schemas/Day"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayLine"
+            },
+            "maxItems": 100,
+            "minItems": 1
+          },
+          "payer": {
+            "type": "string",
+            "description": "Who paid, such as an employer or a payment service."
+          },
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Such as \"March 2026\"."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From reading a payslip, so that it is recognized the next time. Only when adding."
+          },
+          "transactionIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The income with which the net amount arrived. Empty while waiting for the money."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayLine": {
+        "type": "object",
+        "required": [
+          "description",
+          "group",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Not zero. A deduction is above zero when it lowers the net amount."
+          },
+          "description": {
+            "type": "string"
+          },
+          "group": {
+            "$ref": "#/components/schemas/PayGroup"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "matching",
+          "notMatching"
+        ]
+      },
+      "Payer": {
+        "type": "object",
+        "description": "Who paid before, with the lines of the latest pay details.",
+        "required": [
+          "payer",
+          "currency",
+          "lines"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UsualLine"
+            }
+          },
+          "payer": {
+            "type": "string"
+          }
+        }
+      },
+      "PayslipFile": {
+        "type": "object",
+        "required": [
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "The PDF in Base64, at most 2 MB before that."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayslipRead": {
+        "type": "object",
+        "description": "A payslip that was read, to check before it is saved as pay details.",
+        "required": [
+          "payer",
+          "period",
+          "date",
+          "currency",
+          "lines",
+          "reference"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "date": {
+            "$ref": "#/components/schemas/Day",
+            "description": "The day on which the payslip was made."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadLine"
+            }
+          },
+          "payer": {
+            "type": "string",
+            "description": "The employer."
+          },
+          "period": {
+            "type": "string",
+            "description": "Such as \"March 2026\"."
+          },
+          "reference": {
+            "type": "string",
+            "description": "To save with the pay details, so that the payslip is recognized the next time."
+          },
+          "savedId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The pay details, when this payslip was saved before."
+          }
+        }
+      },
       "Percent": {
         "type": "string",
         "description": "A percentage from 0 to 100 in hundredths. Decimal text such as `\"29.5\"` in the API.",
@@ -3987,6 +4872,37 @@
             "type": "string",
             "description": "Units of `currency` for one unit of `per`, with four decimals.",
             "example": "105.2632"
+          }
+        }
+      },
+      "ReadLine": {
+        "type": "object",
+        "required": [
+          "description",
+          "amount",
+          "deduction"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "deduction": {
+            "type": "boolean",
+            "description": "Whether it is among the deductions of the payslip, and otherwise among the payments."
+          },
+          "description": {
+            "type": "string"
+          },
+          "group": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PayGroup",
+                "description": "Suggested from earlier payslips or a known description. None when the user has to choose."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -4159,6 +5075,51 @@
           }
         ],
         "description": "Income or costs of a category."
+      },
+      "SourceDeductions": {
+        "type": "object",
+        "required": [
+          "categoryId",
+          "currency",
+          "months",
+          "total",
+          "breakdown",
+          "missing"
+        ],
+        "properties": {
+          "breakdown": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeductionsRow"
+            },
+            "description": "What the amounts are for. The rows of a group together are its column. In the order of the\ngroups, largest first."
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The category of its income."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingDetails"
+            },
+            "description": "Payments that have no matching pay details. Oldest first."
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeductionsMonth"
+            },
+            "description": "January to December."
+          },
+          "total": {
+            "$ref": "#/components/schemas/DeductionsColumns"
+          }
+        }
       },
       "Split": {
         "type": "object",
@@ -4439,6 +5400,21 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "UsualLine": {
+        "type": "object",
+        "required": [
+          "description",
+          "group"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "group": {
+            "$ref": "#/components/schemas/PayGroup"
           }
         }
       },

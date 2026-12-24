@@ -14,7 +14,11 @@ import type {
   Dashboard,
   Entry,
   Import,
+  DeductionsYear,
   Move,
+  PayDetails,
+  Payer,
+  PayIncome,
   RepaymentYear,
   Repaid,
   Series,
@@ -66,6 +70,18 @@ export class FakeServer {
   valueUpdates: Record<number, ValueUpdateItem[]> = {};
   /** Repayments by the id of their account, newest year first. */
   repayments: Record<number, RepaymentYear[]> = {};
+  /** The Deductions page of a year. */
+  deductions: (year: number) => DeductionsYear = (year) => ({
+    year,
+    firstYear: year,
+    lastYear: year,
+    open: [],
+    sources: [],
+  });
+  payers: Payer[] = [];
+  payDetails: PayDetails[] = [];
+  /** Income near the date, before the service compares it with the net amount. */
+  arrived: PayIncome[] = [];
   /** Answers to the next changes, instead of saving them. */
   refusals: { status: number; code: string; message: string }[] = [];
 
@@ -96,6 +112,17 @@ export class FakeServer {
       const repaid = path.match(/^\/accounts\/(\d+)\/repayments$/);
       if (repaid) return json(200, this.repayments[Number(repaid[1])] ?? []);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
+      if (path === "/deductions") return json(200, this.deductions(Number(url.searchParams.get("year"))));
+      if (path === "/pay-details/payers") return json(200, this.payers);
+      if (path === "/pay-details/candidates") {
+        const net = url.searchParams.get("net");
+        return json(
+          200,
+          this.arrived.map((income) => ({ ...income, fits: income.amount === net })),
+        );
+      }
+      const details = this.payDetails.find(({ id }) => path === `/pay-details/${id}`);
+      if (details) return json(200, details);
       const entry = this.entries.find((entry) => path === `/transactions/${entry.id}`);
       if (entry) return json(200, entry);
       const transfer = this.transfers.find((transfer) => path === `/transfers/${transfer.id}`);

@@ -13,14 +13,18 @@ pub mod configuration;
 pub mod dashboard;
 pub mod date;
 pub mod db;
+pub mod deductions;
 pub mod entries;
 pub mod error;
 pub mod extract;
 pub mod import;
+
 pub mod interest;
 pub mod keywords;
 pub mod ledger;
 pub mod money;
+pub mod pay;
+pub mod payslip;
 pub mod summary;
 pub mod tags;
 pub mod text;

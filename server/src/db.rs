@@ -378,6 +378,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn balances_stay_the_same_with_pay_details() {
+        let dir = tempfile::tempdir().unwrap();
+        let earlier: Vec<_> = MIGRATIONS
+            .iter()
+            .filter(|m| m.version < 10)
+            .cloned()
+            .collect();
+        let db = Db::open_with(dir.path(), &Migrator::with_migrations(earlier))
+            .await
+            .unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO users (name, name_key, password_hash) VALUES ('A', 'a', '');
+             INSERT INTO accounts (name, name_key, currency, type)
+                 VALUES ('Main', 'main', 'EUR', 'onBudget');
+             INSERT INTO categories (type, name, name_key) VALUES ('income', 'Pay', 'pay');
+             INSERT INTO transactions (account_id, date, amount, created_by)
+                 VALUES (1, '2026-01-01', 500000, 1), (1, '2026-01-02', 388000, 1);
+             INSERT INTO transaction_lines (transaction_id, position, kind, amount, category_id)
+                 VALUES (1, 0, 'opening', 500000, NULL), (2, 0, 'income', 388000, 1);",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        db.close().await;
+
+        let db = Db::open(dir.path()).await.unwrap();
+        assert_eq!(backup::copies(dir.path()).unwrap().len(), 1);
+        let (balance, details): (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT sum(amount) FROM ledger_lines), (SELECT count(*) FROM pay_details)",
+        )
+        .fetch_one(db.reader())
+        .await
+        .unwrap();
+        assert_eq!((balance, details), (888_000, 0));
+    }
+
+    #[tokio::test]
     async fn an_upgrade_makes_a_backup_first() {
         let dir = tempfile::tempdir().unwrap();
         let old = Migrator::with_migrations(MIGRATIONS.iter().take(1).cloned().collect());

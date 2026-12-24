@@ -1,0 +1,87 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 5025 >>
+stream
+BT /F2 6 Tf 1 0 0 1 45 814 Tm (cust.no.) Tj ET
+BT /F2 6 Tf 1 0 0 1 105 814 Tm (empl.no.) Tj ET
+BT /F2 6 Tf 1 0 0 1 165 814 Tm (per.) Tj ET
+BT /F2 6 Tf 1 0 0 1 225 814 Tm (c.) Tj ET
+BT /F2 6 Tf 1 0 0 1 285 814 Tm (no.) Tj ET
+BT /F2 6 Tf 1 0 0 1 345 814 Tm (depart.no.) Tj ET
+BT /F2 6 Tf 1 0 0 1 405 814 Tm (period description) Tj ET
+BT /F2 6 Tf 1 0 0 1 45 761 Tm (birth date) Tj ET
+BT /F2 6 Tf 1 0 0 1 105 761 Tm (contr.date) Tj ET
+BT /F2 6 Tf 1 0 0 1 165 761 Tm (function) Tj ET
+BT /F2 6 Tf 1 0 0 1 45 683 Tm (name employer) Tj ET
+BT /F2 6 Tf 1 0 0 1 105 683 Tm (processing date) Tj ET
+BT /F2 6 Tf 1 0 0 1 165 683 Tm (cust.no.) Tj ET
+BT /F2 6 Tf 1 0 0 1 225 683 Tm (empl.no.) Tj ET
+BT /F2 6 Tf 1 0 0 1 45 530 Tm (payment/deductions/days/hours/amounts) Tj ET
+BT /F2 6 Tf 1 0 0 1 105 530 Tm (taxable for) Tj ET
+BT /F2 6 Tf 1 0 0 1 165 530 Tm (retroactive) Tj ET
+BT /F2 6 Tf 1 0 0 1 45 521 Tm (description) Tj ET
+BT /F2 6 Tf 1 0 0 1 105 521 Tm (this period) Tj ET
+BT /F2 6 Tf 1 0 0 1 165 521 Tm (table) Tj ET
+BT /F2 6 Tf 1 0 0 1 225 521 Tm (spec.rate) Tj ET
+BT /F2 6 Tf 1 0 0 1 285 521 Tm (year to date) Tj ET
+BT /F2 6 Tf 1 0 0 1 345 521 Tm (difference) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 816 Tm (    Parttime %                         100,000) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 807 Tm (12345 0004321   01  9 001   321  January 2024   Concerndate 01-03-2019) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 772 Tm (  5000,00 month     28,85  14,00 173,33  40,00) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 754 Tm ( 31121999 01032019   Tester  900000012) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 674 Tm (EXAMPLE WORKS B.V.     24-01-2024   12345  0004321  321  01 001 9) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 665 Tm (Industry Road 1) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 648 Tm (                              A. Example) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 639 Tm (                              Sample Lane 12) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 514 Tm (Salary                                          5000,00    5000,00               5000,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 505.1 Tm (Correction 30%                                  1500,00-   1500,00-              1500,00-           ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 496.20000000000005 Tm (Lunch allowance                                                                    35,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 487.30000000000007 Tm (Travel allowance                                 150,00                           150,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 478.4000000000001 Tm (Exempt all.                                     1500,00                          1500,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 469.5000000000001 Tm (                                payments        5150,00                                             ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 460.60000000000014 Tm (                                                                                                    ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 451.70000000000016 Tm (Wage tax                                        1370,00                          1370,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 442.8000000000002 Tm (Canteen lunch                                     25,00                            25,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 433.9000000000002 Tm (                              deductions        1395,00                                             ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 425.0000000000002 Tm (                                                                                                    ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 416.10000000000025 Tm (Worked days                                       22,00                            65,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 407.2000000000003 Tm (                                    days          22,00                                             ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 398.3000000000003 Tm (amounts:                                                                                            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 389.4000000000003 Tm (Taxing wages                                    5400,00                         16200,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 380.50000000000034 Tm (Wage tax                                        2260,00                          6290,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 371.60000000000036 Tm (Employment credit                                250,00                           750,00            ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 97 Tm (                                payments        5150,00                                             ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 88 Tm (                              deductions        1395,00                                             ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 79 Tm (                                     net        3755,00                                             ) Tj ET
+BT /F1 8.5 Tf 1 0 0 1 40 70 Tm (NL00BANK0123456789 A. EXAMPLE                   3755,00                                             ) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000005327 00000 n 
+0000005422 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+5519
+%%EOF

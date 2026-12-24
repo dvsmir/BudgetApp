@@ -167,7 +167,13 @@ test("no screen scrolls sideways, also with long names and large amounts", async
 test("the menu is on one line", async ({ page }) => {
   await login(page);
   const places = page.getByRole("navigation").locator(".place");
-  await expect(places).toHaveText(["Dashboard", "Budget", "Transactions", "Settings"]);
+  await expect(places).toHaveText([
+    "Dashboard",
+    "Budget",
+    "Transactions",
+    "Deductions",
+    "Settings",
+  ]);
   const boxes = await places.evaluateAll((all) => all.map((place) => place.getBoundingClientRect()));
   expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
   expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(360);

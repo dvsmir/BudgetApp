@@ -183,6 +183,59 @@ async fn the_database_refuses_wrong_keywords() {
 }
 
 #[tokio::test]
+async fn the_database_refuses_wrong_pay_details() {
+    let (_dir, db) = database().await;
+    run(
+        &db,
+        "INSERT INTO pay_details (payer, payer_key, date, currency, reference, created_by)
+             VALUES ('Works', 'works', '2026-01-02', 'EUR', 'a', 1),
+                    ('Studio', 'studio', '2026-01-02', 'EUR', NULL, 1),
+                    ('Studio', 'studio', '2026-01-02', 'EUR', NULL, 1);
+         INSERT INTO pay_lines VALUES (1, 0, 'Salary', 'pay', 100), (1, 1, 'Back', 'tax', -10);
+         INSERT INTO pay_transactions VALUES (1, 1), (3, 1), (5, 2);",
+    )
+    .await
+    .unwrap();
+    for sql in [
+        // A transaction belongs to at most one.
+        "INSERT INTO pay_transactions VALUES (5, 1)",
+        "INSERT INTO pay_transactions VALUES (99, 1)",
+        "INSERT INTO pay_transactions VALUES (4, 99)",
+        "INSERT INTO pay_lines VALUES (1, 2, 'Salary', 'pay', 0)",
+        "INSERT INTO pay_lines VALUES (1, 2, 'Salary', 'gift', 100)",
+        "INSERT INTO pay_lines VALUES (1, 2, '', 'pay', 100)",
+        "INSERT INTO pay_lines VALUES (1, 1, 'Salary', 'pay', 100)",
+        "INSERT INTO pay_lines VALUES (99, 0, 'Salary', 'pay', 100)",
+        // The same payslip.
+        "UPDATE pay_details SET reference = 'a' WHERE id = 2",
+        "UPDATE pay_details SET currency = 'GBP'",
+        "UPDATE pay_details SET payer = ''",
+    ] {
+        assert!(run(&db, sql).await.is_err(), "{sql}");
+    }
+
+    // Deleting on either side keeps the other.
+    let counts = async || -> (i64, i64, i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT count(*) FROM transactions), (SELECT count(*) FROM pay_details),
+                 (SELECT count(*) FROM pay_lines), (SELECT count(*) FROM pay_transactions)",
+        )
+        .fetch_one(db.reader())
+        .await
+        .unwrap()
+    };
+    assert_eq!(counts().await, (5, 3, 2, 3));
+    run(&db, "DELETE FROM transactions WHERE id = 5")
+        .await
+        .unwrap();
+    assert_eq!(counts().await, (4, 3, 2, 2));
+    run(&db, "DELETE FROM pay_details WHERE id = 1")
+        .await
+        .unwrap();
+    assert_eq!(counts().await, (4, 2, 0, 0));
+}
+
+#[tokio::test]
 async fn the_check_finds_every_kind_of_damage() {
     let (_dir, db) = database().await;
     assert_eq!(ledger::check(&db).await.unwrap(), Vec::<String>::new());

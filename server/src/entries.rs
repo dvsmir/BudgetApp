@@ -48,6 +48,8 @@ pub struct Entry {
     lines: Vec<Line>,
     /// Only for the kind `transfer`.
     transfer: Option<TransferLink>,
+    /// The pay details that explain its income.
+    pay_details_id: Option<i64>,
     created_by: String,
     version: i64,
 }
@@ -285,6 +287,7 @@ struct EntryRow {
     amount: Amount,
     payee: Option<String>,
     note: Option<String>,
+    pay_details_id: Option<i64>,
     created_by: String,
     version: i64,
 }
@@ -314,10 +317,11 @@ async fn load(conn: &mut SqliteConnection, ids: &[i64]) -> ApiResult<Vec<Entry>>
 
     let entries: Vec<EntryRow> = sqlx::query_as(
         "SELECT t.id, t.account_id, a.currency, t.date, t.amount, t.payee, t.note,
-                u.name AS created_by, t.version
+                x.pay_id AS pay_details_id, u.name AS created_by, t.version
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          JOIN users u ON u.id = t.created_by
+         LEFT JOIN pay_transactions x ON x.transaction_id = t.id
          WHERE t.id IN (SELECT value FROM json_each(?))
          ORDER BY t.date DESC, t.id DESC",
     )
@@ -414,6 +418,7 @@ async fn load(conn: &mut SqliteConnection, ids: &[i64]) -> ApiResult<Vec<Entry>>
                     other_account_id: transfer.other_account_id,
                     category_id: transfer.category_id,
                 }),
+                pay_details_id: row.pay_details_id,
                 created_by: row.created_by,
                 version: row.version,
             }

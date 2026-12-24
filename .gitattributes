@@ -2,3 +2,4 @@
 
 # A made-up bank statement keeps the line ends of the bank.
 *.sta -text
+*.pdf binary
