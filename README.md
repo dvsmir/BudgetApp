@@ -1,86 +1,85 @@
-# BudgetApp
+# Budget app
 
-A self-hosted budget for one household. It runs as one container on a computer at home, and everyone
-opens it in a browser on a computer or a phone, over HTTPS on the local network. It needs no internet
-access and no cloud service.
+**A budget for your household that stays at home.** See what you have, plan what you spend, and
+understand why your wealth changes. The app runs on your own computer, and everyone at home opens it in
+a browser, on a computer or a phone. There is no cloud service, and it works without internet access.
 
-It is made for money in more than one currency: euros, US dollars and rubles. Amounts are never
-converted. Every total, budget and graph is shown per currency.
+![The dashboard: available money, assets, debts and wealth, with graphs of the year](docs/images/dashboard.png)
 
-## What it does
+## What you can do with it
 
-- **Ledger.** Accounts are on-budget (everyday money) or tracking (assets, investments and loans).
-  A transaction mirrors one row of a bank statement and can be split into lines, each with its own
-  category and tags. Transfers between your own accounts, also into another currency, are never
-  counted as income or spending.
-- **Zero-based budget.** Each month and in each currency, you give every unit of money a category
-  until nothing is left to assign. What is not spent stays in its category, and overspending is
-  shown clearly.
-- **Dashboard.** One page in each currency: what you have, owe and are worth now, then the year and one
-  month with the same parts: why your wealth changed, the cash flow, and income and costs by category.
-  Graphs show wealth, balance and available money.
-- **Deductions.** Payslips are read from their PDF files, and commissions are entered by
-  hand. The Deductions page shows each kind of pay, tax and commission before the money arrived, as
-  [docs/deductions.md](docs/deductions.md) describes. The files are read at home and not kept.
-- **CSV import.** History from bank exports and spreadsheets comes in through one CSV format of the
-  app's own, described in [docs/import.md](docs/import.md). That description is written so that it
-  can be given to an AI together with an export. The whole file is checked before anything is saved,
-  and an import can be undone as a whole.
-- **MT940 from ABN AMRO.** Bank statements are imported as they are. Accounts are found by their
-  bank account number, categories are learned from earlier transactions with the same payee, and
-  transfers between your own accounts are found by IBAN. What history does not explain gets no
-  category, and is sorted on the Import page before importing: choosing a category for one row
-  offers it for the other rows of the same payee.
-- **Settings.** Accounts, categories, tags and the configuration file are on one page.
-- **Configuration file.** Categories, groups, accounts and keywords can be saved as one CSV file and
-  loaded into another app, also an empty one. [docs/configuration.md](docs/configuration.md)
-  describes it.
-- **Users.** Each person logs in with a name and a password. Users are created with a command in the
-  container, and there is no sign-up page. Everyone sees and changes the same data.
-- **Backups.** A copy of the database every day. The latest 30 are kept.
+- **See the whole picture.** What you have, owe and are worth now, and for each year and month why it
+  changed: income, costs, repayments, interest and markets.
+- **Give every euro a job.** Each month, assign your money to categories until nothing is left. What you
+  do not spend stays in its category, and overspending is shown clearly.
+- **Import instead of typing.** Bank statements from ABN AMRO are read as they are, and other banks and
+  spreadsheets come in as CSV. The app learns categories from your earlier transactions, and you can undo
+  an import as a whole.
+- **Know where your pay goes.** Add your payslips to see gross pay, taxes, pension and commissions behind
+  the money that arrives. One PDF layout is read so far, and any other payslip can be entered by hand. The
+  files are not kept.
+- **Look back over the years.** Totals of what you earned, paid in taxes and spent, your wealth over time,
+  growth by year with its reasons, and pay by year from gross to net.
+- **Use several currencies.** Euros, US dollars and rubles are kept apart and never converted, so every
+  total is an amount you really have.
+- **Share it at home.** Each person has their own login, and everyone sees and changes the same budget.
 
-## Start
-
-You need Docker. Replace `192.168.1.10` with the address of the computer that runs the app:
-
-```sh
-docker build -t budgetapp .
-docker run -d --name budgetapp --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data -e BUDGET_TLS_NAMES=localhost,192.168.1.10 budgetapp
-docker exec -it budgetapp budget user add anna
-```
-
-Then open `https://192.168.1.10:8443`. The app makes its own certificate, so the browser warns about
-it until you accept or install it. [docs/operations.md](docs/operations.md) has every step, the
-settings, how to install the certificate, backups and upgrades.
-
-## Documentation
-
-| File | Content |
+| Plan the month | On a phone |
 | --- | --- |
-| [docs/operations.md](docs/operations.md) | Running the app: start, settings, users, certificate, backups, upgrade |
-| [docs/development.md](docs/development.md) | Building and testing, and how the dashboard is calculated |
-| [docs/import.md](docs/import.md) | The CSV format for imports, and MT940 from ABN AMRO |
-| [docs/deductions.md](docs/deductions.md) | Gross pay: payslips, commissions and the Deductions page |
-| [docs/configuration.md](docs/configuration.md) | The configuration file: categories, groups, accounts and keywords |
-| [docs/style.md](docs/style.md) | Colors, fonts and components |
-| [openspec/specs/](openspec/specs/) | What the app does, as requirements with scenarios |
-| [api/openapi.json](api/openapi.json) | The HTTP API |
+| <img src="docs/images/budget.png" alt="The budget of a month, with categories in groups" width="560"> | <img src="docs/images/phone.png" alt="The budget on a phone" width="190"> |
 
-## How it is built
+## Get it
 
-- **Service**: Rust with axum, and SQLite through sqlx. It also serves the web app.
-- **Web app**: React and TypeScript, built with Vite. Its API types are generated from
-  `api/openapi.json`.
-- **Tests**: API tests in Rust, unit tests with Vitest, and browser tests with Playwright against the
-  real container image.
+You need [Docker](https://docs.docker.com/get-started/get-docker/) and [Git](https://git-scm.com/downloads).
+There is no ready-made image yet, so you build it once from this repository.
 
-The app is built spec-first with [OpenSpec](https://github.com/Fission-AI/OpenSpec) and Claude Code.
-Each version started as a proposal, a design and a list of tasks in `openspec/changes/`. When it was
-done, the change moved to `openspec/changes/archive/` and its requirements to `openspec/specs/`. The
-folders `.claude/` and `.agents/` hold the OpenSpec skills for coding agents. Some archived designs
-link to mockups on claude.ai, which only the author can open.
+1. Download and build the app:
 
-So far: v1 manual ledger, v2 zero-based budget, v3 style and navigation, v4 dashboard, v5 CSV import.
+   ```sh
+   git clone https://github.com/dvsmir/BudgetApp.git
+   cd BudgetApp
+   docker build -t budgetapp .
+   ```
+
+2. Start it. Replace `192.168.1.10` with the address of your computer on the home network:
+
+   ```sh
+   docker run -d --name budgetapp --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data -e BUDGET_TLS_NAMES=localhost,192.168.1.10 budgetapp
+   ```
+
+3. Create a user for each person. The command asks for a password:
+
+   ```sh
+   docker exec -it budgetapp budget user add anna
+   ```
+
+4. Open `https://localhost:8443` on the same computer, or `https://192.168.1.10:8443` on any device at
+   home. The browser warns about the certificate, because the app makes its own. Accept it, or
+   [install the certificate](docs/operations.md#install-the-certificate) once on each device.
+
+Then add your accounts and categories in Settings, or [load them from a file](docs/configuration.md), and
+[import your history](docs/import.md).
+
+## Your data
+
+Everything is in one place on your computer, the Docker volume `budgetapp-data`. The app saves a copy of
+the database there every day and keeps the latest 30. [Running the app](docs/operations.md) describes
+backups, restoring, upgrades and settings.
+
+## Guides
+
+- [Running the app](docs/operations.md): settings, users, the certificate, backups and upgrades
+- [Importing](docs/import.md): bank statements and the CSV format
+- [Deductions](docs/deductions.md): payslips and commissions
+- [Configuration file](docs/configuration.md): accounts, categories and keywords in one file
+
+## Technical details
+
+The service is written in Rust (axum, SQLite), and the web app in React and TypeScript. Both are in one
+container. The app is built spec-first with [OpenSpec](https://github.com/Fission-AI/OpenSpec) and Claude
+Code: [openspec/specs](openspec/specs/) says what it does. To build and test it, see
+[development](docs/development.md). There is also a description of the [HTTP API](api/openapi.json) and of
+the [style](docs/style.md).
 
 ## License
 
