@@ -64,6 +64,7 @@ export function Payslips(props: { lists: Lists; payers: Payer[] }) {
       ...Object.fromEntries(groups.map((line) => [learnedKey(line), line.group!])),
     }));
     void queries.invalidateQueries({ queryKey: ["deductions"] });
+    void queries.invalidateQueries({ queryKey: ["trends"] });
   };
 
   return (

@@ -125,7 +125,7 @@ Money without a payslip has the color of net, only as an outline with stripes, b
 
 `Plot`, `heightIn`, `ticksOf` and `compact` move from `YearGraphs.tsx` to a file of their own. The number of positions and the labels below become properties instead of twelve months. The dashboard uses it as before. The marker, the pointer and the range control become a shared hook with the number of positions.
 
-Below the plots are years. With little room, only every second or third year has a label, and the last one always has.
+Below the plots are years. With little room, only every second or fourth year has a label, and the last one always has.
 
 ### 10. The menu
 

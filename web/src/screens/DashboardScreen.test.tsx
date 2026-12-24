@@ -12,7 +12,7 @@ import {
   wealthYear,
   wideScreen,
 } from "../testing";
-import { ticksOf } from "./YearGraphs";
+import { ticksOf } from "../plot";
 
 let server: FakeServer;
 const user = userEvent.setup();

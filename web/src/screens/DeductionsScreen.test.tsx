@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { SourceDeductions, DeductionsYear, PayDetails, PayGroup, PayIncome, PayslipRead } from "../api";
+import type { SourceDeductions, DeductionsYear, PayDetails, PayGroup, PayIncome, PayslipRead, Trends } from "../api";
 import { category, currencyYear, FakeServer, open, openForm, source, wealthYear } from "../testing";
 
 let server: FakeServer;
@@ -467,6 +467,58 @@ test("each chosen payslip is saved by itself, and one that cannot be read does n
   // The choice is taken along to the next payslip, which is not saved yet.
   const next = slip("april.pdf").getByLabelText<HTMLSelectElement>("Group of line 2");
   expect(next.value).toBe("other");
+});
+
+test("a saved payslip is loaded into the Trends page again", async () => {
+  answerFiles({ "march.pdf": read("March 2026", { lines: [read("").lines[0]!] }) });
+  let taxed = "1000.00";
+  server.answers["POST /pay-details"] = (body) => {
+    taxed = "2400.00";
+    return [201, { ...salary, ...body, id: 7 }];
+  };
+  const nothing = Object.fromEntries(
+    ["start", "growth", "incomeLessCosts", "gains", "debtInterest", "fees", "market"]
+      .concat(["exchanged", "onItsWay", "opened", "end"])
+      .map((name) => [name, "0.00"]),
+  );
+  const amounts = { funds: "0.00", assets: "0.00", debts: "0.00", wealth: "0.00" };
+  server.trends = () =>
+    ({
+      firstYear: 2026,
+      lastYear: 2026,
+      totals: [
+        {
+          currency: "EUR",
+          earned: "9000.00",
+          taxed,
+          otherDeducted: "0.00",
+          spent: "0.00",
+          left: "0.00",
+          incomplete: false,
+          withoutRates: [],
+        },
+      ],
+      wealth: [
+        {
+          currency: "EUR",
+          months: [{ month: "2026-01", ...amounts }],
+          years: [{ year: 2026, ...nothing }],
+        },
+      ],
+      pay: [],
+    }) as unknown as Trends;
+  const loads = () => server.read.filter((path) => path.startsWith("/trends")).length;
+  open("/trends", server);
+  expect(await screen.findByText("€1,000.00")).toBeTruthy();
+  await user.click(screen.getByRole("navigation").querySelector('[href="/deductions"]')!);
+  await user.upload(await screen.findByLabelText("Add payslips (PDF)"), pdf("march.pdf"));
+  await waitFor(() => slip("march.pdf").getByLabelText("Period"));
+  await user.click(slip("march.pdf").getByRole("button", { name: "Save" }));
+  await waitFor(() => slip("march.pdf").getByText(/Saved\./));
+  const before = loads();
+  await user.click(screen.getByRole("navigation").querySelector('[href="/trends"]')!);
+  expect(await screen.findByText("€2,400.00")).toBeTruthy();
+  expect(loads()).toBe(before + 1);
 });
 
 test("a payslip that is already saved leads to the saved one", async () => {

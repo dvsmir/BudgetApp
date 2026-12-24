@@ -5,7 +5,7 @@
 //! so for each account and period `end = start + all fields`. The wealth of a currency is the sum
 //! of its accounts, so it cannot disagree with them.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
 use serde::Serialize;
@@ -107,6 +107,22 @@ struct Flows {
 }
 
 impl Flows {
+    /// Puts lines into the only field they belong to. `above` says whether each is above zero.
+    fn add(&mut self, kind: &str, reason: Option<&str>, above: bool, amount: Amount, lines: i64) {
+        let field = match (kind, reason) {
+            ("income" | "expense" | "refund", _) => &mut self.earned,
+            ("transfer", _) => &mut self.transfers,
+            ("opening", _) => &mut self.opened,
+            (_, Some("interest")) if above => &mut self.interest_above,
+            (_, Some("interest")) => &mut self.interest_below,
+            (_, Some("dividend")) => &mut self.dividend,
+            (_, Some("costs")) => &mut self.fees,
+            _ => &mut self.market,
+        };
+        *field = field.plus(amount);
+        self.lines += lines;
+    }
+
     fn plus(self, other: Self) -> Self {
         Self {
             earned: self.earned.plus(other.earned),
@@ -264,18 +280,8 @@ impl Accounts {
                 13 => {}
                 month => {
                     let flows = &mut account.year.months[month as usize - 1];
-                    let field = match (line.kind.as_str(), line.reason.as_deref()) {
-                        ("income" | "expense" | "refund", _) => &mut flows.earned,
-                        ("transfer", _) => &mut flows.transfers,
-                        ("opening", _) => &mut flows.opened,
-                        (_, Some("interest")) if line.above => &mut flows.interest_above,
-                        (_, Some("interest")) => &mut flows.interest_below,
-                        (_, Some("dividend")) => &mut flows.dividend,
-                        (_, Some("costs")) => &mut flows.fees,
-                        _ => &mut flows.market,
-                    };
-                    *field = field.plus(line.amount);
-                    flows.lines += line.lines;
+                    let reason = line.reason.as_deref();
+                    flows.add(&line.kind, reason, line.above, line.amount, line.lines);
                 }
             }
         }
@@ -368,16 +374,14 @@ impl Accounts {
     }
 }
 
-/// The wealth of each currency in use in the year from `from` to before `to`.
-pub async fn of_year(
+/// The transfers of each currency and month from and to other currencies, for dates from `from`
+/// to before `to`.
+async fn exchanged(
     conn: &mut SqliteConnection,
-    accounts: &Accounts,
-    year: i32,
     (from, to): (&str, &str),
-    started: &[bool],
-) -> sqlx::Result<Vec<Wealth>> {
-    let found: Vec<(Currency, i64, Amount)> = sqlx::query_as(
-        "SELECT a.currency, CAST(substr(t.date, 6, 2) AS INTEGER), sum(l.amount)
+) -> sqlx::Result<Vec<(Currency, Month, Amount)>> {
+    sqlx::query_as(
+        "SELECT a.currency, substr(t.date, 1, 7), sum(l.amount)
          FROM transactions t
          JOIN accounts a ON a.id = t.account_id
          JOIN transaction_lines l ON l.transaction_id = t.id AND l.kind = 'transfer'
@@ -390,10 +394,21 @@ pub async fn of_year(
     .bind(from)
     .bind(to)
     .fetch_all(conn)
-    .await?;
+    .await
+}
+
+/// The wealth of each currency in use in the year from `from` to before `to`.
+pub async fn of_year(
+    conn: &mut SqliteConnection,
+    accounts: &Accounts,
+    year: i32,
+    (from, to): (&str, &str),
+    started: &[bool],
+) -> sqlx::Result<Vec<Wealth>> {
+    let found = exchanged(conn, (from, to)).await?;
     let mut exchanged: HashMap<Currency, [Amount; 12]> = HashMap::new();
     for (currency, month, amount) in found {
-        exchanged.entry(currency).or_default()[month as usize - 1] = amount;
+        exchanged.entry(currency).or_default()[month.number() as usize - 1] = amount;
     }
     Ok(Currency::ALL
         .into_iter()
@@ -402,6 +417,211 @@ pub async fn of_year(
             accounts.wealth(currency, year, started, exchanged)
         })
         .collect())
+}
+
+/// The wealth of one currency since its first entry.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct WealthHistory {
+    pub currency: Currency,
+    /// From the month of the first entry to the last month that has started.
+    months: Vec<MonthEnd>,
+    /// From the year of the first entry to the current one, or that of the latest entry.
+    years: Vec<Growth>,
+}
+
+/// The balances at the end of a month.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct MonthEnd {
+    month: Month,
+    /// All on-budget accounts.
+    funds: Amount,
+    /// Tracking accounts above zero.
+    assets: Amount,
+    /// Tracking accounts below zero.
+    debts: Amount,
+    /// Funds, assets and debts together.
+    wealth: Amount,
+}
+
+/// Why the wealth of a year changed. `end` is `start`, `growth` and `opened` together.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Growth {
+    year: i32,
+    start: Amount,
+    /// The seven reasons below together: the change without opened accounts.
+    growth: Amount,
+    /// Income minus expenses, with refunds.
+    income_less_costs: Amount,
+    /// Dividends, and interest above zero.
+    gains: Amount,
+    /// Interest below zero, with the calculated interest of repayments.
+    debt_interest: Amount,
+    /// Value updates with the reason costs.
+    fees: Amount,
+    market: Amount,
+    /// Transfers between accounts of different currencies.
+    exchanged: Amount,
+    /// The other transfers: money that left in one year and arrives in another.
+    on_its_way: Amount,
+    /// Opening balances.
+    opened: Amount,
+    end: Amount,
+}
+
+/// The wealth of one currency in all years, with what it earned and spent in them.
+pub struct History {
+    pub wealth: WealthHistory,
+    /// Income minus expenses, with refunds.
+    pub left: Amount,
+    /// Expenses minus refunds.
+    pub spent: Amount,
+}
+
+/// The lines of an account in a month, of one kind and reason.
+#[derive(sqlx::FromRow)]
+struct MonthLine {
+    account_id: i64,
+    currency: Currency,
+    #[sqlx(rename = "type")]
+    account_type: AccountType,
+    month: Month,
+    kind: String,
+    reason: Option<String>,
+    above: bool,
+    amount: Amount,
+    lines: i64,
+}
+
+/// The wealth of each currency with entries, for all years until `last_year`.
+pub async fn of_all_years(
+    conn: &mut SqliteConnection,
+    current: &Month,
+    last_year: i32,
+) -> sqlx::Result<Vec<History>> {
+    let lines: Vec<MonthLine> = sqlx::query_as(
+        "SELECT l.*, a.currency, a.type FROM (
+            SELECT account_id, substr(date, 1, 7) AS month, kind, reason, amount > 0 AS above,
+                sum(amount) AS amount, count(*) FILTER (WHERE amount <> 0) AS lines
+            FROM ledger_lines GROUP BY 1, 2, 3, 4, 5
+         ) l JOIN accounts a ON a.id = l.account_id
+         ORDER BY l.month",
+    )
+    .fetch_all(&mut *conn)
+    .await?;
+    let exchanged = exchanged(conn, ("", "9999-99")).await?;
+    // The latest entry of any account says until when months have started, as on the dashboard.
+    let latest = lines.last().map_or(current, |line| &line.month);
+    let until = latest.max(current);
+    Ok(Currency::ALL
+        .into_iter()
+        .filter_map(|currency| {
+            let mine: Vec<&MonthLine> = lines.iter().filter(|l| l.currency == currency).collect();
+            let of = |year| {
+                exchanged
+                    .iter()
+                    .filter(|(c, month, _)| *c == currency && month.year() == year)
+                    .fold(Amount::ZERO, |sum, (.., amount)| sum.plus(*amount))
+            };
+            history(currency, &mine, of, until, last_year)
+        })
+        .collect())
+}
+
+/// `lines` are sorted by month. `exchanged` has the transfers of a year from and to other
+/// currencies.
+fn history(
+    currency: Currency,
+    lines: &[&MonthLine],
+    exchanged: impl Fn(i32) -> Amount,
+    until: &Month,
+    last_year: i32,
+) -> Option<History> {
+    let first = lines.first()?.month.clone();
+    let first_year = first.year();
+    let mut flows = BTreeMap::<i32, Flows>::new();
+    let mut spent = Amount::ZERO;
+    let mut balances = HashMap::<i64, (AccountType, Amount)>::new();
+    let mut months = vec![];
+    let mut rest = lines;
+    let mut next = Some(first);
+    while let Some(month) = next.filter(|month| month <= until) {
+        let count = rest.partition_point(|line| line.month <= month);
+        let (now, later) = rest.split_at(count);
+        rest = later;
+        let year = flows.entry(month.year()).or_default();
+        for line in now {
+            let reason = line.reason.as_deref();
+            year.add(&line.kind, reason, line.above, line.amount, line.lines);
+            if matches!(line.kind.as_str(), "expense" | "refund") {
+                spent = spent.plus(line.amount.negated());
+            }
+            let zero = (line.account_type, Amount::ZERO);
+            let (_, balance) = balances.entry(line.account_id).or_insert(zero);
+            *balance = balance.plus(line.amount);
+        }
+        next = month.next();
+        months.push(month_end(month, balances.values()));
+    }
+
+    let mut start = Amount::ZERO;
+    let mut left = Amount::ZERO;
+    let years = (first_year..=last_year)
+        .map(|year| {
+            let flows = flows.get(&year).copied().unwrap_or_default();
+            let exchanged = exchanged(year);
+            let growth = Growth {
+                year,
+                start,
+                growth: flows.change().plus(flows.opened.negated()),
+                income_less_costs: flows.earned,
+                gains: flows.interest_above.plus(flows.dividend),
+                debt_interest: flows.interest_below,
+                fees: flows.fees,
+                market: flows.market,
+                exchanged,
+                on_its_way: flows.transfers.plus(exchanged.negated()),
+                opened: flows.opened,
+                end: start.plus(flows.change()),
+            };
+            start = growth.end;
+            left = left.plus(flows.earned);
+            growth
+        })
+        .collect();
+    Some(History {
+        wealth: WealthHistory {
+            currency,
+            months,
+            years,
+        },
+        left,
+        spent,
+    })
+}
+
+fn month_end<'a>(
+    month: Month,
+    balances: impl Iterator<Item = &'a (AccountType, Amount)>,
+) -> MonthEnd {
+    let (mut funds, mut assets, mut debts) = (Amount::ZERO, Amount::ZERO, Amount::ZERO);
+    for (kind, balance) in balances {
+        let sum = match kind {
+            AccountType::OnBudget => &mut funds,
+            AccountType::Tracking if balance.is_negative() => &mut debts,
+            AccountType::Tracking => &mut assets,
+        };
+        *sum = sum.plus(*balance);
+    }
+    MonthEnd {
+        month,
+        funds,
+        assets,
+        debts,
+        wealth: funds.plus(assets).plus(debts),
+    }
 }
 
 /// How much the wealth of each currency changed in a month and in its year.

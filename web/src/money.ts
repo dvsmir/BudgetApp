@@ -70,6 +70,16 @@ export function formatShown(amount: string, currency: Currency, locale?: string)
   }).format(amount as `${number}`);
 }
 
+/** Without decimals, for an estimate that is rounded anyway. */
+export function formatRounded(amount: string, currency: Currency, locale?: string): string {
+  return new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency,
+    currencyDisplay: "narrowSymbol",
+    maximumFractionDigits: 0,
+  }).format(amount as `${number}`);
+}
+
 /** With a plus when it is above zero, for something that changed. */
 export function formatSigned(amount: string, currency: Currency, locale?: string): string {
   return (isPositive(amount) ? "+" : "") + formatShown(amount, currency, locale);

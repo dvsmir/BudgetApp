@@ -108,6 +108,7 @@ test("no screen scrolls sideways, also with long names and large amounts", async
   const pages = [
     "/",
     "/?year=2026&detail=12",
+    "/trends",
     "/budget?month=2026-12",
     "/budget?month=2027-01",
     "/budget?month=2026-12&currency=RUB",
@@ -172,11 +173,33 @@ test("the menu is on one line", async ({ page }) => {
     "Budget",
     "Transactions",
     "Deductions",
+    "Trends",
     "Settings",
   ]);
-  const boxes = await places.evaluateAll((all) => all.map((place) => place.getBoundingClientRect()));
-  expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
-  expect(Math.max(...boxes.map((box) => box.right))).toBeLessThanOrEqual(360);
+  // On both sides of each width at which the menu changes.
+  for (const width of [360, 416, 420, 528, 536, 768]) {
+    await page.setViewportSize({ width, height: 740 });
+    const boxes = await places.evaluateAll((all) =>
+      all.map((place) => {
+        const { top, left, right } = place.getBoundingClientRect();
+        return { top, left, right };
+      }),
+    );
+    expect(new Set(boxes.map((box) => box.top)).size, `${width}`).toBe(1);
+    boxes.slice(1).forEach((box, index) => {
+      expect(box.left, `${width}`).toBeGreaterThanOrEqual(boxes[index]!.right + 4);
+    });
+    expect(boxes.at(-1)!.right, `${width}`).toBeLessThanOrEqual(width);
+    const scrolled = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(scrolled, `${width}`).toBe(width);
+    // Below 26rem it is a symbol with the same name.
+    const settings = page.getByRole("navigation").getByRole("link", { name: "Settings" });
+    await expect(settings).toBeVisible();
+    await expect(settings.locator("svg")).toBeVisible({ visible: width <= 416 });
+  }
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.getByRole("navigation").getByRole("link", { name: "Settings" }).tap();
+  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
 });
 
 test("a list returns to its place when the form over it closes", async ({ page }) => {

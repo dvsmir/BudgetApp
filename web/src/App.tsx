@@ -22,6 +22,7 @@ import { NewPayScreen, PayScreen } from "./screens/PayScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { NewTransactionScreen, TransactionScreen } from "./screens/TransactionScreen";
 import { TransactionsScreen } from "./screens/TransactionsScreen";
+import { TrendsScreen } from "./screens/TrendsScreen";
 import { NewTransferScreen, TransferScreen } from "./screens/TransferScreen";
 import { ErrorNote, Loading } from "./ui";
 
@@ -30,6 +31,7 @@ const PLACES = [
   ["/budget", "Budget"],
   ["/transactions", "Transactions"],
   ["/deductions", "Deductions"],
+  ["/trends", "Trends"],
   ["/settings", "Settings"],
 ] as const;
 
@@ -56,6 +58,7 @@ function Pages() {
           <Route path="/deductions" element={<DeductionsScreen />} />
           <Route path="/deductions/new" element={<NewPayScreen />} />
           <Route path="/deductions/:id" element={<PayScreen />} />
+          <Route path="/trends" element={<TrendsScreen />} />
           <Route path="/budget" element={<BudgetScreen />} />
           {/* The list stays the same while the forms beside it change. */}
           <Route element={<TransactionsScreen />}>
@@ -118,10 +121,28 @@ function Menu() {
       </Link>
       {PLACES.map(([to, name]) => (
         <Link key={to} to={to} className="place" aria-current={section === to ? "page" : undefined}>
-          {name}
+          {to === "/settings" ? (
+            <>
+              <span>{name}</span>
+              <Gear />
+            </>
+          ) : (
+            name
+          )}
         </Link>
       ))}
     </nav>
+  );
+}
+
+/** Takes the place of the word "Settings" on a narrow phone. */
+function Gear() {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <circle cx="12" cy="12" r="3.2" />
+      <circle cx="12" cy="12" r="7" />
+      <path d="M12 1.5V5M12 19v3.5M1.5 12H5M19 12h3.5M4.6 4.6 7 7M17 17l2.4 2.4M4.6 19.4 7 17M17 7l2.4-2.4" />
+    </svg>
   );
 }
 

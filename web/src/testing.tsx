@@ -25,6 +25,7 @@ import type {
   Source,
   Tag,
   Transfer,
+  Trends,
   ValueUpdateItem,
   AccountPeriod,
   Wealth,
@@ -78,6 +79,11 @@ export class FakeServer {
     open: [],
     sources: [],
   });
+  /** All years, seen in a current month. */
+  trends: (month: string) => Trends = (month) => {
+    const year = Number(month.slice(0, 4));
+    return { firstYear: year, lastYear: year, totals: [], wealth: [], pay: [] };
+  };
   payers: Payer[] = [];
   payDetails: PayDetails[] = [];
   /** Income near the date, before the service compares it with the net amount. */
@@ -113,6 +119,7 @@ export class FakeServer {
       if (repaid) return json(200, this.repayments[Number(repaid[1])] ?? []);
       if (path === "/transactions") return json(200, { entries: this.entries, nextCursor: null });
       if (path === "/deductions") return json(200, this.deductions(Number(url.searchParams.get("year"))));
+      if (path === "/trends") return json(200, this.trends(url.searchParams.get("month")!));
       if (path === "/pay-details/payers") return json(200, this.payers);
       if (path === "/pay-details/candidates") {
         const net = url.searchParams.get("net");

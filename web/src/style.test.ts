@@ -41,7 +41,7 @@ test("every text can be read on every background", () => {
 });
 
 test("bars can be seen on a panel", () => {
-  for (const bar of ["income", "costs", "repayments"]) {
+  for (const bar of ["income", "costs", "repayments", "green", "amber"]) {
     expect(contrast(color(bar), color("surface")), bar).toBeGreaterThanOrEqual(3);
   }
 });

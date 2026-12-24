@@ -53,16 +53,23 @@ pub struct DeductionsYear {
 #[serde(rename_all = "camelCase")]
 pub struct SourceDeductions {
     /// The category of its income.
-    category_id: i64,
-    currency: Currency,
+    pub category_id: i64,
+    pub currency: Currency,
     /// January to December.
     months: Vec<DeductionsMonth>,
-    total: DeductionsColumns,
+    pub total: DeductionsColumns,
     /// What the amounts are for. The rows of a group together are its column. In the order of the
     /// groups, largest first.
     breakdown: Vec<DeductionsRow>,
     /// Payments that have no matching pay details. Oldest first.
-    missing: Vec<MissingDetails>,
+    pub missing: Vec<MissingDetails>,
+}
+
+impl SourceDeductions {
+    /// Whether any payment of the year has pay details.
+    pub fn has_details(&self) -> bool {
+        self.months.iter().any(|month| month.has_details)
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -104,9 +111,9 @@ pub struct DeductionsColumns {
     pay: Amount,
     allowance: Amount,
     /// Pay and allowances.
-    gross: Amount,
+    pub gross: Amount,
     /// Deductions are above zero when they lower the net amount.
-    tax: Amount,
+    pub tax: Amount,
     pension: Amount,
     commission: Amount,
     /// Other deductions.
@@ -116,9 +123,9 @@ pub struct DeductionsColumns {
     /// What arrived without pay details.
     without_details: Amount,
     /// All deductions together.
-    deducted: Amount,
+    pub deducted: Amount,
     /// All payments, from their transactions.
-    arrived: Amount,
+    pub arrived: Amount,
 }
 
 impl DeductionsColumns {
@@ -163,7 +170,7 @@ pub async fn get_deductions(
 }
 
 /// A currency and a category of income.
-type Source = (Currency, i64);
+pub type Source = (Currency, i64);
 
 /// A line of income.
 #[derive(sqlx::FromRow)]
@@ -194,130 +201,173 @@ async fn deductions_year(
     this_year: i32,
 ) -> sqlx::Result<DeductionsYear> {
     let (first_year, last_year) = entry_years(conn, this_year).await?;
-    let details = pay::load(conn, None).await?;
-    // Of all years, so that a payslip of last year is enough to know the salary.
-    let lines: Vec<IncomeLine> = sqlx::query_as(
-        "SELECT a.currency, t.date, t.id, t.payee, l.category_id, l.amount
-         FROM transactions t
-         JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
-         JOIN transaction_lines l ON l.transaction_id = t.id AND l.kind = 'income'
-         ORDER BY t.date, t.id, l.position",
-    )
-    .fetch_all(&mut *conn)
-    .await?;
-    // Pay details stay whole, so all their income belongs to the category that comes first.
-    let mut category_of: HashMap<i64, i64> = HashMap::new();
-    for line in &lines {
-        category_of.entry(line.id).or_insert(line.category_id);
-    }
-    let mut connected: HashMap<i64, i64> = HashMap::new();
-    for details in &details {
-        let mut ids = details.transaction_ids();
-        if let Some(category) = ids.find_map(|id| category_of.get(&id)) {
-            connected.extend(details.transaction_ids().map(|id| (id, *category)));
-        }
-    }
-    let known: HashSet<_> = lines
-        .iter()
-        .filter(|line| connected.contains_key(&line.id))
-        .map(IncomeLine::kind)
-        .collect();
-    let mut arrived: BTreeMap<Source, Vec<&IncomeLine>> = BTreeMap::new();
-    for line in &lines {
-        if pay::month_of(&line.date).year() != year {
-            continue;
-        }
-        let category = match connected.get(&line.id) {
-            Some(category) => *category,
-            None if known.contains(&line.kind()) => line.category_id,
-            None => continue,
-        };
-        arrived
-            .entry((line.currency, category))
-            .or_default()
-            .push(line);
-    }
-
-    let (matching, open): (Vec<_>, Vec<_>) = details
-        .into_iter()
-        .partition(|details| details.state == PayState::Matching);
-    let explained: HashSet<i64> = matching
-        .iter()
-        .flat_map(PayDetails::transaction_ids)
-        .collect();
-    let mut paid: HashMap<Source, Vec<(Month, PayDetails)>> = HashMap::new();
-    for details in matching {
-        let category = { details.transaction_ids() }.find_map(|id| connected.get(&id));
-        let month = details.arrived().filter(|m| m.year() == year);
-        if let (Some(month), Some(&category)) = (month, category) {
-            let source = (details.currency, category);
-            paid.entry(source).or_default().push((month, details));
-        }
-    }
-
-    let mut sources: Vec<_> = arrived
-        .into_iter()
-        .map(|(source, lines)| {
-            let paid = paid.remove(&source).unwrap_or_default();
-            let (currency, category_id) = source;
-            let arrived_in = |month: &Month| {
-                let lines = lines.iter().filter(|l| pay::month_of(&l.date) == *month);
-                lines.fold(Amount::ZERO, |sum, line| sum.plus(line.amount))
-            };
-            let mut total = DeductionsColumns::default();
-            let mut all = Amount::ZERO;
-            let months = (1..=12)
-                .map(|number| {
-                    let month = Month::of(year, number).expect("the year is checked");
-                    let mut columns = DeductionsColumns::default();
-                    for (_, details) in paid.iter().filter(|(m, _)| *m == month) {
-                        columns.add(details);
-                        total.add(details);
-                    }
-                    let arrived = arrived_in(&month);
-                    all = all.plus(arrived);
-                    DeductionsMonth {
-                        has_details: paid.iter().any(|(m, _)| *m == month),
-                        month,
-                        columns: columns.with_arrived(arrived),
-                    }
-                })
-                .collect();
-            let mut missing: Vec<MissingDetails> = vec![];
-            for line in &lines {
-                if explained.contains(&line.id) {
-                    continue;
-                }
-                match missing.last_mut().filter(|last| last.id == line.id) {
-                    Some(last) => last.amount = last.amount.plus(line.amount),
-                    None => missing.push(MissingDetails {
-                        id: line.id,
-                        date: line.date.clone(),
-                        payee: line.payee.clone(),
-                        amount: line.amount,
-                    }),
-                }
-            }
-            let breakdown = breakdown(&paid);
-            SourceDeductions {
-                category_id,
-                currency,
-                breakdown,
-                missing,
-                months,
-                total: total.with_arrived(all),
-            }
-        })
-        .collect();
-    let place = |currency| Currency::ALL.iter().position(|c| *c == currency);
-    sources.sort_by_key(|s: &SourceDeductions| (place(s.currency), Reverse(s.total.arrived)));
+    let payments = Payments::read(conn).await?;
     Ok(DeductionsYear {
         year,
         first_year,
         last_year,
-        open,
-        sources,
+        sources: payments.sources(year),
+        open: payments.open,
     })
+}
+
+/// The payments of which something is deducted, of all years.
+pub struct Payments {
+    /// By the year and the month in which the money arrived.
+    years: BTreeMap<i32, BTreeMap<Source, Paid>>,
+    /// The transactions that have matching pay details.
+    explained: HashSet<i64>,
+    /// Pay details that wait for their money or do not match it.
+    open: Vec<PayDetails>,
+}
+
+/// The payments of a source in a year.
+#[derive(Default)]
+struct Paid {
+    lines: Vec<(Month, IncomeLine)>,
+    details: Vec<(Month, PayDetails)>,
+}
+
+impl Payments {
+    /// Reads all years, so that a payslip of last year is enough to know the salary.
+    pub async fn read(conn: &mut SqliteConnection) -> sqlx::Result<Self> {
+        let details = pay::load(conn, None).await?;
+        let lines: Vec<IncomeLine> = sqlx::query_as(
+            "SELECT a.currency, t.date, t.id, t.payee, l.category_id, l.amount
+             FROM transactions t
+             JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
+             JOIN transaction_lines l ON l.transaction_id = t.id AND l.kind = 'income'
+             ORDER BY t.date, t.id, l.position",
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        // Pay details stay whole, so all their income belongs to the category that comes first.
+        let mut category_of: HashMap<i64, i64> = HashMap::new();
+        for line in &lines {
+            category_of.entry(line.id).or_insert(line.category_id);
+        }
+        let mut connected: HashMap<i64, i64> = HashMap::new();
+        for details in &details {
+            let mut ids = details.transaction_ids();
+            if let Some(category) = ids.find_map(|id| category_of.get(&id)) {
+                connected.extend(details.transaction_ids().map(|id| (id, *category)));
+            }
+        }
+        let known: HashSet<_> = lines
+            .iter()
+            .filter(|line| connected.contains_key(&line.id))
+            .map(IncomeLine::kind)
+            .collect();
+        let mut years: BTreeMap<i32, BTreeMap<Source, Paid>> = BTreeMap::new();
+        for line in lines {
+            let category = match connected.get(&line.id) {
+                Some(category) => *category,
+                None if known.contains(&line.kind()) => line.category_id,
+                None => continue,
+            };
+            let month = pay::month_of(&line.date);
+            let sources = years.entry(month.year()).or_default();
+            let paid = sources.entry((line.currency, category)).or_default();
+            paid.lines.push((month, line));
+        }
+
+        let (matching, open): (Vec<_>, Vec<_>) = details
+            .into_iter()
+            .partition(|details| details.state == PayState::Matching);
+        let explained: HashSet<i64> = matching
+            .iter()
+            .flat_map(PayDetails::transaction_ids)
+            .collect();
+        for details in matching {
+            let category = { details.transaction_ids() }.find_map(|id| connected.get(&id));
+            if let (Some(month), Some(&category)) = (details.arrived(), category) {
+                let sources = years.entry(month.year()).or_default();
+                let paid = sources.entry((details.currency, category)).or_default();
+                paid.details.push((month, details));
+            }
+        }
+        Ok(Self {
+            years,
+            explained,
+            open,
+        })
+    }
+
+    /// The years in which any payment arrived.
+    pub fn years(&self) -> impl Iterator<Item = i32> {
+        self.years.keys().copied()
+    }
+
+    /// The matching pay details whose money arrived in a year, with the month.
+    pub fn details(&self, year: i32) -> impl Iterator<Item = (Source, &(Month, PayDetails))> {
+        let sources = self.years.get(&year).into_iter().flatten();
+        sources.flat_map(|(source, paid)| paid.details.iter().map(|details| (*source, details)))
+    }
+
+    /// The sources of a year, largest first in each currency.
+    pub fn sources(&self, year: i32) -> Vec<SourceDeductions> {
+        let all = self.years.get(&year).into_iter().flatten();
+        let mut sources: Vec<_> = all
+            .map(|(source, paid)| self.source(year, *source, paid))
+            .collect();
+        sources.sort_by_key(|s| (place(s.currency), Reverse(s.total.arrived)));
+        sources
+    }
+
+    fn source(&self, year: i32, source: Source, paid: &Paid) -> SourceDeductions {
+        let (currency, category_id) = source;
+        let arrived_in = |month: &Month| {
+            let lines = paid.lines.iter().filter(|(m, _)| m == month);
+            lines.fold(Amount::ZERO, |sum, (_, line)| sum.plus(line.amount))
+        };
+        let mut total = DeductionsColumns::default();
+        let mut all = Amount::ZERO;
+        let months = (1..=12)
+            .map(|number| {
+                let month = Month::of(year, number).expect("the year is checked");
+                let mut columns = DeductionsColumns::default();
+                for (_, details) in paid.details.iter().filter(|(m, _)| *m == month) {
+                    columns.add(details);
+                    total.add(details);
+                }
+                let arrived = arrived_in(&month);
+                all = all.plus(arrived);
+                DeductionsMonth {
+                    has_details: paid.details.iter().any(|(m, _)| *m == month),
+                    month,
+                    columns: columns.with_arrived(arrived),
+                }
+            })
+            .collect();
+        let mut missing: Vec<MissingDetails> = vec![];
+        for (_, line) in &paid.lines {
+            if self.explained.contains(&line.id) {
+                continue;
+            }
+            match missing.last_mut().filter(|last| last.id == line.id) {
+                Some(last) => last.amount = last.amount.plus(line.amount),
+                None => missing.push(MissingDetails {
+                    id: line.id,
+                    date: line.date.clone(),
+                    payee: line.payee.clone(),
+                    amount: line.amount,
+                }),
+            }
+        }
+        SourceDeductions {
+            category_id,
+            currency,
+            breakdown: breakdown(&paid.details),
+            missing,
+            months,
+            total: total.with_arrived(all),
+        }
+    }
+}
+
+/// The place of a currency in the usual order.
+pub fn place(currency: Currency) -> Option<usize> {
+    Currency::ALL.iter().position(|c| *c == currency)
 }
 
 /// Adds up the lines of pay details by what they are for.

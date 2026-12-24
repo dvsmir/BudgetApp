@@ -961,6 +961,7 @@ impl Model {
         self.compare_dashboard().await;
         self.compare_income().await;
         self.compare_wealth().await;
+        self.compare_trends().await;
         for (currency, code) in CURRENCIES.into_iter().enumerate() {
             for viewed in [FIRST, 9, 12] {
                 let budget = view(&self.app, &month(viewed), code).await;
@@ -977,6 +978,108 @@ impl Model {
 }
 
 impl Model {
+    /// Checks that Trends shows what the dashboard and the Deductions page show of each year, and
+    /// that its totals add up.
+    async fn compare_trends(&self) {
+        let trends = self.app.get("/trends?month=2026-12").await;
+        let (first, last) = (&trends["firstYear"], &trends["lastYear"]);
+        let years = first.as_i64().unwrap()..=last.as_i64().unwrap();
+        let mut boards = vec![];
+        for year in years {
+            let at = |page| format!("/{page}?year={year}&month=2026-12");
+            let board = self.app.get(&at("dashboard")).await;
+            boards.push((year, board, self.app.get(&at("deductions")).await));
+        }
+        let list = |value: &Value| value.as_array().unwrap().clone();
+        for (shown, totals) in list(&trends["wealth"]).iter().zip(list(&trends["totals"])) {
+            let code = &shown["currency"];
+            assert_eq!(totals["currency"], *code);
+            let mut months = vec![];
+            let mut ends = 0;
+            let mut left = 0;
+            let growth = list(&shown["years"]);
+            assert_eq!(growth.last().unwrap()["year"], *last);
+            for row in &growth {
+                let year = row["year"].as_i64().unwrap();
+                let (_, board, _) = boards.iter().find(|b| b.0 == year).unwrap();
+                let reasons = REASONS.map(|c| minor(&row[c]));
+                // All but the opened accounts.
+                let sum = reasons.iter().sum::<i64>() - minor(&row["opened"]);
+                assert_eq!(minor(&row["growth"]), sum, "{code} {year}");
+                assert_eq!(minor(&row["start"]), ends, "{code} {year}");
+                ends += sum + minor(&row["opened"]);
+                assert_eq!(minor(&row["end"]), ends, "{code} {year}");
+                left += minor(&row["incomeLessCosts"]);
+                let wealth = list(&board["wealth"]);
+                let Some(same) = wealth.iter().find(|w| w["currency"] == *code) else {
+                    assert_eq!((reasons, ends), ([0; 8], 0), "{code} {year}");
+                    continue;
+                };
+                for column in REASONS.iter().chain(&["start", "end"]) {
+                    assert_eq!(row[column], same["total"][column], "{code} {year} {column}");
+                }
+                let started = list(&same["months"]);
+                months.extend(started.into_iter().filter(|m| m["started"] == true));
+            }
+            for row in list(&shown["months"]) {
+                let get = |column: &str| minor(&row[column]);
+                assert_eq!(get("funds") + get("assets") + get("debts"), get("wealth"));
+                assert!(get("debts") <= 0 && get("assets") >= 0);
+                match months.iter().find(|m| m["month"] == row["month"]) {
+                    Some(same) => assert_eq!(row["wealth"], same["end"], "{}", row["month"]),
+                    None => assert_eq!(get("wealth"), 0, "{}", row["month"]),
+                }
+            }
+
+            let get = |column: &str| match &totals[column] {
+                Value::Null => 0,
+                amount => minor(amount),
+            };
+            let deducted = get("taxed") + get("otherDeducted");
+            assert_eq!(get("earned") - deducted - get("spent"), left, "{code}");
+            assert_eq!(get("left"), left, "{code}");
+            let (mut income, mut costs, mut from_pay, mut missing) = (0, 0, 0, 0);
+            for (_, board, deductions) in &boards {
+                for year in list(&board["currencies"]) {
+                    if year["currency"] == *code {
+                        income += minor(&year["total"]["income"]);
+                        costs += minor(&year["total"]["costs"]);
+                    }
+                }
+                for source in list(&deductions["sources"]) {
+                    if source["currency"] == *code {
+                        from_pay += minor(&source["total"]["deducted"]);
+                        missing += list(&source["missing"]).len();
+                    }
+                }
+            }
+            assert_eq!(get("earned"), income + from_pay, "{code}");
+            assert_eq!((get("spent"), deducted), (costs, from_pay), "{code}");
+            assert_eq!(totals["incomplete"], missing > 0, "{code}");
+        }
+        for (year, _, deductions) in &boards {
+            let sources = list(&deductions["sources"]);
+            for source in list(&trends["pay"]) {
+                let years = list(&source["years"]);
+                let row = years.iter().find(|y| y["year"] == *year);
+                let is_same =
+                    |s: &&Value| ["categoryId", "currency"].iter().all(|c| s[c] == source[c]);
+                let same = sources.iter().find(is_same);
+                let Some(row) = row else {
+                    assert!(same.is_none());
+                    continue;
+                };
+                let Some(same) = same else {
+                    assert_eq!((minor(&row["arrived"]), minor(&row["gross"])), (0, 0));
+                    continue;
+                };
+                for (column, amount) in same["total"].as_object().unwrap() {
+                    assert_eq!(row[column], *amount, "{year} {column}");
+                }
+            }
+        }
+    }
+
     /// Checks that wealth and each account add up in every month and year, that each month starts
     /// where the one before ends, and that the last year ends with the balances of the accounts.
     async fn compare_wealth(&self) {

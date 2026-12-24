@@ -23,6 +23,7 @@ mod support;
 mod tags;
 mod transactions;
 mod transfers;
+mod trends;
 mod value_updates;
 mod wealth;
 mod web;

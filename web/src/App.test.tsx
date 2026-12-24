@@ -27,7 +27,14 @@ const menu = () => {
 test("the menu has the daily pages and the settings, and marks the current one", async () => {
   open("/", server);
   await waitFor(() => expect(menu().current).toEqual(["Dashboard"]));
-  expect(menu().names).toEqual(["Dashboard", "Budget", "Transactions", "Deductions", "Settings"]);
+  expect(menu().names).toEqual([
+    "Dashboard",
+    "Budget",
+    "Transactions",
+    "Deductions",
+    "Trends",
+    "Settings",
+  ]);
   await user.click(screen.getByRole("link", { name: "Transactions" }));
   await screen.findByRole("heading", { name: "Transactions" });
   expect(menu().current).toEqual(["Transactions"]);

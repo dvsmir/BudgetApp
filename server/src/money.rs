@@ -83,6 +83,15 @@ impl Amount {
         Ok(Self(if negative { -minor } else { minor }))
     }
 
+    /// The number of hundredths, for calculations that need more than sums.
+    pub fn minor(self) -> i64 {
+        self.0
+    }
+
+    pub fn from_minor(minor: i64) -> Self {
+        Self(minor)
+    }
+
     pub fn is_positive(self) -> bool {
         self.0 > 0
     }

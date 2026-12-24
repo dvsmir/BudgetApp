@@ -2383,6 +2383,46 @@
           }
         }
       }
+    },
+    "/api/v1/trends": {
+      "get": {
+        "tags": [
+          "trends"
+        ],
+        "summary": "Wealth, growth and pay over all years.",
+        "operationId": "get_trends",
+        "parameters": [
+          {
+            "name": "month",
+            "in": "query",
+            "description": "The current month of the device. The service does not decide what today is.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Month"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Trends"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3817,6 +3857,71 @@
           }
         ]
       },
+      "Growth": {
+        "type": "object",
+        "description": "Why the wealth of a year changed. `end` is `start`, `growth` and `opened` together.",
+        "required": [
+          "year",
+          "start",
+          "growth",
+          "incomeLessCosts",
+          "gains",
+          "debtInterest",
+          "fees",
+          "market",
+          "exchanged",
+          "onItsWay",
+          "opened",
+          "end"
+        ],
+        "properties": {
+          "debtInterest": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Interest below zero, with the calculated interest of repayments."
+          },
+          "end": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "exchanged": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Transfers between accounts of different currencies."
+          },
+          "fees": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Value updates with the reason costs."
+          },
+          "gains": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Dividends, and interest above zero."
+          },
+          "growth": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The seven reasons below together: the change without opened accounts."
+          },
+          "incomeLessCosts": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Income minus expenses, with refunds."
+          },
+          "market": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "onItsWay": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The other transfers: money that left in one year and arrives in another."
+          },
+          "opened": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Opening balances."
+          },
+          "start": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "Import": {
         "type": "object",
         "required": [
@@ -4241,6 +4346,38 @@
         "example": "2026-12",
         "pattern": "^\\d{4}-\\d{2}$"
       },
+      "MonthEnd": {
+        "type": "object",
+        "description": "The balances at the end of a month.",
+        "required": [
+          "month",
+          "funds",
+          "assets",
+          "debts",
+          "wealth"
+        ],
+        "properties": {
+          "assets": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Tracking accounts above zero."
+          },
+          "debts": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Tracking accounts below zero."
+          },
+          "funds": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "All on-budget accounts."
+          },
+          "month": {
+            "$ref": "#/components/schemas/Month"
+          },
+          "wealth": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Funds, assets and debts together."
+          }
+        }
+      },
       "MonthRow": {
         "allOf": [
           {
@@ -4644,6 +4781,32 @@
           "other"
         ]
       },
+      "PayHistory": {
+        "type": "object",
+        "description": "The payments of a source in each year.",
+        "required": [
+          "categoryId",
+          "currency",
+          "years"
+        ],
+        "properties": {
+          "categoryId": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The category of its income."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayYear"
+            },
+            "description": "Without gaps from its first year to the current one, and later ones in which it was paid."
+          }
+        }
+      },
       "PayIncome": {
         "type": "object",
         "description": "Income as pay details can be connected to it.",
@@ -4762,6 +4925,46 @@
           "waiting",
           "matching",
           "notMatching"
+        ]
+      },
+      "PayYear": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/DeductionsColumns"
+          },
+          {
+            "type": "object",
+            "required": [
+              "year",
+              "hasDetails"
+            ],
+            "properties": {
+              "deductedShare": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "All deductions in percent of the gross amount. Set together with `taxShare`.",
+                "example": "35.0"
+              },
+              "hasDetails": {
+                "type": "boolean",
+                "description": "Whether any payment has pay details. Otherwise only `arrived` is known."
+              },
+              "taxShare": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Taxes in percent of the gross amount, with one decimal. Not set without a gross amount\nabove zero.",
+                "example": "30.0"
+              },
+              "year": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          }
         ]
       },
       "Payer": {
@@ -5387,6 +5590,124 @@
         },
         "additionalProperties": false
       },
+      "Trends": {
+        "type": "object",
+        "description": "All years with entries. Amounts of a year are totals, also of a year that is not over.",
+        "required": [
+          "firstYear",
+          "lastYear",
+          "totals",
+          "wealth",
+          "pay"
+        ],
+        "properties": {
+          "firstYear": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The year of the first entry, or the current year when there is none."
+          },
+          "lastYear": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The current year, or the year of the latest entry if that is later."
+          },
+          "pay": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayHistory"
+            },
+            "description": "The sources of the Deductions page. Largest first in each currency."
+          },
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrendsTotals"
+            },
+            "description": "For each currency with entries."
+          },
+          "wealth": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WealthHistory"
+            },
+            "description": "For each currency with entries."
+          }
+        }
+      },
+      "TrendsTotals": {
+        "type": "object",
+        "description": "One currency in all years.",
+        "required": [
+          "currency",
+          "earned",
+          "spent",
+          "left",
+          "incomplete",
+          "withoutRates"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "earned": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Income, and what was deducted from it before it arrived."
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "Whether income without its pay details makes earned, taxed and saved too low."
+          },
+          "left": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Earned without taxes, other deductions and what was spent."
+          },
+          "otherDeducted": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "The other deductions of pay details. Set together with `taxed`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "Estimate of the income tax that the Dutch 30% ruling saved, rounded to 100 euros. Not set\nwhen no pay details have a tax-free part, or when the rates of none of their years are known."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spent": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Expenses minus refunds."
+          },
+          "taxed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "The taxes of pay details. Not set when there are none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withoutRates": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "Years with a tax-free part that are not in `saved`, because their tax rates are not known."
+          }
+        }
+      },
       "User": {
         "type": "object",
         "required": [
@@ -5604,6 +5925,34 @@
           },
           "total": {
             "$ref": "#/components/schemas/AccountPeriod"
+          }
+        }
+      },
+      "WealthHistory": {
+        "type": "object",
+        "description": "The wealth of one currency since its first entry.",
+        "required": [
+          "currency",
+          "months",
+          "years"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthEnd"
+            },
+            "description": "From the month of the first entry to the last month that has started."
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Growth"
+            },
+            "description": "From the year of the first entry to the current one, or that of the latest entry."
           }
         }
       },

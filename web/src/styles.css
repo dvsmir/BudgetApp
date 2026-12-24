@@ -17,10 +17,12 @@
   --field: #636b78;
   --focus: #7dd3fc;
   --bad: #eb6263;
-  /* Bars of income, costs and repayments. Never text. */
+  /* Bars and areas of graphs, see docs/style.md. Never text. */
   --income: #338ced;
   --costs: #e76624;
   --repayments: #9b6bd6;
+  --green: #199e70;
+  --amber: #c98500;
   --radius: 6px;
   --mono: "Site Mono", ui-monospace, Consolas, monospace;
   --sans: "Site Sans", "Segoe UI", system-ui, sans-serif;
@@ -86,7 +88,8 @@ h2 small {
 }
 
 /* Names that the household chose stay as they were typed. */
-h2.own {
+h2.own,
+h3.own {
   font: 600 1rem/1.4 var(--sans);
   color: var(--ink);
   text-transform: none;
@@ -145,8 +148,18 @@ nav .place:last-child {
   margin-left: auto;
 }
 
-/* Five pages have to fit on the line of a phone. */
-@media (max-width: 26rem) {
+nav svg {
+  display: none;
+  width: 1.05rem;
+  height: 1.05rem;
+  vertical-align: -0.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+
+/* Six pages have to fit on the line of a phone. */
+@media (max-width: 33rem) {
   nav {
     justify-content: space-between;
     gap: 0 0.4rem;
@@ -155,6 +168,25 @@ nav .place:last-child {
 
   nav .place:last-child {
     margin-left: 0;
+  }
+}
+
+/* Here only with a symbol for the settings. Screen readers still find its name. */
+@media (max-width: 26rem) {
+  nav {
+    padding-inline: max(0.75rem, env(safe-area-inset-left)) max(0.75rem, env(safe-area-inset-right));
+  }
+
+  nav .place span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  nav svg {
+    display: inline;
   }
 }
 
@@ -1518,7 +1550,8 @@ summary {
 
 /* The page is long and has tables side by side, so it may be wider than the others. */
 main:has(> .now),
-main:has(> .deductions-title) {
+main:has(> .deductions-title),
+main:has(> .trends-title) {
   max-width: 150rem;
   gap: 1rem;
   padding-inline: max(clamp(1rem, 2vw, 2.5rem), env(safe-area-inset-left))
@@ -2052,7 +2085,7 @@ main:has(> .deductions-title) {
 
 /* Every second month in a narrow graph, so that the names do not touch. */
 @container (max-width: 32rem) {
-  .ticks span:nth-child(even) {
+  .ticks:not(.years) span:nth-child(even) {
     visibility: hidden;
   }
 }
@@ -2152,6 +2185,265 @@ main:has(> .deductions-title) {
 
   .beside.steady:has(> .side) .entries-head > :is(:nth-child(4), :nth-child(5)) {
     display: none;
+  }
+}
+
+/* Trends */
+
+.trends {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.trends .hint {
+  max-width: 75ch;
+}
+
+.trends .part {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.all-totals {
+  display: grid;
+  gap: 1.25rem 1.5rem;
+  margin: 0;
+}
+
+.all-totals dt {
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+
+.all-totals dd {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--ink-2);
+}
+
+.all-totals dd.money {
+  font: 500 1.625rem/1.3 var(--mono);
+  color: var(--ink);
+}
+
+/* The pointer is on the plots, and only the keyboard on the control over them. */
+.trends .plots {
+  touch-action: pan-y;
+  cursor: crosshair;
+}
+
+.trends .plots input.scrub {
+  pointer-events: none;
+}
+
+.trends .strip .readout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  font-weight: 400;
+}
+
+.trends .readout strong {
+  font-weight: 500;
+}
+
+.trends .readout small {
+  font-size: inherit;
+  color: var(--ink-2);
+}
+
+.strip [data-kind="assets"],
+.strip [data-kind="pension"] {
+  --kind: var(--green);
+}
+
+.strip [data-kind="debts"],
+.strip [data-kind="commission"] {
+  --kind: var(--repayments);
+}
+
+.strip [data-kind="tax"],
+.strip [data-kind="below"] {
+  --kind: var(--costs);
+}
+
+.strip [data-kind="other"] {
+  --kind: var(--amber);
+}
+
+.strip polygon[data-kind] {
+  fill: var(--kind, var(--income));
+  fill-opacity: 0.5;
+}
+
+.strip[data-kind="history"] polyline {
+  stroke: var(--ink);
+}
+
+.strip[data-kind="history"] .dot {
+  background: var(--ink);
+}
+
+.strip[data-kind="history"] .plot {
+  height: 14rem;
+}
+
+.key[data-kind="wealth"]::before {
+  height: 2px;
+  vertical-align: middle;
+  background: var(--ink);
+}
+
+/* Parts on each other have a gap, and the smallest amount can still be seen. */
+.trends .column {
+  width: min(56% / var(--years), 3.5rem);
+  min-height: 2px;
+  background: var(--kind, var(--income));
+}
+
+.trends .column[data-stacked] {
+  border-bottom: 2px solid var(--surface);
+}
+
+/* What arrived without a payslip is net, but its gross amount is not known. */
+.strip .column[data-kind="without"],
+.key[data-kind="without"]::before {
+  background: repeating-linear-gradient(
+    45deg,
+    var(--income) 0 2px,
+    transparent 2px 6px
+  );
+  outline: 1px solid var(--income);
+  outline-offset: -1px;
+}
+
+.trends .strip:has(.year) .marker {
+  display: none;
+}
+
+.strip .year {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--rule);
+}
+
+.trends .strip[data-kind="growth"] .plot,
+.trends .strip[data-kind="pay"] .plot {
+  height: 15rem;
+}
+
+.trends .strip[data-kind="reason"] .plot {
+  height: 6rem;
+}
+
+.years-growth {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.5rem;
+}
+
+.years-growth h4 {
+  padding-left: 3.5rem;
+  font: 500 0.8125rem/1.5 var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.years-growth .small {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+  gap: 1.5rem 1.25rem;
+  align-content: start;
+}
+
+.ticks.years {
+  container-type: inline-size;
+  height: 2rem;
+  line-height: 1.25;
+}
+
+.ticks.years span {
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* With little room, only every second or every fourth year has a name, counted from the last. The
+   width is far below zero or far above what a name needs. */
+.ticks.years [data-every="1"] {
+  max-width: calc((100cqw / var(--years) - 2.1rem) * 1000);
+  overflow: hidden;
+}
+
+.ticks.years [data-every="2"] {
+  max-width: calc((100cqw / var(--years) - 1.05rem) * 1000);
+  overflow: hidden;
+}
+
+.ticks.years [data-marked] {
+  color: var(--ink);
+}
+
+.trends-table {
+  width: 100%;
+  min-width: 0;
+}
+
+.trends-table td,
+.trends-table th {
+  white-space: nowrap;
+}
+
+.trends-table thead small {
+  display: block;
+  color: var(--ink-2);
+}
+
+.trends-table .sum > * {
+  font-weight: 500;
+  border-top: 1px solid var(--edge);
+}
+
+.pays {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+/* The names stay visible beside at least one year. */
+@media (max-width: 47.99rem) {
+  .trends-table th[scope="row"] {
+    min-width: 7.5rem;
+    max-width: 7.5rem;
+    padding-left: 0;
+    white-space: normal;
+  }
+}
+
+@media (min-width: 48rem) {
+  .strip[data-kind="history"] .plot {
+    height: 18rem;
+  }
+
+  .all-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .all-totals {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .years-growth {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  }
+}
+
+@media (min-width: 100rem) {
+  .pays:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

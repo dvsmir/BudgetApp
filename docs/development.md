@@ -217,4 +217,52 @@ To support another layout:
 3. Add the function to `LAYOUTS` in `mod.rs`, and its descriptions to `usual_group`.
 4. Add a made-up payslip to `server/tests/api/payslips.rs`. Never use a real one.
 
+## Trends
+
+The Trends page (`server/src/trends.rs`) has all years in one request. It has no rules of its own, so
+it cannot disagree with the other pages:
+
+| Part | Comes from |
+| --- | --- |
+| Wealth of each month, growth and its reasons | `of_all_years` in `wealth.rs`. `Flows::add` decides the reason of a line, as for the dashboard |
+| Pay of each source and year | `Payments` in `deductions.rs`, which reads all years once, as for the Deductions page |
+| Totals | Both of them |
+
+- growth = the change of wealth without opened accounts
+- end of a year = start + growth + opened accounts
+- earned − taxed − other deductions − spent = left, which is the income less costs of all years
+
+A year is a total, also when it is not over. The randomised test compares every month and year with
+the dashboard and the Deductions page.
+
+### Saving of the 30% ruling
+
+`server/src/ruling.rs` estimates the income tax that the Dutch 30% ruling saved. No other amount uses
+it. It takes the matching payslips of one payer, category and year that have both of these lines:
+
+| Line | Meaning |
+| --- | --- |
+| "Correction 30%" or "Correct. 30% spec." | Takes the tax-free part out of the taxed pay |
+| "Exempt all." | Pays the same part tax-free. This is the amount that is used |
+
+Lines for earlier months, marked "(retroactive)", count too. The payslips do not say which other lines
+are taxed, so the calculation starts from the tax:
+
+1. The tax-free part and the withheld taxes are scaled to a whole year, by the months in which such
+   payslips were paid.
+2. It finds the yearly income with exactly this tax.
+3. It adds the tax-free part to this income. The tax on both, less the withheld tax, is what the
+   ruling saved in a year. The part of the months counts.
+
+Only the sum of all years is rounded, to 100 EUR.
+
+The rates are constants in `RATES`, for someone below the pension age. A year without rates is not
+estimated, and the page names it. To add a year:
+
+1. Find the tax brackets (box 1), the general tax credit ("algemene heffingskorting") and the labour
+   tax credit ("arbeidskorting") of the year on belastingdienst.nl. For older years they are in its
+   bulletin "Tarieven, bedragen en percentages loonheffingen".
+2. Add them to `RATES`. A limit belongs to the part below it.
+3. Add the tax at each limit to `TAXES` in the tests of the file. Calculate it without the module.
+
 The colours, fonts and shapes are described in [style](style.md).

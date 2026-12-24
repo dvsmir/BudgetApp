@@ -177,6 +177,14 @@ export function useDashboard(year: number, month: string) {
   });
 }
 
+/** Wealth, growth and pay over all years, seen in the current month of this device. */
+export function useTrends(month: string) {
+  return useQuery({
+    queryKey: ["trends", month],
+    queryFn: () => call(client.GET("/api/v1/trends", { params: { query: { month } } })),
+  });
+}
+
 /** Everyone with pay details, with the lines of the latest ones. */
 export function usePayers() {
   return useQuery({

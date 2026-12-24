@@ -691,5 +691,16 @@ async fn ten_years_of_entries_are_fast() {
     }
     println!("dashboard with 50,000 entries: {best:?}");
     assert!(best < std::time::Duration::from_millis(200), "{best:?}");
+
+    let mut best = std::time::Duration::MAX;
+    for _ in 0..5 {
+        let begin = std::time::Instant::now();
+        let shown = app.get("/trends?month=2036-12").await;
+        best = best.min(begin.elapsed());
+        assert_eq!(shown["wealth"][0]["years"][10]["end"], "460000.00");
+        assert_eq!(shown["totals"][0]["spent"], "40000.00");
+    }
+    println!("trends with 50,000 entries: {best:?}");
+    assert!(best < std::time::Duration::from_millis(200), "{best:?}");
     app.check().await;
 }

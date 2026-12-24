@@ -25,12 +25,14 @@ pub mod ledger;
 pub mod money;
 pub mod pay;
 pub mod payslip;
+pub mod ruling;
 pub mod summary;
 pub mod tags;
 pub mod text;
 pub mod tls;
 pub mod transactions;
 pub mod transfers;
+pub mod trends;
 pub mod wealth;
 pub mod web;
 

@@ -75,6 +75,34 @@ The next entry for the same payer starts with the same lines, without amounts.
 
 A commission that has its own row in the bank statement is a normal expense. Do not enter it here too.
 
+## Several years
+
+The Trends page shows what became of the gross pay in every year. Under "Pay by year", each source has a graph, the shares of the gross pay that were taxes and deductions, and a table. Choose a year in the table to open it here.
+
+At the top of the same page are the totals of all years:
+
+| Total | What it has |
+| --- | --- |
+| Earned | All income on the dashboard, and what payslips and commissions say was deducted before it arrived |
+| Taxed | The taxes on payslips. The other deductions are below it |
+| Spent | The costs on the dashboard, with what is left below it |
+
+Taxes that you pay from an account, such as an assessment, are in "Spent". A tax refund that arrives there raises "Earned" or lowers "Spent", by its category. When payslips are missing, the page says so, because earned and taxed are then too low.
+
+### Saved by the 30% ruling
+
+When payslips have the lines "Exempt all." and "Correction 30%" (or "Correct. 30% spec."), the totals also say how much income tax the Dutch 30% ruling saved. For each year and employer, the app calculates the tax with and without the tax-free part, with the tax rates and tax credits of that year. The number is an estimate, rounded to 100 EUR, and changes no other amount.
+
+It can differ from your real saving:
+
+- It has only months with a payslip. It does not guess what was tax-free without one.
+- It assumes that the whole year was like the months with payslips. Someone who worked only a part of the year pays less tax than that.
+- It does not know another income, mortgage interest or a tax partner. With a deduction for mortgage interest, the real saving can be smaller.
+- It uses the rates for someone below the pension age.
+- Two people at one employer count as one when their salaries have the same category.
+
+The app knows the tax rates of 2022 to 2027. The page names a year that it could not estimate.
+
 ## When something does not match
 
 If the connected income is changed later, the entry moves to "Not counted yet" with the difference. If the income is deleted, for example because an import was undone, it waits for the money again. Until it matches, its month shows only what arrived.
