@@ -513,16 +513,25 @@ function PayByYear(props: {
           const row = years.find(({ year }) => year === marked);
           const used = PAY.filter(([part]) => years.some((year) => !isZero(year[part])));
           const incomplete = years.filter((year) => !isZero(year.withoutDetails));
-          const amounts = row
-            ? [
-                ...(row.hasDetails
-                  ? used.map(([part, title]) => [part, title, formatShown(row[part], currency)])
-                  : []),
-                ...(isZero(row.withoutDetails)
-                  ? []
-                  : [["without", "Without payslip", formatShown(row.withoutDetails, currency)]]),
-              ]
-            : [];
+          // Money without a payslip is net pay too. Only its gross amount is not known.
+          const without = row && !isZero(row.withoutDetails);
+          const amounts = [
+            ...(row?.hasDetails ? [["net", "Net", formatShown(row.arrived, currency)]] : []),
+            ...(without
+              ? [
+                  [
+                    "without",
+                    row.hasDetails ? "Of net, without payslip" : "Net, without payslip",
+                    formatShown(row.withoutDetails, currency),
+                  ],
+                ]
+              : []),
+            ...(row?.hasDetails
+              ? used
+                  .filter(([part]) => part !== "net")
+                  .map(([part, title]) => [part, title, formatShown(row[part], currency)])
+              : []),
+          ];
           const gross = row?.hasDetails ? `Gross ${formatShown(row.gross, currency)}` : null;
           const share = row?.deductedShare == null ? null : `${row.deductedShare}% deducted`;
           const texts = [gross, share, ...amounts.map(([, title, amount]) => `${title} ${amount}`)];
@@ -551,8 +560,9 @@ function PayByYear(props: {
                   parts={(index) => {
                     const year = years[index]!;
                     return [
-                      ...PAY.map(([kind]) => ({ kind, amount: year[kind] })),
+                      { kind: "net", amount: year.net },
                       { kind: "without", amount: year.withoutDetails },
+                      ...PAY.slice(1).map(([kind]) => ({ kind, amount: year[kind] })),
                       // Taxes that were given back are only in the table.
                     ].filter(({ amount }) => isPositive(amount));
                   }}
@@ -592,9 +602,8 @@ function PayByYear(props: {
                     name: title,
                     cells: cells((year) => negated(year[part])),
                   })),
-                  { name: "Net", sum: true, cells: cells((year) => year.net) },
-                  { name: "Without payslip", cells: cells((year) => year.withoutDetails) },
-                  { name: "Arrived", sum: true, cells: cells((year) => year.arrived) },
+                  { name: "Net", sum: true, cells: cells((year) => year.arrived) },
+                  { name: "Of net, without payslip", cells: cells((year) => year.withoutDetails) },
                   { name: "Taxes, share of gross", cells: shares("taxShare") },
                   { name: "Deducted, share of gross", cells: shares("deductedShare") },
                 ]}

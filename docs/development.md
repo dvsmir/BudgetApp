@@ -193,7 +193,8 @@ so the state is calculated each time and never saved:
 
 The Deductions page (`server/src/deductions.rs`) covers only payments of which something is deducted.
 These are the income connected to pay details, and all other income with the same payee, category and
-currency. Each category in a currency is a source with its own table. Matching pay details count in
+currency. A category with taxes in its pay details is a salary: all its income in the currency counts,
+from any payee or none. Each category in a currency is a source with its own table. Matching pay details count in
 the month in which the money arrived. So, for each source and month:
 
 - gross − taxes − pension − commissions − other deductions = net

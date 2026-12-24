@@ -488,10 +488,10 @@ describe("pay by year", () => {
     ]);
     mark(2025);
     expect(readouts(source())).toEqual([
-      "Gross €30,000.00 | 35.0% deducted | Net €19,500.00 | Taxes €9,000.00 | Pension €1,500.00 | Without payslip €19,500.00",
+      "Gross €30,000.00 | 35.0% deducted | Net €39,000.00 | Of net, without payslip €19,500.00 | Taxes €9,000.00 | Pension €1,500.00",
     ]);
     mark(2023);
-    expect(readouts(source())).toEqual(["Without payslip €38,000.00"]);
+    expect(readouts(source())).toEqual(["Net, without payslip €38,000.00"]);
     expect(source().textContent).toContain(
       "Gross pay is not complete in 2023 and 2025, because payslips are missing.",
     );
@@ -511,9 +511,9 @@ describe("pay by year", () => {
       "tax",
       "pension",
       "net",
+      "without",
       "tax",
       "pension",
-      "without",
     ]);
     const of2024 = bars.slice(1, 4);
     expect(of2024.map(({ left }) => left)).toEqual([37.5, 37.5, 37.5]);
@@ -530,9 +530,8 @@ describe("pay by year", () => {
       "Gross: · €60,000.00 €30,000.00 ·",
       "Taxes: · -€18,000.00 -€9,000.00 ·",
       "Pension: · -€3,000.00 -€1,500.00 ·",
-      "Net: · €39,000.00 €19,500.00 ·",
-      "Without payslip: €38,000.00 · €19,500.00 ·",
-      "Arrived: €38,000.00 €39,000.00 €39,000.00 ·",
+      "Net: €38,000.00 €39,000.00 €39,000.00 ·",
+      "Of net, without payslip: €38,000.00 · €19,500.00 ·",
       "Taxes, share of gross: · 30.0% 30.0% ·",
       "Deducted, share of gross: · 35.0% 35.0% ·",
     ]);

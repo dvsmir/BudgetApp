@@ -607,8 +607,7 @@ async fn only_payments_with_deductions_are_on_the_page() {
     let december = add("2025-12-24", "3700", "Example Works", s.salary).await;
     let january = add("2026-01-25", "3800", "EXAMPLE  Works", s.salary).await;
     let march = add("2026-03-25", "3880", "Example Works", s.salary).await;
-    // The same category from somebody else, and the same payer for something else.
-    add("2026-03-10", "70", "A client", s.salary).await;
+    // The same payer for something else.
     add("2026-03-31", "5", "Example Works", interest).await;
 
     let body = pay("Example Works", "2026-03-24", &SALARY, &[march]);
@@ -644,6 +643,47 @@ async fn only_payments_with_deductions_are_on_the_page() {
     let path = format!("/pay-details/{}?version=1", saved["id"]);
     s.app.ok("DELETE", &path, Value::Null).await;
     assert_eq!(s.year(2026).await["sources"], json!([]));
+}
+
+#[tokio::test]
+async fn a_salary_counts_from_every_payer() {
+    let s = setup().await;
+    let dollars = s.app.account("Dollars", "USD", "onBudget", "0").await;
+    let bonus = s.app.category("income", "Bonus").await;
+    let add = async |account: i64, date: &str, amount: &str, payee: Value, category: i64| {
+        let line = json!({ "type": "income", "amount": amount, "categoryId": category });
+        let body = json!({ "accountId": account, "date": date, "amount": amount,
+            "payee": payee, "lines": [line] });
+        id(&s.app.post("/transactions", body).await)
+    };
+    let march = add(
+        s.bank,
+        "2026-03-25",
+        "3880",
+        json!("Example Works"),
+        s.salary,
+    )
+    .await;
+    // History without a payer, and an earlier employer.
+    let unnamed = add(s.bank, "2023-05-25", "3000", Value::Null, s.salary).await;
+    let earlier = add(s.bank, "2023-06-25", "2500", json!("Old Works"), s.salary).await;
+    // Another category without a payer, and the salary in a currency without any payslip.
+    add(s.bank, "2023-05-26", "40", Value::Null, bonus).await;
+    add(dollars, "2023-05-27", "50", Value::Null, s.salary).await;
+    assert_eq!(s.year(2023).await["sources"], json!([]));
+
+    let body = pay("Example Works", "2026-03-24", &SALARY, &[march]);
+    s.app.post("/pay-details", body).await;
+    let year = s.year(2023).await;
+    assert_eq!(year["sources"].as_array().unwrap().len(), 1);
+    let salary = currency(&year, "EUR");
+    assert_eq!(salary["total"]["arrived"], "5500.00");
+    assert_eq!(salary["total"]["withoutDetails"], "5500.00");
+    assert_eq!(salary["total"]["gross"], "0.00");
+    let missing: Vec<_> = { salary["missing"].as_array().unwrap().iter() }
+        .map(|m| m["id"].clone())
+        .collect();
+    assert_eq!(missing, [json!(unnamed), json!(earlier)]);
 }
 
 #[tokio::test]

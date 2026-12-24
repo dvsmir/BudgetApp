@@ -2,9 +2,11 @@
 //!
 //! The page covers only income of which something is deducted. That is known from pay details:
 //! income belongs here when it has the same payee, category and currency as income that is
-//! connected to some. So a salary counts in every month, also without its payslip, and interest
-//! never does. Each category is a source of its own, such as a salary and a side project. For each
-//! source, currency and month:
+//! connected to some. A category of which taxes were deducted is a salary, and all its income in the
+//! currency belongs here, from any payee or none: history from a spreadsheet does not name the
+//! employer. So a salary counts in every month, also without its payslip, and interest never does.
+//! Each category is a source of its own, such as a salary and a side project. For each source,
+//! currency and month:
 //!
 //! - `gross - deductions = net`, from the pay details that match their income
 //! - `net + without details = arrived`, from the transactions
@@ -247,10 +249,14 @@ impl Payments {
             category_of.entry(line.id).or_insert(line.category_id);
         }
         let mut connected: HashMap<i64, i64> = HashMap::new();
+        let mut salaries: HashSet<Source> = HashSet::new();
         for details in &details {
             let mut ids = details.transaction_ids();
             if let Some(category) = ids.find_map(|id| category_of.get(&id)) {
                 connected.extend(details.transaction_ids().map(|id| (id, *category)));
+                if details.lines.iter().any(|l| l.group == PayGroup::Tax) {
+                    salaries.insert((details.currency, *category));
+                }
             }
         }
         let known: HashSet<_> = lines
@@ -262,7 +268,11 @@ impl Payments {
         for line in lines {
             let category = match connected.get(&line.id) {
                 Some(category) => *category,
-                None if known.contains(&line.kind()) => line.category_id,
+                None if salaries.contains(&(line.currency, line.category_id))
+                    || known.contains(&line.kind()) =>
+                {
+                    line.category_id
+                }
                 None => continue,
             };
             let month = pay::month_of(&line.date);

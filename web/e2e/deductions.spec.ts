@@ -145,8 +145,8 @@ test("a payslip and a commission explain the income of March", async ({ page }) 
       "Mar",
       "Apr",
     ]);
-    // Salary 5000 + 400, and allowances 700 + 240. The client who paid directly and the child
-    // benefit are not here. February has a salary without its payslip.
+    // Salary 5000 + 400, and allowances 700 + 240. The client who paid directly is not
+    // here. February has a salary without its payslip, and March has other income of this category.
     expect(await rows(page, "Salary")).toEqual([
       "Gross +€6,340.00",
       "Salary +€5,000.00",
@@ -156,7 +156,7 @@ test("a payslip and a commission explain the income of March", async ({ page }) 
       "Wage tax -€1,550.00",
       "Spec tax rate -€710.00",
       "Sports club -€200.00",
-      "Arrived | €7,580.00€3,700.00 without breakdown | · | €3,700.00 | €3,880.00 | ·",
+      "Arrived | €7,880.00€4,000.00 without breakdown | · | €3,700.00 | €4,180.00€300.00 without breakdown | ·",
     ]);
     expect(await rows(page, "Lessons")).toEqual([
       "Gross +€100.00",
@@ -172,7 +172,7 @@ test("a payslip and a commission explain the income of March", async ({ page }) 
   });
 
   await test.step("the page fits, and the names stay visible", async () => {
-    await page.getByText("Without breakdown: payslip or commissions missing (1)").click();
+    await page.getByText("Without breakdown: payslip or commissions missing (2)").click();
     await expect(page.getByRole("link", { name: /Example Works.*3,700/ })).toBeVisible();
     await fits(page, "deductions");
     await page.setViewportSize({ width: 360, height: 800 });
@@ -186,7 +186,7 @@ test("a payslip and a commission explain the income of March", async ({ page }) 
   });
 
   await test.step("what arrived leads to the payslip", async () => {
-    await page.locator(".source").first().getByRole("link", { name: "€3,880.00" }).click();
+    await page.locator(".source").first().getByRole("link", { name: "€4,180.00" }).click();
     await page.getByRole("link", { name: /Example Works/ }).click();
     await page.getByRole("link", { name: "Gross pay and deductions" }).click();
     await expect(page.getByLabel("Paid by")).toHaveValue("EXAMPLE WORKS B.V.");

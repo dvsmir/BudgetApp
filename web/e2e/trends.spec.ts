@@ -41,7 +41,7 @@ async function setUp(page: Page) {
         accountId: account,
         date,
         amount: type === "expense" ? `-${amount}` : amount,
-        payee: type === "income" ? "Example Works" : "Shop",
+        payee: type === "expense" ? "Shop" : date < "2023" ? null : "Example Works",
         lines: [{ type, amount, categoryId: type === "income" ? salary : food }],
       })
     ).id as number;
@@ -59,7 +59,7 @@ async function setUp(page: Page) {
   const value = (account: number, date: string, change: string, reason: string) =>
     post(page, `/accounts/${account}/value-updates`, { date, change, reason });
 
-  // 2022 has no payslip. 2023 and 2024 have the 30% ruling, in six and in twelve months.
+  // 2022 has no payslip, and no payer, like history from a spreadsheet. 2023 and 2024 have the 30% ruling, in six and in twelve months.
   await add(bank, "2022-06-25", "income", "40000.00");
   for (const [year, exempt] of [
     [2023, "2275.00"],
@@ -170,9 +170,8 @@ test("five years, with every amount", async ({ page }) => {
       "Gross | · | €48,000.00 | €96,000.00 | €60,000.00 | €50,000.00",
       "Taxes | · | -€8,896.95 | -€18,609.46 | -€20,000.00 | -€15,000.00",
       "Pension | · | · | · | -€4,000.00 | ·",
-      "Net | · | €39,103.05 | €77,390.54 | €36,000.00 | €35,000.00",
-      "Without payslip | €40,000.00 | · | · | · | ·",
-      "Arrived | €40,000.00 | €39,103.05 | €77,390.54 | €36,000.00 | €35,000.00",
+      "Net | €40,000.00 | €39,103.05 | €77,390.54 | €36,000.00 | €35,000.00",
+      "Of net, without payslip | €40,000.00 | · | · | · | ·",
       "Taxes, share of gross | · | 18.5% | 19.4% | 33.3% | 30.0%",
       "Deducted, share of gross | · | 18.5% | 19.4% | 40.0% | 30.0%",
     ]);

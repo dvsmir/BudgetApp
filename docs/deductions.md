@@ -35,7 +35,7 @@ And lessons, where a client paid through a payment service:
 - In March, gross without the deductions is what arrived: 6340.00 − 2460.00 = 3880.00.
 - When only some payments of a month have a payslip or commission, the row "Arrived" says how much is "without breakdown", because its payslip or commissions are missing.
 
-The app finds the payments itself. Once one payslip is saved with its salary, all income from the same payer in the same category is on the page, in every month and year.
+The app finds the payments itself. Once one payslip with taxes is saved with its salary, all income of that category in that currency is on the page, in every month and year, from any payer. History that does not name the employer counts too. For commissions, only income from the same payer in the same category is on the page, because other clients may pay in full.
 
 Below each table are the payments of the source that still have no payslip or commission. Choose one to enter it.
 
@@ -78,6 +78,8 @@ A commission that has its own row in the bank statement is a normal expense. Do 
 ## Several years
 
 The Trends page shows what became of the gross pay in every year. Under "Pay by year", each source has a graph, the shares of the gross pay that were taxes and deductions, and a table. Choose a year in the table to open it here.
+
+A salary without a payslip counts as net pay, because it is what arrived. Its gross pay and taxes are not known, so it has stripes in the graph and is in the row "Of net, without payslip".
 
 At the top of the same page are the totals of all years:
 
