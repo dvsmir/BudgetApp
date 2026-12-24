@@ -267,3 +267,46 @@ estimated, and the page names it. To add a year:
 3. Add the tax at each limit to `TAXES` in the tests of the file. Calculate it without the module.
 
 The colours, fonts and shapes are described in [style](style.md).
+
+## Build and publish the image
+
+To run your own build, build the image and use `budgetapp` instead of `ghcr.io/dvsmir/budgetapp:1` in
+the commands of [operations](operations.md):
+
+```sh
+docker build -t budgetapp .
+```
+
+Versions are published by hand to `ghcr.io/dvsmir/budgetapp`, for x86-64 and 64-bit ARM. A new version is
+also needed now and then for security fixes of the base image, without a change to the app. For a version,
+here `1.0.0`:
+
+1. Set the version in `server/Cargo.toml`, generate the API description, and commit. The first number goes
+   up when users have to do something for the upgrade.
+
+2. Start from that commit, without other changes, and create a builder once:
+
+   ```sh
+   git status --short
+   docker buildx create --name budgetapp-publish --driver docker-container
+   ```
+
+3. Build it for this computer and run all tests. The browser tests use `budgetapp:test`:
+
+   ```sh
+   docker buildx build --builder budgetapp-publish --pull --load -t budgetapp:test .
+   ```
+
+4. Log in with a GitHub token that may write packages, and publish. What was tested is not built again:
+
+   ```sh
+   docker login ghcr.io
+   docker buildx build --builder budgetapp-publish --platform linux/amd64,linux/arm64 --provenance=false --label "org.opencontainers.image.version=1.0.0" --label "org.opencontainers.image.revision=$(git rev-parse HEAD)" -t ghcr.io/dvsmir/budgetapp:1.0.0 -t ghcr.io/dvsmir/budgetapp:1 -t ghcr.io/dvsmir/budgetapp:latest --push .
+   ```
+
+5. Tag the commit:
+
+   ```sh
+   git tag v1.0.0
+   git push origin main v1.0.0
+   ```

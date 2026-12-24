@@ -50,6 +50,7 @@ async fn serve() -> Result<()> {
     // Not `init`, which also collects the messages of libraries that use the crate `log`. Those
     // that read a PDF put parts of the file in them.
     tracing::subscriber::set_global_default(log)?;
+    tracing::info!("BudgetApp {}", env!("CARGO_PKG_VERSION"));
     let config = Config::from_env()?;
     let tls = tls::server_config(&config, OffsetDateTime::now_utc())?;
     let db = Db::open(&config.data_dir).await?;
@@ -68,6 +69,16 @@ async fn serve() -> Result<()> {
     let app = api::router(db.clone()).merge(web::router(&config.web_dir));
     let address = SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.port));
     tracing::info!("listening on port {} (HTTPS)", config.port);
+    if config.tls_files.is_none() {
+        let port = config.port;
+        match &config.computer {
+            Some(name) => tracing::info!("open https://{name}:{port}"),
+            None => tracing::info!(
+                "open https://localhost:{port}. For other devices, start the container with \
+                 --hostname \"$(hostname)\""
+            ),
+        }
+    }
     axum_server::bind_rustls(address, RustlsConfig::from_config(tls))
         .handle(handle)
         .serve(app.into_make_service())

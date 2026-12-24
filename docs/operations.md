@@ -1,34 +1,45 @@
 # Running the household budget
 
 The app is one container. It needs Docker and nothing else, and it works without internet access.
-The commands work in PowerShell and in a Linux or macOS terminal. In Git Bash on Windows, run
-`export MSYS_NO_PATHCONV=1` first.
+The commands work in PowerShell and in a Linux or macOS terminal, but not in the Windows Command
+Prompt. In Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first.
 
 ## Start
 
-1. Find the address of the computer that runs the app, for example `192.168.1.10`. Reserve it in
-   your router so that it does not change.
-
-2. In the folder of this repository, build the image:
+1. Start the container. Docker downloads the app the first time:
 
    ```sh
-   docker build -t budgetapp .
+   docker run -d --name budgetapp --hostname "$(hostname)" --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data ghcr.io/dvsmir/budgetapp:1
    ```
 
-3. Start the container. Replace `192.168.1.10` with your address:
+   `$(hostname)` fills in the name of your computer. The app needs it for its certificate.
 
-   ```sh
-   docker run -d --name budgetapp --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data -e BUDGET_TLS_NAMES=localhost,192.168.1.10 budgetapp
-   ```
-
-4. Create a user for each person. The command asks for a password:
+2. Create a user for each person. The command asks for a password:
 
    ```sh
    docker exec -it budgetapp budget user add anna
    ```
 
-5. Open `https://192.168.1.10:8443`. The browser warns about the certificate until you
-   [install it](#install-the-certificate).
+3. Read the address in the log, for example `https://homepc.local:8443`:
+
+   ```sh
+   docker logs budgetapp
+   ```
+
+4. Open it on any device in your network. The browser warns about the certificate until you
+   [install it](#install-the-certificate). On the computer itself, `https://localhost:8443` works too.
+
+### When a device does not find the name
+
+Windows 10 and later, macOS, iPhones and recent versions of Android find names that end with
+`.local`. On Linux, the computer that runs the app and the device that opens it need the service
+Avahi. If a device still does not find the name:
+
+- Try the name without `.local`, such as `https://homepc:8443`. Many routers know it.
+- Use the IP address of the computer. The browser then warns about the certificate, because the
+  address is not in it. To add the address, reserve it in your router so that it does not change,
+  and start the container with `-e BUDGET_TLS_NAMES=` and the address.
+- The firewall of the computer has to allow port 8443 and, for the name, UDP port 5353.
 
 If the page does not open, read the log:
 
@@ -42,7 +53,7 @@ Set them with `-e NAME=value` when you start the container.
 
 | Name | Default | Meaning |
 | --- | --- | --- |
-| `BUDGET_TLS_NAMES` | `localhost` | Host names and IP addresses that you use to open the app, separated by commas |
+| `BUDGET_TLS_NAMES` | not set | More host names and IP addresses for the certificate, separated by commas, such as an own domain. `localhost` and the name of the computer are always in it |
 | `BUDGET_TLS_CERT`, `BUDGET_TLS_KEY` | not set | Your own certificate and key as PEM files. Set both or neither |
 | `BUDGET_PORT` | `8443` | Port inside the container. To change only the outside port, use `-p 9000:8443` |
 | `BUDGET_DATA_DIR` | `/data` | Folder for all data |
@@ -89,15 +100,15 @@ a little between versions.
 - **Firefox** on a computer: go to *Settings > Privacy & Security > View Certificates >
   Authorities > Import*, and trust it for websites.
 
-The app creates a new certificate when you change `BUDGET_TLS_NAMES`, and at a start within 30 days
-of its end. A certificate is valid for 800 days. After that, install the new one on each device.
+The app creates a new certificate when the name of the computer or `BUDGET_TLS_NAMES` changes, and at
+a start within 30 days of its end. A certificate is valid for 800 days. After that, install the new one on each device.
 
 ### Your own certificate
 
 Mount a folder with the files and set both paths. User 1000 must be able to read them.
 
 ```sh
-docker run -d --name budgetapp --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data -v /path/to/certs:/certs:ro -e BUDGET_TLS_CERT=/certs/cert.pem -e BUDGET_TLS_KEY=/certs/key.pem budgetapp
+docker run -d --name budgetapp --hostname "$(hostname)" --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data -v /path/to/certs:/certs:ro -e BUDGET_TLS_CERT=/certs/cert.pem -e BUDGET_TLS_KEY=/certs/key.pem ghcr.io/dvsmir/budgetapp:1
 ```
 
 The app does not start if the files are missing, do not belong together or have expired. The log
@@ -140,7 +151,7 @@ This replaces all data with the data from the time of the backup. Entries added 
    database you had goes to the folder `replaced`.
 
    ```sh
-   docker run --rm -v budgetapp-data:/data --entrypoint sh budgetapp -ec "cd /data; cp backups/budget-20261213T225226Z.sqlite restored; mkdir -p replaced; mv budget.sqlite* replaced/; mv restored budget.sqlite"
+   docker run --rm -v budgetapp-data:/data --entrypoint sh ghcr.io/dvsmir/budgetapp:1 -ec "cd /data; cp backups/budget-20261213T225226Z.sqlite restored; mkdir -p replaced; mv budget.sqlite* replaced/; mv restored budget.sqlite"
    ```
 
 5. Start the app and compare the balances:
@@ -154,21 +165,24 @@ This replaces all data with the data from the time of the backup. Entries added 
 1. Keep the current image, so that you can go back:
 
    ```sh
-   docker tag budgetapp budgetapp:previous
+   docker tag ghcr.io/dvsmir/budgetapp:1 budgetapp:previous
    ```
 
-2. Get the new version of this repository and build the image:
+2. Download the new version:
 
    ```sh
-   docker build -t budgetapp .
+   docker pull ghcr.io/dvsmir/budgetapp:1
    ```
 
-3. Replace the container. The data stays in the volume:
+3. Replace the container. The data and the certificate stay in the volume:
 
    ```sh
    docker rm -f budgetapp
-   docker run -d --name budgetapp --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data -e BUDGET_TLS_NAMES=localhost,192.168.1.10 budgetapp
+   docker run -d --name budgetapp --hostname "$(hostname)" --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data ghcr.io/dvsmir/budgetapp:1
    ```
+
+Start it with the same settings as before. The number at the end of the image name is the main version.
+To stay on one version, use its whole number, such as `1.0.0`. The log says which one runs.
 
 If the new version changes the structure of the database, it makes a backup first. The log then has
 the line `backup before the database upgrade` with the file name.
@@ -188,5 +202,5 @@ the line `backup before the database upgrade` with the file name.
 3. Start the previous version:
 
    ```sh
-   docker run -d --name budgetapp --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data -e BUDGET_TLS_NAMES=localhost,192.168.1.10 budgetapp:previous
+   docker run -d --name budgetapp --hostname "$(hostname)" --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data budgetapp:previous
    ```

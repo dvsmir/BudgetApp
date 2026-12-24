@@ -18,8 +18,9 @@ export function docker(args: string[], input?: string): string {
 }
 
 /** Starts the service with the data folder that is there, or a new one. */
-export async function start() {
-  docker(["run", "-d", "--name", NAME, "-p", `${PORT}:8443`, "-v", `${VOLUME}:/data`, IMAGE]);
+export async function start(...options: string[]) {
+  const usual = ["--name", NAME, "-p", `${PORT}:8443`, "-v", `${VOLUME}:/data`];
+  docker(["run", "-d", ...usual, ...options, IMAGE]);
   for (let i = 0; i < 50; i++) {
     if (await certificate().catch(() => null)) {
       return;
@@ -51,12 +52,20 @@ export function clean() {
   docker(["volume", "rm", "-f", VOLUME]);
 }
 
+export const log = () => docker(["logs", NAME]);
+
 /** Fingerprint of the certificate that the service uses. */
-export function certificate(): Promise<string> {
+export const certificate = async () => (await peer()).fingerprint256;
+
+/** The names that the certificate covers. */
+export const certificateNames = async () =>
+  (await peer()).subjectaltname!.split(", ").map((name) => name.replace(/^DNS:/, "")).sort();
+
+function peer(): Promise<import("node:tls").PeerCertificate> {
   return new Promise((resolve, reject) => {
     const request = https(URL, { rejectUnauthorized: false, agent: false }, (response) => {
       const socket = response.socket as import("node:tls").TLSSocket;
-      resolve(socket.getPeerCertificate().fingerprint256);
+      resolve(socket.getPeerCertificate());
       response.resume();
     });
     request.on("error", reject);

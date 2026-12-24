@@ -17,12 +17,14 @@ a browser, on a computer or a phone. There is no cloud service, and it works wit
   an import as a whole.
 - **Know where your pay goes.** Add your payslips to see gross pay, taxes, pension and commissions behind
   the money that arrives. One PDF layout is read so far, and any other payslip can be entered by hand. The
-  files are not kept.
+  files are not kept. With the Dutch 30% ruling, the app also estimates how much tax it saved you.
 - **Look back over the years.** Totals of what you earned, paid in taxes and spent, your wealth over time,
   growth by year with its reasons, and pay by year from gross to net.
 - **Use several currencies.** Euros, US dollars and rubles are kept apart and never converted, so every
   total is an amount you really have.
 - **Share it at home.** Each person has their own login, and everyone sees and changes the same budget.
+
+![Trends: what was earned, taxed and spent, and wealth over four years](docs/images/trends.png)
 
 | Plan the month | On a phone |
 | --- | --- |
@@ -30,32 +32,27 @@ a browser, on a computer or a phone. There is no cloud service, and it works wit
 
 ## Get it
 
-You need [Docker](https://docs.docker.com/get-started/get-docker/) and [Git](https://git-scm.com/downloads).
-There is no ready-made image yet, so you build it once from this repository.
+You need [Docker](https://docs.docker.com/get-started/get-docker/), on a computer with an Intel, AMD or ARM
+processor. Run the commands in PowerShell on Windows, or in a terminal on Linux or macOS.
 
-1. Download and build the app:
-
-   ```sh
-   git clone https://github.com/dvsmir/BudgetApp.git
-   cd BudgetApp
-   docker build -t budgetapp .
-   ```
-
-2. Start it. Replace `192.168.1.10` with the address of your computer on the home network:
+1. Start the app. Docker downloads it the first time:
 
    ```sh
-   docker run -d --name budgetapp --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data -e BUDGET_TLS_NAMES=localhost,192.168.1.10 budgetapp
+   docker run -d --name budgetapp --hostname "$(hostname)" --restart unless-stopped -p 8443:8443 -v budgetapp-data:/data ghcr.io/dvsmir/budgetapp:1
    ```
 
-3. Create a user for each person. The command asks for a password:
+2. Create a user for each person. The command asks for a password:
 
    ```sh
    docker exec -it budgetapp budget user add anna
    ```
 
-4. Open `https://localhost:8443` on the same computer, or `https://192.168.1.10:8443` on any device at
-   home. The browser warns about the certificate, because the app makes its own. Accept it, or
-   [install the certificate](docs/operations.md#install-the-certificate) once on each device.
+3. Open `https://localhost:8443` on the same computer. On any other device at home, use the name of the
+   computer. For a computer with the name `homepc`, it is `https://homepc.local:8443`. The log has it too:
+   `docker logs budgetapp`.
+
+The browser warns about the certificate, because the app makes its own for your computer. Accept it, or
+[install the certificate](docs/operations.md#install-the-certificate) once on each device.
 
 Then add your accounts and categories in Settings, or [load them from a file](docs/configuration.md), and
 [import your history](docs/import.md).
@@ -70,7 +67,7 @@ backups, restoring, upgrades and settings.
 
 - [Running the app](docs/operations.md): settings, users, the certificate, backups and upgrades
 - [Importing](docs/import.md): bank statements and the CSV format
-- [Deductions](docs/deductions.md): payslips and commissions
+- [Deductions](docs/deductions.md): payslips, commissions and the totals of several years
 - [Configuration file](docs/configuration.md): accounts, categories and keywords in one file
 
 ## Technical details
