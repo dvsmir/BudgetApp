@@ -9,7 +9,7 @@ import {
   type Transfer,
   type TransferInput,
 } from "../api";
-import { choices, type Lists, useChange, useFreshCopy, useLists } from "../data";
+import { choices, type Lists, loadedForForm, useChange, useFreshCopy, useLists } from "../data";
 import {
   type Carried,
   emptyTransfer,
@@ -51,7 +51,7 @@ export function TransferScreen() {
       call(client.GET("/api/v1/transfers/{id}", { params: { path: { id: Number(id) } } })),
     gcTime: 0,
   });
-  const saved = transfer.data;
+  const saved = loadedForForm(transfer);
   if (!lists || !saved) {
     return (
       <Side title="Transfer">

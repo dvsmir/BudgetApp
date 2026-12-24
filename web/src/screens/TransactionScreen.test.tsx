@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Entry, Line } from "../api";
@@ -471,4 +471,42 @@ test("an opened transaction or transfer says who added it", async () => {
   open("/transfers/3", server);
   expect(await screen.findByText("Added by Boris")).toBeTruthy();
   expect(side().getByText("Added by Boris")).toBeTruthy();
+});
+
+test("an entry opened again right after saving has the saved values", async () => {
+  server.entries = [saved];
+  server.accounts.push(account(2, "Savings", "EUR", "onBudget"));
+  const side1 = { accountId: 1, amount: "10.00", date: "2026-12-10" };
+  const transfer = { id: 3, from: side1, to: { ...side1, accountId: 2 }, categoryId: null };
+  server.transfers = [{ ...transfer, note: null, rate: null, createdBy: "Anna", version: 1 }];
+  server.answers["PUT /transactions/5"] = (body) => {
+    server.entries = [{ ...saved, note: body.note, version: 4 }];
+    return [200, server.entries[0]];
+  };
+  server.answers["PUT /transfers/3"] = (body) => {
+    server.transfers = [{ ...server.transfers[0]!, note: body.note, version: 2 }];
+    return [200, server.transfers[0]];
+  };
+  // After a change, the entry loads only when the test lets it.
+  let load = () => {};
+  const handle = server.handle.bind(server);
+  server.handle = async (request) => {
+    if (request.method === "GET" && /\/(transactions|transfers)\/\d+$/.test(request.url)) {
+      if (server.received.length > 0) await new Promise<void>((resolve) => (load = resolve));
+    }
+    return handle(request);
+  };
+  for (const path of ["/transactions/5", "/transfers/3"]) {
+    server.received = [];
+    const { router } = open(path, server);
+    await user.type(await screen.findByLabelText("Note"), "paint");
+    await user.click(save());
+    await isClosed();
+    await act(() => router.navigate(path));
+    // The values from before the change are never shown.
+    expect(screen.queryByLabelText("Note")).toBeNull();
+    load();
+    expect((await screen.findByLabelText<HTMLInputElement>("Note")).value).toBe("paint");
+    cleanup();
+  }
 });

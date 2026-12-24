@@ -6,6 +6,7 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type UseQueryResult,
 } from "@tanstack/react-query";
 import { useState } from "react";
 import {
@@ -85,6 +86,14 @@ export function useFreshCopy(): [number, () => Promise<void>] {
     setCopy((copy) => copy + 1);
   };
   return [copy, reload];
+}
+
+/**
+ * The data of an entry for its form, once it was loaded after the form opened. A form that opens
+ * again right after saving would otherwise start with the copy from before the change, and keep it.
+ */
+export function loadedForForm<T>(entry: UseQueryResult<T>): T | undefined {
+  return entry.isFetchedAfterMount ? entry.data : undefined;
 }
 
 /** Accounts, categories, groups and tags, which almost every screen needs. */

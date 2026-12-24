@@ -12,6 +12,7 @@ import {
 import {
   choices,
   type Lists,
+  loadedForForm,
   nameOf,
   useBudget,
   useChange,
@@ -87,7 +88,7 @@ export function TransactionScreen() {
       call(client.GET("/api/v1/transactions/{id}", { params: { path: { id: Number(id) } } })),
     gcTime: 0,
   });
-  const saved = entry.data;
+  const saved = loadedForForm(entry);
   if (!lists || !saved) {
     return (
       <Side title="Transaction">
