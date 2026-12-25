@@ -25,6 +25,7 @@ pub mod ledger;
 pub mod money;
 pub mod pay;
 pub mod payslip;
+pub mod plans;
 pub mod ruling;
 pub mod summary;
 pub mod tags;

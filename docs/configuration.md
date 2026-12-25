@@ -1,6 +1,6 @@
 # Configuration file
 
-The configuration file is a CSV file with the categories, groups, accounts and keywords of a household. Write one to set up an empty app in one step, or save one to keep a copy or to set up another app. It has no transactions, transfers, value updates, budget, tags or users. A copy of everything is a backup, which [operations](operations.md) describes.
+The configuration file is a CSV file with the categories, groups, accounts and keywords of a household. Write one to set up an empty app in one step, or save one to keep a copy or to set up another app. It has no transactions, transfers, value updates, budget, plans, tags or users. A copy of everything is a backup, which [operations](operations.md) describes.
 
 In the section **Configuration file** of the Settings page, **Save configuration** downloads the file `configuration.csv`, and **Load configuration** reads a file. Loading checks the whole file, says how much it creates and changes, and changes the app only after you confirm. What it created is then in the sections above, on the same page.
 

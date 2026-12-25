@@ -20,6 +20,8 @@ a browser, on a computer or a phone. There is no cloud service, and it works wit
   files are not kept. With the Dutch 30% ruling, the app also estimates how much tax it saved you.
 - **Look back over the years.** Totals of what you earned, paid in taxes and spent, your wealth over time,
   growth by year with its reasons, and pay by year from gross to net.
+- **Plan a month before its money is there.** Assign the salary you expect, set money for savings apart, and
+  see what you usually spend while you type.
 - **Use several currencies.** Euros, US dollars and rubles are kept apart and never converted, so every
   total is an amount you really have.
 - **Share it at home.** Each person has their own login, and everyone sees and changes the same budget.
@@ -67,6 +69,7 @@ backups, restoring, upgrades and settings.
 
 - [Running the app](docs/operations.md): settings, users, the certificate, backups and upgrades
 - [Importing](docs/import.md): bank statements and the CSV format
+- [Budget](docs/budget.md): assign money, and plan income and savings
 - [Deductions](docs/deductions.md): payslips, commissions and the totals of several years
 - [Configuration file](docs/configuration.md): accounts, categories and keywords in one file
 

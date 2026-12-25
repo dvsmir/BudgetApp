@@ -970,7 +970,7 @@ pub async fn check(db: &Db) -> sqlx::Result<Vec<String>> {
 
 /// The same check within a transaction, such as before an import is committed.
 pub async fn check_on(conn: &mut SqliteConnection) -> sqlx::Result<Vec<String>> {
-    const RULES: [(&str, &str); 14] = [
+    const RULES: [(&str, &str); 17] = [
         (
             "the lines of an entry add up to its amount",
             "SELECT id FROM transactions t WHERE amount IS NOT
@@ -1055,6 +1055,22 @@ pub async fn check_on(conn: &mut SqliteConnection) -> sqlx::Result<Vec<String>> 
             "no money is assigned before the first budget month",
             "SELECT category_id FROM budget_assignments WHERE month <
                  coalesce((SELECT first_month FROM budget_settings), '9999-99')",
+        ),
+        (
+            "income is planned only for income categories",
+            "SELECT category_id FROM planned_income p JOIN categories c ON c.id = p.category_id
+             WHERE c.type <> 'income'",
+        ),
+        (
+            "savings are planned only for tracking accounts",
+            "SELECT account_id FROM planned_savings p JOIN accounts a ON a.id = p.account_id
+             WHERE a.type <> 'tracking'",
+        ),
+        (
+            "nothing is planned before the first budget month",
+            "SELECT id FROM (SELECT category_id AS id, month FROM planned_income
+                 UNION ALL SELECT account_id, month FROM planned_savings)
+             WHERE month < coalesce((SELECT first_month FROM budget_settings), '9999-99')",
         ),
     ];
     let mut violations = vec![];

@@ -17,6 +17,8 @@ import type {
   DeductionsYear,
   Move,
   PayDetails,
+  PlanRow,
+  Plans,
   Payer,
   PayIncome,
   RepaymentYear,
@@ -197,15 +199,28 @@ export function inCurrency(
   return {
     currency,
     readyToAssign,
+    leftToAssign: readyToAssign,
+    waiting: "0.00",
     assignedLater: "0.00",
     overspent: "0.00",
-    copyable: "0.00",
+    copyable: { assigned: "0.00", income: "0.00", savings: "0.00" },
+    income: plans([]),
+    savings: plans([]),
+    averages: [],
     groups: [],
     categories: Object.entries(categories).map(([id, found]) => ({
       ...found,
       categoryId: Number(id),
     })),
   };
+}
+
+/** Planned amounts with the sums of their rows. Amounts that are not given are zero. */
+export function plans(rows: (Partial<PlanRow> & { id: number })[]): Plans {
+  const all = rows.map((row) => ({ planned: "0.00", actual: "0.00", open: "0.00", ...row }));
+  const sum = (name: "planned" | "actual" | "open") =>
+    text(all.reduce((sum, row) => sum + cents(row[name]), 0));
+  return { planned: sum("planned"), actual: sum("actual"), open: sum("open"), rows: all };
 }
 
 const cents = (amount: string) => Math.round(Number(amount) * 100);

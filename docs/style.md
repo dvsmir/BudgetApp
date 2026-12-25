@@ -50,9 +50,9 @@ background it is used on. Add a line there when a text gets a new background.
 | Width | Arrangement |
 | --- | --- |
 | Below 768px | One column. Amounts of a category are below its name |
-| From 768px | The budget is a table |
+| From 768px | The budget is a table. Income and savings accounts use its columns with other names |
 | From 768px | The Settings page has on-budget beside tracking accounts, and expenses beside income. Its sections are always under each other, with links to them at the top |
-| From 1024px | A form is beside its list, and assigned amounts are typed in the table. `useWide()` in `web/src/ui.tsx` uses the same width |
+| From 1024px | A form is beside its list, and assigned and planned amounts are typed in the table. The average is over the column before the field, so that nothing moves. `useWide()` in `web/src/ui.tsx` uses the same width |
 
 Pages are at most 1240px wide. Four are wider: the check of an import has no limit, and the dashboard, the
 Deductions page and the Trends page go up to 2400px:

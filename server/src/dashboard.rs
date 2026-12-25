@@ -414,15 +414,9 @@ fn moves(parts: &[&Part], month: &Month, is_debt: impl Fn(i64) -> bool) -> Vec<M
         .collect()
 }
 
-/// The number of months that averages are taken over, or `None` when the year has no income,
-/// costs or repayments in any currency.
-async fn average_months(
-    conn: &mut SqliteConnection,
-    year: i32,
-    started: &[bool],
-) -> sqlx::Result<Option<i64>> {
-    // The first entry that counts as income, costs or repayments on the dashboard.
-    let first: Option<Month> = sqlx::query_scalar(
+/// The month of the first entry that counts as income, costs or repayments.
+pub async fn first_counted(conn: &mut SqliteConnection) -> sqlx::Result<Option<Month>> {
+    sqlx::query_scalar(
         "SELECT substr(t.date, 1, 7) FROM transactions t
          JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
          JOIN transaction_lines l ON l.transaction_id = t.id
@@ -435,7 +429,17 @@ async fn average_months(
          ORDER BY t.date LIMIT 1",
     )
     .fetch_optional(conn)
-    .await?;
+    .await
+}
+
+/// The number of months that averages are taken over, or `None` when the year has no income,
+/// costs or repayments in any currency.
+async fn average_months(
+    conn: &mut SqliteConnection,
+    year: i32,
+    started: &[bool],
+) -> sqlx::Result<Option<i64>> {
+    let first = first_counted(conn).await?;
     let january = Month::of(year, 1).expect("the year is checked");
     let Some(first) = first.map(|first| first.max(january)) else {
         return Ok(None);

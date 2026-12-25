@@ -5,6 +5,7 @@
 //! - A category's available money is the sum of its assignments and of everything that its
 //!   expenses, refunds and transfers did since the first budget month.
 //! - Ready to Assign is what on-budget accounts hold beyond the available money of all categories.
+//!   Plans for income and savings change it as `plans.rs` describes.
 
 use std::collections::HashMap;
 
@@ -20,6 +21,7 @@ use crate::db::Db;
 use crate::error::{ApiError, ApiResult, ErrorBody};
 use crate::extract::{Json, Query};
 use crate::money::{Amount, Currency, Money};
+use crate::plans::{self, CategoryAverage, Left, Months, Planned, Plans, Window};
 
 /// Everything that changes the available money of a category: assignments, expenses and refunds,
 /// and the on-budget sides of transfers that have a category.
@@ -59,19 +61,39 @@ pub struct Budget {
 #[serde(rename_all = "camelCase")]
 pub struct CurrencyBudget {
     currency: Currency,
-    /// Money in on-budget accounts without a job, the same in every month. Negative when more is
-    /// assigned than there is.
+    /// Money in on-budget accounts without a job, the same in every month. Savings that are still
+    /// to move are taken off. Negative when more is assigned than there is and planned income of
+    /// this month will bring.
     ready_to_assign: Amount,
+    /// What this month still has to assign when all plans come true. The same as
+    /// `ready_to_assign` without plans.
+    left_to_assign: Amount,
+    /// Part of the assigned money that waits for planned income of the current month.
+    waiting: Amount,
     /// Part of the money that is assigned in months after this one.
     assigned_later: Amount,
     /// Sum of what overspent categories lack in this month. Not negative.
     overspent: Amount,
-    /// What copying the previous month would assign.
-    copyable: Amount,
+    copyable: Copyable,
+    /// Planned and received income, by category.
+    income: Plans,
+    /// Planned savings and what was moved, by tracking account.
+    savings: Plans,
     /// Totals of the groups that have categories listed below.
     groups: Vec<GroupBudget>,
     /// Categories that were ever used in this currency. All others have zero everywhere.
     categories: Vec<CategoryBudget>,
+    /// What expense categories usually take.
+    averages: Vec<CategoryAverage>,
+}
+
+/// What copying the previous month would add.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Copyable {
+    assigned: Amount,
+    income: Amount,
+    savings: Amount,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -132,8 +154,11 @@ struct Row {
 
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
+#[serde(rename_all = "camelCase")]
 pub struct MonthQuery {
     month: Month,
+    /// The month that it is now for the user. Plans of earlier months no longer count.
+    current_month: Month,
 }
 
 async fn first_month(conn: &mut SqliteConnection) -> sqlx::Result<Option<Month>> {
@@ -143,7 +168,7 @@ async fn first_month(conn: &mut SqliteConnection) -> sqlx::Result<Option<Month>>
 }
 
 /// The first month, or an error when budgeting starts later than `month` or not at all.
-async fn started(conn: &mut SqliteConnection, month: &Month) -> ApiResult<Month> {
+pub async fn started(conn: &mut SqliteConnection, month: &Month) -> ApiResult<Month> {
     let problem = match first_month(conn).await? {
         Some(first) if *month >= first => return Ok(first),
         Some(first) => format!("Budgeting starts in {first}."),
@@ -200,7 +225,10 @@ fn ready(balance: Option<&Amount>, rows: &[&Row]) -> Amount {
 )]
 pub async fn get_budget(
     State(db): State<Db>,
-    Query(MonthQuery { month }): Query<MonthQuery>,
+    Query(MonthQuery {
+        month,
+        current_month,
+    }): Query<MonthQuery>,
 ) -> ApiResult<axum::Json<Budget>> {
     // One transaction, so that balances and categories fit together.
     let mut tx = db.reader().begin().await?;
@@ -209,6 +237,14 @@ pub async fn get_budget(
     if let Some(first) = first_month.as_ref().filter(|first| month >= **first) {
         let all = rows(&mut tx, first, &month).await?;
         let balances = balances(&mut tx).await?;
+        let window = Window::before(&mut tx, &current_month).await?;
+        let months = Months {
+            viewed: &month,
+            current: &current_month,
+            window: window.as_ref(),
+        };
+        let planned = Planned::load(&mut tx, &month, &current_month, window.as_ref()).await?;
+        let usual = usual(&mut tx, window.as_ref()).await?;
         for currency in Currency::ALL {
             let rows: Vec<&Row> = all.iter().filter(|r| r.currency == currency).collect();
             let balance = balances.get(&currency);
@@ -216,7 +252,20 @@ pub async fn get_budget(
                 continue;
             }
             let copyable = copyable(&mut tx, &month, currency).await?;
-            currencies.push(currency_budget(currency, balance, &rows, copyable));
+            let base = ready(balance, &rows);
+            let mut budget = currency_budget(
+                currency,
+                planned.left(currency, base, &months),
+                &rows,
+                copyable,
+            );
+            budget.income = planned.income(currency, &months);
+            budget.savings = planned.savings(currency, &months);
+            let usual = usual.iter().filter(|(_, of, _)| *of == currency);
+            budget.averages = usual
+                .filter_map(|(id, _, total)| window.as_ref()?.category(*id, *total))
+                .collect();
+            currencies.push(budget);
         }
     }
     Ok(axum::Json(Budget {
@@ -225,20 +274,46 @@ pub async fn get_budget(
     }))
 }
 
+/// What each expense category took in the months of averages, by currency. Months before the
+/// first budget month count too.
+async fn usual(
+    conn: &mut SqliteConnection,
+    window: Option<&Window>,
+) -> sqlx::Result<Vec<(i64, Currency, Amount)>> {
+    let Some(window) = window else {
+        return Ok(vec![]);
+    };
+    sqlx::query_as(concat!(
+        changes!(),
+        "SELECT category_id, currency, -sum(spending + moved) FROM changes
+         JOIN categories c ON c.id = category_id AND NOT c.archived
+         WHERE month BETWEEN ? AND ? GROUP BY category_id, currency"
+    ))
+    .bind(window.from())
+    .bind(window.to())
+    .fetch_all(conn)
+    .await
+}
+
 fn currency_budget(
     currency: Currency,
-    balance: Option<&Amount>,
+    left: Left,
     rows: &[&Row],
-    copyable: Amount,
+    copyable: Copyable,
 ) -> CurrencyBudget {
     let mut budget = CurrencyBudget {
         currency,
-        ready_to_assign: ready(balance, rows),
+        ready_to_assign: left.ready,
+        left_to_assign: left.to_assign,
+        waiting: left.waiting,
         assigned_later: Amount::ZERO,
         overspent: Amount::ZERO,
         copyable,
+        income: Plans::default(),
+        savings: Plans::default(),
         groups: vec![],
         categories: vec![],
+        averages: vec![],
     };
     for row in rows {
         budget.assigned_later = budget.assigned_later.plus(row.assigned_later);
@@ -294,6 +369,13 @@ pub async fn set_first_month(
             format!("{earliest} has assignments, so budgeting cannot start later."),
         ));
     }
+    let planned = plans::earliest(&mut tx).await?;
+    if let Some(earliest) = planned.filter(|earliest| *earliest < input.month) {
+        return Err(ApiError::invalid(
+            "month",
+            format!("{earliest} has plans, so budgeting cannot start later."),
+        ));
+    }
     sqlx::query(
         "INSERT INTO budget_settings (id, first_month) VALUES (1, ?1)
          ON CONFLICT DO UPDATE SET first_month = ?1",
@@ -339,9 +421,11 @@ pub async fn set_assignment(
 }
 
 #[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MoveInput {
     month: Month,
+    /// The month that it is now for the user.
+    current_month: Month,
     currency: Currency,
     /// Category that gives the money. Not set for Ready to Assign.
     from: Option<i64>,
@@ -379,7 +463,15 @@ pub async fn move_money(
         (name, row.map(|r| r.amounts.available).unwrap_or_default())
     } else {
         let balances = balances(&mut tx).await?;
-        let has = ready(balances.get(&currency), &rows);
+        let months = Months {
+            viewed: month,
+            current: &input.current_month,
+            window: None,
+        };
+        let planned = Planned::load(&mut tx, month, &input.current_month, None).await?;
+        let base = ready(balances.get(&currency), &rows);
+        // Planned income of the month can be given a job too.
+        let has = planned.left(currency, base, &months).to_assign;
         ("Ready to Assign".into(), has)
     };
     if input.amount > has {
@@ -410,8 +502,8 @@ pub struct CopyInput {
     /// The month that gets the assignments of the month before it.
     month: Month,
     currency: Currency,
-    /// The total that the user saw.
-    expected: Amount,
+    /// The totals that the user saw.
+    expected: Copyable,
 }
 
 /// Assignments that can be copied into a month: positive ones of the previous month, for
@@ -429,16 +521,22 @@ async fn copyable(
     conn: &mut SqliteConnection,
     month: &Month,
     currency: Currency,
-) -> sqlx::Result<Amount> {
-    sqlx::query_scalar(concat!("SELECT coalesce(sum(p.amount), 0) ", copyable!()))
+) -> sqlx::Result<Copyable> {
+    let assigned = sqlx::query_scalar(concat!("SELECT coalesce(sum(p.amount), 0) ", copyable!()))
         .bind(month.previous())
         .bind(currency)
         .bind(month)
-        .fetch_one(conn)
-        .await
+        .fetch_one(&mut *conn)
+        .await?;
+    let (income, savings) = plans::copyable(conn, month, currency).await?;
+    Ok(Copyable {
+        assigned,
+        income,
+        savings,
+    })
 }
 
-/// Copy the assignments of the previous month. Existing assignments are kept.
+/// Copy the assignments and plans of the previous month. Existing amounts are kept.
 #[utoipa::path(
     post, path = "/budget/copies", tag = "budget", request_body = CopyInput,
     responses((status = 204), (status = "default", body = ErrorBody))
@@ -462,6 +560,7 @@ pub async fn copy_previous_month(
     .bind(&input.month)
     .execute(&mut *tx)
     .await?;
+    plans::copy(&mut tx, &input.month, input.currency).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }

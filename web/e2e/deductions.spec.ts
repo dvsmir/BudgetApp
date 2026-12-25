@@ -25,7 +25,7 @@ const rows = (page: Page, source: string) =>
 const others = async (page: Page) =>
   JSON.stringify([
     await send(page, "GET", "/dashboard?year=2026&month=2026-04", undefined),
-    await send(page, "GET", "/budget?month=2026-03", undefined),
+    await send(page, "GET", "/budget?month=2026-03&currentMonth=2026-03", undefined),
     await send(page, "GET", "/accounts", undefined),
   ]);
 

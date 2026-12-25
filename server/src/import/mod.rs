@@ -878,7 +878,8 @@ pub async fn delete_import(State(db): State<Db>, Path(id): Path<i64>) -> ApiResu
          DELETE FROM categories WHERE import_id = {id}
              AND id NOT IN (SELECT category_id FROM transaction_lines WHERE category_id IS NOT NULL)
              AND id NOT IN (SELECT category_id FROM transfers WHERE category_id IS NOT NULL)
-             AND id NOT IN (SELECT category_id FROM budget_assignments);
+             AND id NOT IN (SELECT category_id FROM budget_assignments)
+             AND id NOT IN (SELECT category_id FROM planned_income);
          UPDATE categories SET import_id = NULL WHERE import_id = {id};
          DELETE FROM tags WHERE import_id = {id} AND id NOT IN (SELECT tag_id FROM line_tags);
          UPDATE tags SET import_id = NULL WHERE import_id = {id};

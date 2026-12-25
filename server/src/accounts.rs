@@ -51,9 +51,12 @@ pub struct Account {
     #[sqlx(try_from = "String")]
     #[schema(value_type = Vec<InterestFrom>)]
     interest: Percentages,
-    /// Whether it has entries besides the opening balance. Then its currency and type are fixed,
-    /// and it can be archived but not deleted.
+    /// Whether it has entries besides the opening balance, or planned savings. Then its currency
+    /// and type are fixed, and it can be archived but not deleted.
     used: bool,
+    /// Whether savings are planned for it.
+    #[serde(skip)]
+    planned: bool,
     /// Words that make a row of a bank statement a transfer with this account, when no IBAN
     /// shows it.
     #[sqlx(try_from = "String")]
@@ -138,7 +141,9 @@ const SELECT: &str = concat!(
     " AS keywords,
         o.amount AS opening_balance, o.date AS opening_date,
         (SELECT sum(amount) FROM ledger_lines WHERE account_id = a.id) AS balance,
-        (SELECT count(*) FROM transactions WHERE account_id = a.id) > 1 AS used
+        (SELECT count(*) FROM transactions WHERE account_id = a.id) > 1
+            OR EXISTS (SELECT 1 FROM planned_savings WHERE account_id = a.id) AS used,
+        EXISTS (SELECT 1 FROM planned_savings WHERE account_id = a.id) AS planned
     FROM accounts a
     JOIN transactions o ON o.account_id = a.id
     JOIN transaction_lines l ON l.transaction_id = o.id AND l.kind = 'opening'
@@ -253,9 +258,14 @@ pub async fn change_account(
             ("type", input.r#type.is_some_and(|t| t != current.r#type)),
         ] {
             if changed {
+                let has = if current.planned {
+                    "savings are planned for the account"
+                } else {
+                    "the account has entries"
+                };
                 return Err(ApiError::invalid(
                     field,
-                    format!("The {field} cannot be changed because the account has entries."),
+                    format!("The {field} cannot be changed because {has}."),
                 ));
             }
         }
@@ -339,6 +349,9 @@ pub async fn delete_account(
     let mut tx = db.write().await?;
     claim(&mut tx, Table::Accounts, id, version).await?;
     let account: Account = sqlx::query_as(SELECT).bind(id).fetch_one(&mut *tx).await?;
+    if account.planned {
+        return Err(ApiError::InUse("account with planned savings"));
+    }
     if account.used {
         return Err(ApiError::InUse("account"));
     }

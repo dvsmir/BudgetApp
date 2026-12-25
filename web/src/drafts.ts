@@ -1,4 +1,4 @@
-import type { LineType } from "./api";
+import type { Currency, LineType } from "./api";
 import { choices, type Lists } from "./data";
 import { today } from "./dates";
 
@@ -83,6 +83,21 @@ export function emptyTransfer(date: string): TransferDraft {
     categoryId: null,
     note: "",
   };
+}
+
+/** What a new transfer to an account starts with. The money leaves the only account it can. */
+export function transferTo(
+  lists: Lists,
+  accountId: number,
+  currency: Currency,
+  amount: string,
+): Carried {
+  const own = choices(lists.accounts).filter(
+    (account) => account.type === "onBudget" && account.currency === currency,
+  );
+  const start = usualStart(lists);
+  const fromId = own.length === 1 ? own[0]!.id : null;
+  return { start, transfer: { ...emptyTransfer(start.date), fromId, toId: accountId, sent: amount } };
 }
 
 /** Income and expenses have different categories, so a change between them empties the choice. */

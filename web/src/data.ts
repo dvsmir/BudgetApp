@@ -19,6 +19,7 @@ import {
   type Tag,
   type User,
 } from "./api";
+import { currentMonth } from "./dates";
 
 export function createQueryClient(): QueryClient {
   // When the session has ended, the app shows the login screen in place.
@@ -147,11 +148,17 @@ export function byGroup(lists: Lists): { group: CategoryGroup | null; members: C
   }));
 }
 
-/** The budget of a month in all currencies. */
+/** The budget of a month in all currencies, seen in the current month of this device. */
 export function useBudget(month: string | undefined) {
+  const now = currentMonth();
   return useQuery({
-    queryKey: ["budget", month],
-    queryFn: () => call(client.GET("/api/v1/budget", { params: { query: { month: month! } } })),
+    queryKey: ["budget", month, now],
+    queryFn: () =>
+      call(
+        client.GET("/api/v1/budget", {
+          params: { query: { month: month!, currentMonth: now } },
+        }),
+      ),
     enabled: month !== undefined,
   });
 }

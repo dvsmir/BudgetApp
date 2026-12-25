@@ -236,7 +236,7 @@ async fn a_category_moves_to_another_group() {
     let start = json!({ "month": "2026-01", "expected": null });
     app.ok("PUT", "/budget/first-month", start).await;
     assign(&app, category, "EUR", "2026-01", "50").await;
-    let budget = app.get("/budget?month=2026-01").await;
+    let budget = app.get("/budget?month=2026-01&currentMonth=2026-12").await;
     let entries = app.get("/transactions").await;
 
     let content = format!("{HEADER}expense,Groceries,Food,JUMBO; LIDL,,,,\n");
@@ -255,7 +255,7 @@ async fn a_category_moves_to_another_group() {
     );
     assert_eq!(app.get("/transactions").await, entries);
     assert_eq!(
-        app.get("/budget?month=2026-01").await["currencies"][0]["categories"],
+        app.get("/budget?month=2026-01&currentMonth=2026-12").await["currencies"][0]["categories"],
         budget["currencies"][0]["categories"]
     );
 

@@ -1114,8 +1114,23 @@ a.row[aria-current] {
   font-size: 0.875rem;
 }
 
+.cells .available .label {
+  color: var(--ink-2);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+
 .cells .zero {
   display: none;
+}
+
+/* What an amount usually is, which can be put into its field. */
+.average {
+  justify-self: start;
+  min-height: 2.25rem;
+  padding: 0 0.6rem;
+  color: var(--focus);
+  font: 400 0.8125rem var(--mono);
 }
 
 .cells .overspent {
@@ -1482,6 +1497,21 @@ summary {
     padding-block: 0;
   }
 
+  /* The average is over the column before the field, so that nothing moves while typing. */
+  .cells {
+    position: relative;
+  }
+
+  .cells .average {
+    position: absolute;
+    grid-area: 1 / 2 / 2 / 3;
+    right: 0;
+    align-self: center;
+    min-height: 1.75rem;
+    font-size: 0.75rem;
+    white-space: nowrap;
+  }
+
   /* The field takes the place of its column, and a message the whole row below. */
   .cells .others > span:has(> input.assigned) {
     display: contents;
@@ -1526,6 +1556,10 @@ summary {
 
   .beside:has(> .side) .cells .others > :first-child {
     display: none;
+  }
+
+  .beside:has(> .side) .cells .average {
+    grid-area: 1 / 1 / 2 / 2;
   }
 }
 

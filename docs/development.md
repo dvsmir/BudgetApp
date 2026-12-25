@@ -170,6 +170,31 @@ A balance of an account that can be a tracking account is always a sum of `ledge
 tables. The check of a file has rows that are not saved yet, so `server/src/interest.rs` does the same
 calculation for them. A migration that changes a table of the views has to drop and create them again.
 
+## Budget
+
+`server/src/budget.rs` stores only what is assigned, and `server/src/plans.rs` only what is planned: income by
+category and savings by account. Everything else is calculated at each request, per currency. The device sends
+the current month, because the service does not know it.
+
+- **Still expected**: planned − received, from 0 to the planned amount.
+- **Still to move**: planned − moved, at least 0. Moved is what left on-budget accounts in transfers to the
+  account without a category. Money that comes back does not count.
+- Both are 0 in months before the current one, and for something archived.
+- **Without plans**, Ready to Assign is `base`: the balances of on-budget accounts − the available money of all
+  categories, with all recorded months.
+
+What is free at the end of a month is `base` + what is assigned after it + the expected income and − the savings
+still to move, from the current month to that one. Only positive assignments are added back, because a negative
+one returns money that is there already.
+
+- **Left to Assign** of a month is the smallest amount that is free at its end or at the end of any later month.
+  So a month that needs more than it gets has its money reserved in all months before.
+- **Ready to Assign** is Left to Assign of the current month − the income still expected in it. When that is below
+  zero but Left to Assign is not, it is 0, and the difference waits for planned income.
+
+An average is the total of the last 12 complete months, or of those since the first month with income, costs or
+repayments, divided by their number.
+
 ## Gross pay
 
 Pay details (`server/src/pay.rs`) say what a payment was before taxes and other deductions. They are

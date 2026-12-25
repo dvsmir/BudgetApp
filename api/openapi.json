@@ -430,6 +430,15 @@
             "schema": {
               "$ref": "#/components/schemas/Month"
             }
+          },
+          {
+            "name": "currentMonth",
+            "in": "query",
+            "description": "The month that it is now for the user. Plans of earlier months no longer count.",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Month"
+            }
           }
         ],
         "responses": {
@@ -490,7 +499,7 @@
         "tags": [
           "budget"
         ],
-        "summary": "Copy the assignments of the previous month. Existing assignments are kept.",
+        "summary": "Copy the assignments and plans of the previous month. Existing amounts are kept.",
         "operationId": "copy_previous_month",
         "requestBody": {
           "content": {
@@ -559,6 +568,68 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/MoveInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/budget/planned-income": {
+      "put": {
+        "tags": [
+          "budget"
+        ],
+        "summary": "Set the income that is planned for a category in a month.",
+        "operationId": "set_planned_income",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlannedIncomeInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {},
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/budget/planned-savings": {
+      "put": {
+        "tags": [
+          "budget"
+        ],
+        "summary": "Set how much is planned to be moved to a savings account in a month.",
+        "operationId": "set_planned_savings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlannedSavingsInput"
               }
             }
           },
@@ -2498,7 +2569,7 @@
           },
           "used": {
             "type": "boolean",
-            "description": "Whether it has entries besides the opening balance. Then its currency and type are fixed,\nand it can be archived but not deleted."
+            "description": "Whether it has entries besides the opening balance, or planned savings. Then its currency\nand type are fixed, and it can be archived but not deleted."
           },
           "version": {
             "type": "integer",
@@ -2919,6 +2990,24 @@
           }
         }
       },
+      "CategoryAverage": {
+        "type": "object",
+        "description": "What an expense category usually takes in a month.",
+        "required": [
+          "categoryId",
+          "average"
+        ],
+        "properties": {
+          "average": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Per month, over the last 12 complete months. Above zero."
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "CategoryBudget": {
         "allOf": [
           {
@@ -3301,12 +3390,33 @@
             "$ref": "#/components/schemas/Currency"
           },
           "expected": {
-            "$ref": "#/components/schemas/Amount",
-            "description": "The total that the user saw."
+            "$ref": "#/components/schemas/Copyable",
+            "description": "The totals that the user saw."
           },
           "month": {
             "$ref": "#/components/schemas/Month",
             "description": "The month that gets the assignments of the month before it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Copyable": {
+        "type": "object",
+        "description": "What copying the previous month would add.",
+        "required": [
+          "assigned",
+          "income",
+          "savings"
+        ],
+        "properties": {
+          "assigned": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "income": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "savings": {
+            "$ref": "#/components/schemas/Amount"
           }
         },
         "additionalProperties": false
@@ -3348,16 +3458,28 @@
         "required": [
           "currency",
           "readyToAssign",
+          "leftToAssign",
+          "waiting",
           "assignedLater",
           "overspent",
           "copyable",
+          "income",
+          "savings",
           "groups",
-          "categories"
+          "categories",
+          "averages"
         ],
         "properties": {
           "assignedLater": {
             "$ref": "#/components/schemas/Amount",
             "description": "Part of the money that is assigned in months after this one."
+          },
+          "averages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryAverage"
+            },
+            "description": "What expense categories usually take."
           },
           "categories": {
             "type": "array",
@@ -3367,8 +3489,7 @@
             "description": "Categories that were ever used in this currency. All others have zero everywhere."
           },
           "copyable": {
-            "$ref": "#/components/schemas/Amount",
-            "description": "What copying the previous month would assign."
+            "$ref": "#/components/schemas/Copyable"
           },
           "currency": {
             "$ref": "#/components/schemas/Currency"
@@ -3380,13 +3501,29 @@
             },
             "description": "Totals of the groups that have categories listed below."
           },
+          "income": {
+            "$ref": "#/components/schemas/Plans",
+            "description": "Planned and received income, by category."
+          },
+          "leftToAssign": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "What this month still has to assign when all plans come true. The same as\n`ready_to_assign` without plans."
+          },
           "overspent": {
             "$ref": "#/components/schemas/Amount",
             "description": "Sum of what overspent categories lack in this month. Not negative."
           },
           "readyToAssign": {
             "$ref": "#/components/schemas/Amount",
-            "description": "Money in on-budget accounts without a job, the same in every month. Negative when more is\nassigned than there is."
+            "description": "Money in on-budget accounts without a job, the same in every month. Savings that are still\nto move are taken off. Negative when more is assigned than there is and planned income of\nthis month will bring."
+          },
+          "savings": {
+            "$ref": "#/components/schemas/Plans",
+            "description": "Planned savings and what was moved, by tracking account."
+          },
+          "waiting": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Part of the assigned money that waits for planned income of the current month."
           }
         }
       },
@@ -4465,6 +4602,7 @@
         "type": "object",
         "required": [
           "month",
+          "currentMonth",
           "currency",
           "amount"
         ],
@@ -4475,6 +4613,10 @@
           },
           "currency": {
             "$ref": "#/components/schemas/Currency"
+          },
+          "currentMonth": {
+            "$ref": "#/components/schemas/Month",
+            "description": "The month that it is now for the user."
           },
           "from": {
             "type": [
@@ -5055,6 +5197,135 @@
         "description": "A percentage from 0 to 100 in hundredths. Decimal text such as `\"29.5\"` in the API.",
         "example": "29.5",
         "pattern": "^\\d{1,3}(\\.\\d{1,2})?$"
+      },
+      "PlanRow": {
+        "type": "object",
+        "required": [
+          "id",
+          "planned",
+          "actual",
+          "open"
+        ],
+        "properties": {
+          "actual": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "average": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "Per month, over the last 12 complete months. Not set when it is not above zero."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The income category or the savings account."
+          },
+          "open": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "planned": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        }
+      },
+      "PlannedIncomeInput": {
+        "type": "object",
+        "required": [
+          "categoryId",
+          "currency",
+          "month",
+          "amount",
+          "expected"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "New amount, not negative. Zero removes the plan."
+          },
+          "categoryId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "expected": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The amount that the user saw."
+          },
+          "month": {
+            "$ref": "#/components/schemas/Month"
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlannedSavingsInput": {
+        "type": "object",
+        "required": [
+          "accountId",
+          "currency",
+          "month",
+          "amount",
+          "expected"
+        ],
+        "properties": {
+          "accountId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "amount": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "New amount, not negative. Zero removes the plan."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/Currency",
+            "description": "Currency of the money that leaves the on-budget account."
+          },
+          "expected": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "The amount that the user saw."
+          },
+          "month": {
+            "$ref": "#/components/schemas/Month"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Plans": {
+        "type": "object",
+        "description": "The planned amounts of a month: income by category, or savings by account.",
+        "required": [
+          "planned",
+          "actual",
+          "open",
+          "rows"
+        ],
+        "properties": {
+          "actual": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Income that was received, or money that was moved to savings."
+          },
+          "open": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Income that is still expected, or savings that are still to move. Zero in a month before\nthe current one."
+          },
+          "planned": {
+            "$ref": "#/components/schemas/Amount"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanRow"
+            },
+            "description": "Those with an amount or an average."
+          }
+        }
       },
       "Rate": {
         "type": "object",

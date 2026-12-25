@@ -271,10 +271,10 @@ test("groups and order are the same everywhere, also with the keyboard", async (
   // Only used categories, and this is remembered.
   await page.getByRole("group", { name: "Currency" }).getByRole("link", { name: /^RUB/ }).click();
   await assign(page, "Repairs", "70");
-  await page.getByLabel("Hide unused categories").check();
+  await page.getByLabel("Hide unused").check();
   expect(await names(".budget .name")).toEqual(["Repairs"]);
   await page.reload();
-  await expect(page.getByLabel("Hide unused categories")).toBeChecked();
+  await expect(page.getByLabel("Hide unused")).toBeChecked();
   expect(await names(".budget .name")).toEqual(["Repairs"]);
 
   // Categories stay when their group is deleted.

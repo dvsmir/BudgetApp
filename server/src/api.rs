@@ -12,7 +12,7 @@ use crate::db::Db;
 use crate::error::{ApiError, ErrorBody};
 use crate::{
     accounts, auth, budget, categories, category_groups, configuration, dashboard, deductions,
-    entries, import, pay, payslip, summary, tags, transactions, transfers, trends,
+    entries, import, pay, payslip, plans, summary, tags, transactions, transfers, trends,
 };
 
 const ROOT: &str = "/api/v1";
@@ -91,6 +91,8 @@ fn protected() -> OpenApiRouter<Db> {
         .routes(routes!(budget::set_assignment))
         .routes(routes!(budget::move_money))
         .routes(routes!(budget::copy_previous_month))
+        .routes(routes!(plans::set_planned_income))
+        .routes(routes!(plans::set_planned_savings))
         .routes(routes!(dashboard::get_dashboard))
         .routes(routes!(deductions::get_deductions))
         .routes(routes!(trends::get_trends))

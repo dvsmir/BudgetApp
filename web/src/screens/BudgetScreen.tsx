@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Link, Navigate, useSearchParams } from "react-router";
 import {
   type Amounts,
@@ -14,6 +14,8 @@ import { currentMonth, daysOf, formatMonth, shiftMonth } from "../dates";
 import { formatMoney, isNegative, isPositive, isZero, parseAmount } from "../money";
 import { ExpenseOptions } from "../pickers";
 import { AmountField, ConfirmButton, ErrorNote, Field, Loading, Money, useWide } from "../ui";
+import { AmountForm, FormButtons, FormInside, TableAmount, type Target } from "./BudgetAmounts";
+import { PlanSection } from "./BudgetPlans";
 
 const HIDE_UNUSED = "hideUnused";
 const NOTHING: Amounts = {
@@ -169,10 +171,10 @@ function FirstMonth({ first }: { first: string | null }) {
   );
 }
 
-/** The category that is open: below its row on a narrow screen, beside the table on a wide one. */
+/** What is open: below its row on a narrow screen. A category is beside the table on a wide one. */
 interface Open {
   id: number;
-  form: "assign" | "move";
+  form: "assign" | "move" | "income" | "savings";
 }
 
 function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudget }) {
@@ -191,6 +193,13 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
     ),
   );
   const [, reload] = useFreshCopy();
+  const copied = [
+    ["Assign", budget.copyable.assigned] as const,
+    ["plan income of", budget.copyable.income] as const,
+    ["plan savings of", budget.copyable.savings] as const,
+  ]
+    .filter(([, amount]) => isPositive(amount))
+    .map(([what, amount]) => `${what} ${formatMoney(amount, currency)}`);
 
   const listed = ({ id, archived }: Category) => amounts.has(id) || (!archived && !hiding);
   const parts = byGroup(lists)
@@ -198,12 +207,27 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
     .filter(({ members }) => members.length > 0);
   const total = (groupId: number | null) =>
     budget.groups.find((group) => (group.groupId ?? null) === groupId) ?? NOTHING;
-  const beside = wide && lists.categories.find((category) => category.id === open?.id);
+  const beside =
+    wide && open?.form === "move" && lists.categories.find((category) => category.id === open.id);
+  const averages = new Map(budget.averages.map((found) => [found.categoryId, found.average]));
+  const plan = (kind: "income" | "savings") => (
+    <PlanSection
+      kind={kind}
+      lists={lists}
+      month={month}
+      budget={budget}
+      hiding={hiding}
+      wide={wide}
+      open={open?.form === kind ? open.id : null}
+      onOpen={(id) => setOpen(id === null ? null : { id, form: kind })}
+    />
+  );
 
   const table = (
     <>
-      <Summary budget={budget} />
+      <Summary budget={budget} month={month} />
       <div className="budget">
+        {plan("income")}
         {parts.length > 0 && (
           <div className="cells titles" aria-hidden="true">
             <span />
@@ -237,8 +261,13 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
                   amounts={amounts.get(category.id)}
                   currency={currency}
                   month={month}
+                  average={averages.get(category.id)}
                   wide={wide}
-                  open={open?.id === category.id ? open.form : null}
+                  open={
+                    open?.id === category.id && (open.form === "assign" || open.form === "move")
+                      ? open.form
+                      : null
+                  }
                   onOpen={(form) => setOpen(form && { id: category.id, form })}
                   moveForm={(close) => (
                     <MoveForm
@@ -265,13 +294,14 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
             )}
           </p>
         )}
+        {plan("savings")}
       </div>
       <div className="budget-actions">
-        {isPositive(budget.copyable) && (
+        {copied.length > 0 && (
           <ConfirmButton
             harmless
             label={`Copy ${formatMonth(before, "name")}`}
-            question={`Assign ${formatMoney(budget.copyable, currency)} as in ${formatMonth(before, "name")}? Amounts that are already assigned stay.`}
+            question={`${sentence(copied)} as in ${formatMonth(before, "name")}? Amounts that are already there stay.`}
             disabled={copy.isPending}
             onConfirm={() => copy.mutate(undefined)}
           />
@@ -285,7 +315,7 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
               localStorage.setItem(HIDE_UNUSED, event.target.checked ? "yes" : "no");
             }}
           />
-          Hide unused categories
+          Hide unused
         </label>
       </div>
       <ErrorNote error={copy.error} onReload={reload} />
@@ -309,6 +339,12 @@ function MonthBudget(props: { lists: Lists; month: string; budget: CurrencyBudge
       )}
     </div>
   );
+}
+
+/** "Assign €1, plan income of €2 and plan savings of €3". */
+function sentence(parts: string[]) {
+  const all = [parts.slice(0, -1).join(", "), parts.at(-1)].filter(Boolean).join(" and ");
+  return all.charAt(0).toUpperCase() + all.slice(1);
 }
 
 const nameId = (category: Category) => `category-${category.id}`;
@@ -380,8 +416,10 @@ function CategoryPanel(props: {
   );
 }
 
-function Summary({ budget }: { budget: CurrencyBudget }) {
-  const { currency, readyToAssign, overspent, assignedLater } = budget;
+function Summary({ budget, month }: { budget: CurrencyBudget; month: string }) {
+  const { currency, readyToAssign, leftToAssign, waiting, overspent, assignedLater } = budget;
+  // Only plans make a difference. Without them, there is one amount as ever.
+  const planned = leftToAssign !== readyToAssign;
   const line = (label: string, amount: string, alarm: boolean) => (
     <div className={alarm ? "alarm" : undefined}>
       <dt>{label}</dt>
@@ -394,14 +432,16 @@ function Summary({ budget }: { budget: CurrencyBudget }) {
   return (
     <div>
       <dl className="summary">
-        {line("Ready to assign", readyToAssign, tooMuch)}
+        {planned && line(`Left to assign in ${formatMonth(month, "name")}`, leftToAssign, false)}
+        {line(planned ? "Ready to assign now" : "Ready to assign", readyToAssign, tooMuch)}
+        {isPositive(waiting) && line("Waiting for planned income", waiting, false)}
         {isPositive(overspent) && line("Overspent", overspent, true)}
         {!isZero(assignedLater) && line("Assigned in later months", assignedLater, false)}
       </dl>
       {tooMuch && (
         <p className="alarm">
           {formatMoney(readyToAssign.slice(1), currency)} too much is assigned. Take it back from a
-          category.
+          category{isPositive(budget.savings.open) && " or plan less savings"}.
         </p>
       )}
     </div>
@@ -455,16 +495,17 @@ function CategoryRow(props: {
   amounts: Amounts | undefined;
   currency: Currency;
   month: string;
+  average: string | undefined;
   wide: boolean;
-  open: Open["form"] | null;
-  onOpen: (form: Open["form"] | null) => void;
+  open: "assign" | "move" | null;
+  onOpen: (form: "assign" | "move" | null) => void;
   moveForm: (onClose: () => void) => ReactNode;
 }) {
   const { category, currency, month, wide, open, onOpen } = props;
   const { name, archived } = category;
   const amounts = props.amounts ?? NOTHING;
   const overspent = isNegative(amounts.available);
-  const buttonId = (form: Open["form"]) => `${form}-${category.id}`;
+  const buttonId = (form: "assign" | "move") => `${form}-${category.id}`;
   const close = () => {
     onOpen(null);
     // Puts the keyboard back where it was.
@@ -473,6 +514,14 @@ function CategoryRow(props: {
     }
   };
   const money = (amount: string) => formatMoney(amount, currency);
+  const target: Target = {
+    label: `Assign to ${name} in ${formatMonth(month)}`,
+    currency,
+    amount: amounts.assigned,
+    average: props.average,
+    negative: true,
+    save: saveAssigned(category, currency, month),
+  };
   return (
     <li className={open ? "open" : undefined}>
       <div className="cells">
@@ -499,12 +548,7 @@ function CategoryRow(props: {
           assigned={
             !archived &&
             (wide ? (
-              <AssignedField
-                category={category}
-                currency={currency}
-                month={month}
-                assigned={amounts.assigned}
-              />
+              <TableAmount target={target} />
             ) : (
               <button
                 type="button"
@@ -560,13 +604,7 @@ function CategoryRow(props: {
         )}
       </div>
       {!wide && open === "assign" && (
-        <AssignForm
-          category={category}
-          currency={currency}
-          month={month}
-          assigned={amounts.assigned}
-          onClose={close}
-        />
+        <AmountForm name="Assign money" target={target} onClose={close} />
       )}
       {!wide && open === "move" && props.moveForm(close)}
     </li>
@@ -580,146 +618,6 @@ const saveAssigned = (category: Category, currency: Currency, month: string) =>
         body: { categoryId: category.id, currency, month, amount, expected },
       }),
     );
-
-/**
- * An assigned amount that is typed in the table. Enter or leaving the field saves it, and Escape
- * brings the saved amount back.
- */
-function AssignedField(props: {
-  category: Category;
-  currency: Currency;
-  month: string;
-  assigned: string;
-}) {
-  const { category, currency, month, assigned } = props;
-  const field = useRef<HTMLInputElement>(null);
-  // What is being typed, and the amount that was visible before.
-  const [typed, setTyped] = useState<{ text: string; expected: string } | null>(null);
-  const [wrong, setWrong] = useState(false);
-  const [, reload] = useFreshCopy();
-  const save = useChange(saveAssigned(category, currency, month));
-  const focused = () => document.activeElement === field.current;
-  /** Shows the saved amount, ready for typing while the keyboard is in the field. */
-  const show = (saved: string) => {
-    setTyped(focused() ? { text: isZero(saved) ? "" : saved, expected: saved } : null);
-    setWrong(false);
-    save.reset();
-  };
-  const editing = typed !== null;
-  useEffect(() => {
-    if (editing && focused()) {
-      field.current?.select();
-    }
-  }, [editing]);
-
-  const amount = typed?.text.trim() ? parseAmount(typed.text, true) : "0.00";
-  const submit = () => {
-    if (!typed || save.isPending) {
-      return;
-    }
-    if (amount === null) {
-      setWrong(true);
-    } else if (amount === typed.expected) {
-      show(assigned);
-    } else {
-      // The typed amount stays until the new data is there.
-      save.mutate({ amount, expected: typed.expected }, { onSuccess: () => show(amount) });
-    }
-  };
-  return (
-    <>
-      <input
-        ref={field}
-        className="assigned"
-        type="text"
-        inputMode="decimal"
-        autoComplete="off"
-        aria-label={`Assign to ${category.name} in ${formatMonth(month)}`}
-        aria-invalid={wrong || undefined}
-        placeholder={formatMoney("0.00", currency)}
-        readOnly={save.isPending}
-        value={typed?.text ?? (isZero(assigned) ? "" : formatMoney(assigned, currency))}
-        onFocus={() => typed ?? show(assigned)}
-        onChange={(event) => {
-          const text = event.target.value;
-          setWrong(false);
-          setTyped((typed) => ({ text, expected: typed?.expected ?? assigned }));
-        }}
-        onBlur={submit}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            const fields = [...document.querySelectorAll<HTMLInputElement>("input.assigned")];
-            const next = fields[fields.indexOf(event.currentTarget) + 1];
-            // Leaving the field saves it. An amount that is not clear keeps the keyboard here.
-            if (amount === null) {
-              submit();
-            } else if (next) {
-              next.focus();
-            } else {
-              event.currentTarget.blur();
-            }
-          } else if (event.key === "Escape") {
-            show(assigned);
-          }
-        }}
-      />
-      {wrong && (
-        <span className="alarm" role="alert">
-          Enter an amount such as 12.50.
-        </span>
-      )}
-      <ErrorNote
-        error={save.error}
-        onReload={() => {
-          setTyped(null);
-          save.reset();
-          void reload();
-        }}
-      />
-    </>
-  );
-}
-
-function AssignForm(props: {
-  category: Category;
-  currency: Currency;
-  month: string;
-  assigned: string;
-  onClose: () => void;
-}) {
-  const { category, currency, month } = props;
-  // What the user saw, also when a newer amount is loaded in the background.
-  const [expected] = useState(props.assigned);
-  const [text, setText] = useState(isZero(expected) ? "" : expected);
-  const amount = text.trim() === "" ? "0.00" : parseAmount(text, true);
-  const [, reload] = useFreshCopy();
-  const save = useChange(saveAssigned(category, currency, month), props.onClose);
-  return (
-    <FormInside
-      label="Assign money"
-      onClose={props.onClose}
-      onSubmit={() => amount !== null && !save.isPending && save.mutate({ amount, expected })}
-    >
-      <AmountField
-        label={`Assign to ${category.name} in ${formatMonth(month)}`}
-        value={text}
-        onChange={setText}
-        parsed={text.trim() === "" ? null : amount}
-        currency={currency}
-        autoFocus
-      />
-      <ErrorNote
-        error={save.error}
-        onReload={() => {
-          props.onClose();
-          void reload();
-        }}
-      />
-      <FormButtons label="Save" ready={amount !== null && !save.isPending} onCancel={props.onClose} />
-    </FormInside>
-  );
-}
 
 const READY = "ready";
 
@@ -768,7 +666,9 @@ function MoveForm(props: {
           <option value="">Choose…</option>
           {other !== READY && (
             <option value={READY}>
-              Ready to Assign: {formatMoney(budget.readyToAssign, currency)}
+              {/* Planned income of the month can be moved too. */}
+              {budget.leftToAssign === budget.readyToAssign ? "Ready to Assign" : "Left to Assign"}:{" "}
+              {formatMoney(budget.leftToAssign, currency)}
             </option>
           )}
           <ExpenseOptions
@@ -786,7 +686,7 @@ function MoveForm(props: {
     <FormInside
       label="Move money"
       onClose={props.onClose}
-      onSubmit={() => ready && move.mutate({ month, currency, from: id(from), to: id(to), amount })}
+      onSubmit={() => ready && move.mutate({ month, currentMonth: currentMonth(), currency, from: id(from), to: id(to), amount })}
     >
       <div className="pair">
         {choice(
@@ -808,46 +708,5 @@ function MoveForm(props: {
       <ErrorNote error={move.error} onReload={reload} />
       <FormButtons label="Move" ready={ready} onCancel={props.onClose} />
     </FormInside>
-  );
-}
-
-/** A form that opens below a category. All of it comes into view, and Escape closes it. */
-function FormInside(props: {
-  label: string;
-  onClose: () => void;
-  onSubmit: () => void;
-  children: ReactNode;
-}) {
-  const form = useRef<HTMLFormElement>(null);
-  useEffect(() => {
-    // Returns a promise in new browsers, which must not become the result of the effect.
-    void form.current?.scrollIntoView?.({ block: "nearest" });
-  }, []);
-  return (
-    <form
-      ref={form}
-      className="inside"
-      aria-label={props.label}
-      onKeyDown={(event) => event.key === "Escape" && props.onClose()}
-      onSubmit={(event) => {
-        event.preventDefault();
-        props.onSubmit();
-      }}
-    >
-      {props.children}
-    </form>
-  );
-}
-
-function FormButtons(props: { label: string; ready: boolean; onCancel: () => void }) {
-  return (
-    <div className="actions">
-      <button type="submit" className="primary" disabled={!props.ready}>
-        {props.label}
-      </button>
-      <button type="button" className="quiet" onClick={props.onCancel}>
-        Cancel
-      </button>
-    </div>
   );
 }

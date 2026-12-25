@@ -297,7 +297,7 @@ async fn interest_stays_outside_the_cash_flow_and_the_budget() {
     s.pay("1000", "2026-03-10").await;
     let start = json!({ "month": "2026-01", "expected": null });
     s.app.ok("PUT", "/budget/first-month", start).await;
-    let budget = "/budget?month=2026-03&currency=EUR";
+    let budget = "/budget?month=2026-03&currentMonth=2026-12&currency=EUR";
     let board = "/dashboard?year=2026&month=2026-12";
     let before = (s.app.get(budget).await, s.app.get(board).await);
     s.percent(&[("30", "2026-01-01")]).await;

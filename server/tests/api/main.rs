@@ -16,6 +16,7 @@ mod keywords;
 mod mt940;
 mod pay;
 mod payslips;
+mod plans;
 mod random;
 mod search;
 mod summary;

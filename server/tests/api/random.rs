@@ -163,6 +163,7 @@ async fn run(seed: u64) {
             m.compare().await;
         }
     }
+    m.compare_with_plans(income).await;
 }
 
 impl Model {
@@ -684,7 +685,7 @@ impl Model {
         let amount = self.random.random_range(1..100_000);
         let id = |index: Option<usize>| index.map(|index| self.expense[index]);
         let body = json!({
-            "month": month(in_month), "currency": CURRENCIES[currency],
+            "month": month(in_month), "currentMonth": "2026-12", "currency": CURRENCIES[currency],
             "from": id(from), "to": id(to), "amount": text(amount),
         });
         if amount > has {
@@ -715,7 +716,8 @@ impl Model {
             }
         }
         let body = json!({
-            "month": month(in_month), "currency": CURRENCIES[currency], "expected": text(total),
+            "month": month(in_month), "currency": CURRENCIES[currency],
+            "expected": { "assigned": text(total), "income": "0.00", "savings": "0.00" },
         });
         self.app.post("/budget/copies", body).await;
     }
@@ -966,6 +968,8 @@ impl Model {
             for viewed in [FIRST, 9, 12] {
                 let budget = view(&self.app, &month(viewed), code).await;
                 assert_eq!(budget["readyToAssign"], text(self.ready(currency)));
+                assert_eq!(budget["leftToAssign"], text(self.ready(currency)));
+                assert_eq!(budget["waiting"], "0.00");
                 let listed = budget["categories"].as_array().unwrap();
                 for (index, category) in self.expense.into_iter().enumerate() {
                     let found = listed.iter().find(|c| c["categoryId"] == category);
@@ -978,6 +982,99 @@ impl Model {
 }
 
 impl Model {
+    /// Plans income and savings at random. Nothing but what is left to assign may change, and
+    /// that must be what a simple calculation over all months gives. It is September.
+    async fn compare_with_plans(&mut self, income: [i64; 2]) {
+        let elsewhere = [
+            "/dashboard?year=2026&month=2026-12",
+            "/trends?month=2026-12",
+            "/accounts",
+        ];
+        let mut before = vec![];
+        for path in elsewhere {
+            before.push(self.app.get(path).await);
+        }
+        // Without the months of averages, which do not depend on plans anyway.
+        self.compare_left("2026-09").await;
+        for _ in 0..40 {
+            let (_, currency, in_month) = self.place();
+            let amount = text(self.random.random_range(1..400_000));
+            let mut body = json!({
+                "currency": CURRENCIES[currency], "month": month(in_month),
+                "amount": amount, "expected": "0",
+            });
+            // Only the dollars have a tracking account without regular repayments.
+            let path = if self.random.random_bool(0.5) {
+                body["categoryId"] = json!(income[self.random.random_range(0..2)]);
+                "/budget/planned-income"
+            } else {
+                body["accountId"] = json!(self.accounts[5]);
+                "/budget/planned-savings"
+            };
+            let reply = self.app.call("PUT", path, body).await;
+            // The same place can come twice.
+            assert!([204, 409].contains(&reply.status.as_u16()));
+        }
+        self.compare_left("2026-09").await;
+        self.compare_left("2026-06").await;
+        for (path, before) in elsewhere.into_iter().zip(&mut before) {
+            let mut after = self.app.get(path).await;
+            if path == "/accounts" {
+                // An account with planned savings counts as used.
+                for list in [&mut after, &mut *before] {
+                    for account in list.as_array_mut().unwrap() {
+                        account["used"] = Value::Null;
+                    }
+                }
+            }
+            assert_eq!(after, *before, "{path}");
+        }
+        self.app.check().await;
+    }
+
+    async fn compare_left(&self, current: &str) {
+        for (currency, code) in CURRENCIES.into_iter().enumerate() {
+            let mut months = vec![];
+            for number in FIRST..=12 {
+                let path = format!("/budget?month={}&currentMonth={current}", month(number));
+                let budget = self.app.get(&path).await;
+                let all = budget["currencies"].as_array().unwrap();
+                let found = all.iter().find(|c| c["currency"] == code);
+                months.push((number, found.unwrap().clone()));
+                for (index, category) in self.expense.into_iter().enumerate() {
+                    let listed = months.last().unwrap().1["categories"].as_array().unwrap();
+                    let found = listed.iter().find(|c| c["categoryId"] == category);
+                    let shown = found.map_or("0.00", |c| c["available"].as_str().unwrap());
+                    assert_eq!(shown, text(self.available((index, currency, number))));
+                }
+            }
+            let now = months.iter().position(|(n, _)| month(*n) == current);
+            let now = now.unwrap();
+            let open = |at: usize, kind: &str| minor(&months[at].1[kind]["open"]);
+            // What is free at the end of each month from the current one on.
+            let free: Vec<i64> = (now..months.len())
+                .map(|at| {
+                    let plans: i64 = (now..=at)
+                        .map(|m| open(m, "income") - open(m, "savings"))
+                        .sum();
+                    let later = self.assigned.iter().filter(|(place, amount)| {
+                        place.1 == currency && place.2 > months[at].0 && **amount > 0
+                    });
+                    self.ready(currency) + plans + later.map(|(_, amount)| amount).sum::<i64>()
+                })
+                .collect();
+            let left = |at: usize| *free[at.max(now) - now..].iter().min().unwrap();
+            let own = left(now) - open(now, "income");
+            let ready = own.max(left(now).min(0));
+            for (at, (number, budget)) in months.iter().enumerate() {
+                assert_eq!(budget["leftToAssign"], text(left(at)), "{code} {number}");
+                assert_eq!(budget["readyToAssign"], text(ready), "{code} {number}");
+                let waiting = if left(now) < 0 { 0 } else { (-own).max(0) };
+                assert_eq!(budget["waiting"], text(waiting), "{code} {number}");
+            }
+        }
+    }
+
     /// Checks that Trends shows what the dashboard and the Deductions page show of each year, and
     /// that its totals add up.
     async fn compare_trends(&self) {

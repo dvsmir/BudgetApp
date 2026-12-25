@@ -81,7 +81,9 @@ async fn the_database_refuses_wrong_budget_data() {
         "INSERT INTO category_groups (name, name_key, position) VALUES ('Home', 'home', 0);
          UPDATE categories SET group_id = 1 WHERE type = 'expense';
          INSERT INTO budget_settings VALUES (1, '2026-01');
-         INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-01', -100);",
+         INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-01', -100);
+         INSERT INTO planned_income VALUES (1, 'EUR', '2026-01', 100);
+         INSERT INTO planned_savings VALUES (1, 'EUR', '2026-01', 100);",
     )
     .await
     .unwrap();
@@ -98,6 +100,18 @@ async fn the_database_refuses_wrong_budget_data() {
         "UPDATE categories SET group_id = 99 WHERE type = 'expense'",
         "DELETE FROM category_groups",
         "DELETE FROM categories WHERE id = 2",
+        "INSERT INTO planned_income VALUES (1, 'EUR', '2026-02', 0)",
+        "INSERT INTO planned_income VALUES (1, 'EUR', '2026-02', -100)",
+        "INSERT INTO planned_income VALUES (1, 'EUR', '2026-13', 100)",
+        "INSERT INTO planned_income VALUES (1, 'EUR', '2026-01', 100)",
+        "INSERT INTO planned_income VALUES (1, 'GBP', '2026-02', 100)",
+        "INSERT INTO planned_income VALUES (99, 'EUR', '2026-02', 100)",
+        "INSERT INTO planned_savings VALUES (1, 'EUR', '2026-02', 0)",
+        "INSERT INTO planned_savings VALUES (1, 'EUR', '2026-2', 100)",
+        "INSERT INTO planned_savings VALUES (1, 'EUR', '2026-01', 100)",
+        "INSERT INTO planned_savings VALUES (1, 'GBP', '2026-02', 100)",
+        "INSERT INTO planned_savings VALUES (99, 'EUR', '2026-02', 100)",
+        "DELETE FROM categories WHERE id = 1",
     ] {
         assert!(run(&db, sql).await.is_err(), "{sql}");
     }
@@ -315,6 +329,21 @@ async fn the_check_finds_every_kind_of_damage() {
         (
             "INSERT INTO budget_assignments VALUES (2, 'EUR', '2026-01', 100)",
             "before the first budget month",
+        ),
+        (
+            "INSERT INTO budget_settings VALUES (1, '2026-01');
+             INSERT INTO planned_income VALUES (2, 'EUR', '2026-01', 100)",
+            "only for income categories",
+        ),
+        (
+            "INSERT INTO budget_settings VALUES (1, '2026-01');
+             INSERT INTO planned_savings VALUES (1, 'EUR', '2026-01', 100)",
+            "only for tracking accounts",
+        ),
+        (
+            "INSERT INTO budget_settings VALUES (1, '2026-02');
+             INSERT INTO planned_income VALUES (1, 'EUR', '2026-01', 100)",
+            "nothing is planned before",
         ),
     ] {
         let (_dir, db) = database().await;

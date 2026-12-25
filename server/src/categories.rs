@@ -82,7 +82,8 @@ const SELECT: &str = concat!(
     " AS keywords,
     EXISTS (SELECT 1 FROM transaction_lines WHERE category_id = c.id)
         OR EXISTS (SELECT 1 FROM transfers WHERE category_id = c.id)
-        OR EXISTS (SELECT 1 FROM budget_assignments WHERE category_id = c.id) AS used
+        OR EXISTS (SELECT 1 FROM budget_assignments WHERE category_id = c.id)
+        OR EXISTS (SELECT 1 FROM planned_income WHERE category_id = c.id) AS used
     FROM categories c WHERE ?1 IS NULL OR id = ?1
     ORDER BY type DESC,
         (SELECT g.position FROM category_groups g WHERE g.id = c.group_id) NULLS LAST,

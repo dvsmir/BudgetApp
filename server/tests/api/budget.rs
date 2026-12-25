@@ -6,7 +6,9 @@ use crate::support::{App, id, simple};
 
 /// The budget of one currency as the API returns it.
 pub async fn view(app: &App, month: &str, currency: &str) -> Value {
-    let budget = app.get(&format!("/budget?month={month}")).await;
+    let budget = app
+        .get(&format!("/budget?month={month}&currentMonth=2026-12"))
+        .await;
     let all = budget["currencies"].as_array().unwrap();
     let found = all.iter().find(|c| c["currency"] == currency);
     found.expect("the currency has a budget").clone()
@@ -84,7 +86,7 @@ async fn earlier_entries_count_only_in_the_balances() {
     let food = app.category("expense", "Groceries").await;
     app.simple("expense", bank, "2026-11-30", "200", food).await;
 
-    let none = app.get("/budget?month=2026-12").await;
+    let none = app.get("/budget?month=2026-12&currentMonth=2026-12").await;
     assert_eq!(none, json!({ "firstMonth": null, "currencies": [] }));
     let early = assignment(food, "EUR", "2026-12", "1", "0");
     let refused = app.refused("PUT", "/budget/assignments", early).await;
@@ -96,7 +98,7 @@ async fn earlier_entries_count_only_in_the_balances() {
         "0.00 0.00 0.00 0.00"
     );
     assert_eq!(ready(&app, "EUR").await, "800.00");
-    let before = app.get("/budget?month=2026-11").await;
+    let before = app.get("/budget?month=2026-11&currentMonth=2026-12").await;
     assert_eq!(before, json!({ "firstMonth": "2026-12", "currencies": [] }));
 
     // Start earlier after all.
@@ -136,7 +138,10 @@ async fn the_start_cannot_pass_assigned_money_or_a_newer_choice() {
     let back = assignment(h.food, "EUR", "2026-12", "0", "10");
     h.app.ok("PUT", "/budget/assignments", back).await;
     h.app.ok("PUT", path, later).await;
-    let budget = h.app.get("/budget?month=2027-01").await;
+    let budget = h
+        .app
+        .get("/budget?month=2027-01&currentMonth=2026-12")
+        .await;
     assert_eq!(budget["firstMonth"], "2027-01");
 }
 
@@ -171,7 +176,10 @@ async fn one_category_holds_each_currency_separately() {
         assert_eq!(ready(&h.app, currency).await, left);
     }
     // There is no account in dollars, so there is no budget in dollars.
-    let budget = h.app.get("/budget?month=2026-12").await;
+    let budget = h
+        .app
+        .get("/budget?month=2026-12&currentMonth=2026-12")
+        .await;
     assert_eq!(budget["currencies"].as_array().unwrap().len(), 2);
 }
 
@@ -195,7 +203,7 @@ async fn money_goes_only_to_active_expense_categories_and_budget_months() {
         let refused = h.app.refused("PUT", "/budget/assignments", body).await;
         assert_eq!(refused, (422, "invalid".into(), field.into()), "{month}");
         if category != h.food {
-            let body = json!({ "month": month, "currency": "EUR", "to": category, "amount": "1" });
+            let body = json!({ "month": month, "currentMonth": "2026-12", "currency": "EUR", "to": category, "amount": "1" });
             let refused = h.app.refused("POST", "/budget/moves", body).await;
             assert_eq!(refused.2, "to");
         }
@@ -417,7 +425,7 @@ async fn moving_money_covers_an_overspent_category() {
         .await;
     let before = ready(&h.app, "EUR").await;
     let mut body = json!({
-        "month": "2027-01", "currency": "EUR", "from": h.home, "to": fun, "amount": "20",
+        "month": "2027-01", "currentMonth": "2026-12", "currency": "EUR", "from": h.home, "to": fun, "amount": "20",
     });
     // In January, from money that was assigned in December.
     h.app.post("/budget/moves", body.clone()).await;
@@ -440,7 +448,7 @@ async fn moving_money_covers_an_overspent_category() {
         "187.60 -70.00 0.00 117.60"
     );
     assert_eq!(ready(&h.app, "EUR").await, "862.40");
-    let out = json!({ "month": "2027-01", "currency": "EUR", "to": h.home, "amount": "862.40" });
+    let out = json!({ "month": "2027-01", "currentMonth": "2026-12", "currency": "EUR", "to": h.home, "amount": "862.40" });
     h.app.post("/budget/moves", out).await;
     assert_eq!(ready(&h.app, "EUR").await, "0.00");
     h.app.check().await;
@@ -450,11 +458,14 @@ async fn moving_money_covers_an_overspent_category() {
 async fn a_refused_move_changes_nothing() {
     let h = household("300").await;
     assign(&h.app, h.home, "EUR", "2026-12", "167.60").await;
-    let before = h.app.get("/budget?month=2026-12").await;
+    let before = h
+        .app
+        .get("/budget?month=2026-12&currentMonth=2026-12")
+        .await;
 
     let body = |from: Value, to: Value, amount: &str| {
         json!({
-            "month": "2026-12", "currency": "EUR", "from": from, "to": to, "amount": amount,
+            "month": "2026-12", "currentMonth": "2026-12", "currency": "EUR", "from": from, "to": to, "amount": amount,
         })
     };
     let too_much = body(json!(h.home), json!(h.food), "200");
@@ -477,7 +488,17 @@ async fn a_refused_move_changes_nothing() {
             .await;
         assert_eq!(refused, (422, "invalid".into(), field.into()));
     }
-    assert_eq!(h.app.get("/budget?month=2026-12").await, before);
+    assert_eq!(
+        h.app
+            .get("/budget?month=2026-12&currentMonth=2026-12")
+            .await,
+        before
+    );
+}
+
+/// What copying would add when nothing is planned.
+fn copyable(assigned: &str) -> Value {
+    json!({ "assigned": assigned, "income": "0.00", "savings": "0.00" })
 }
 
 #[tokio::test]
@@ -494,11 +515,16 @@ async fn copying_keeps_what_is_there() {
     let path = format!("/categories/{old}?version=1");
     h.app.ok("PATCH", &path, json!({ "archived": true })).await;
 
-    assert_eq!(view(&h.app, "2026-12", "EUR").await["copyable"], "0.00");
-    assert_eq!(view(&h.app, "2027-01", "EUR").await["copyable"], "200.00");
+    assert_eq!(
+        view(&h.app, "2026-12", "EUR").await["copyable"],
+        copyable("0.00")
+    );
+    assert_eq!(
+        view(&h.app, "2027-01", "EUR").await["copyable"],
+        copyable("200.00")
+    );
     let before = ready(&h.app, "EUR").await;
-    let copy =
-        |expected: &str| json!({ "month": "2027-01", "currency": "EUR", "expected": expected });
+    let copy = |expected: &str| json!({ "month": "2027-01", "currency": "EUR", "expected": copyable(expected) });
     let refused = h.app.refused("POST", "/budget/copies", copy("600")).await;
     assert_eq!(refused.1, "version_conflict");
     h.app.post("/budget/copies", copy("200")).await;
@@ -515,7 +541,10 @@ async fn copying_keeps_what_is_there() {
         ready(&h.app, "EUR").await.parse().unwrap(),
     );
     assert_eq!(before - after, 200.0);
-    assert_eq!(view(&h.app, "2027-01", "EUR").await["copyable"], "0.00");
+    assert_eq!(
+        view(&h.app, "2027-01", "EUR").await["copyable"],
+        copyable("0.00")
+    );
     h.app.check().await;
 }
 
@@ -682,6 +711,8 @@ async fn entries_behind_an_activity_add_up_to_it() {
 #[tokio::test]
 async fn many_years_of_entries_are_fast() {
     let h = household("1000").await;
+    let salary = h.app.category("income", "Salary").await;
+    let savings = h.app.account("Savings", "EUR", "tracking", "0").await;
     let sql = format!(
         "WITH RECURSIVE n (i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 50000)
          INSERT INTO transactions (id, account_id, date, amount, created_by)
@@ -691,7 +722,15 @@ async fn many_years_of_entries_are_fast() {
          WHERE id > 1000;
          WITH RECURSIVE m (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM m WHERE i < 119)
          INSERT INTO budget_assignments SELECT {food}, 'EUR',
-             strftime('%Y-%m', '2027-01-01', i || ' months'), 20000 FROM m;",
+             strftime('%Y-%m', '2027-01-01', i || ' months'), 20000 FROM m;
+         WITH RECURSIVE m (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM m WHERE i < 119)
+         INSERT INTO planned_income SELECT {salary}, 'EUR',
+             strftime('%Y-%m', '2027-01-01', i || ' months'), 25000 FROM m;
+         WITH RECURSIVE m (i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM m WHERE i < 119)
+         INSERT INTO planned_savings SELECT {savings}, 'EUR',
+             strftime('%Y-%m', '2027-01-01', i || ' months'), 5000 FROM m;",
+        salary = salary,
+        savings = savings,
         bank = h.bank,
         food = h.food,
         home = h.home,
@@ -709,8 +748,9 @@ async fn many_years_of_entries_are_fast() {
         let begin = Instant::now();
         let budget = view(&h.app, "2036-12", "EUR").await;
         best = best.min(begin.elapsed());
-        // 1000.00 at the start and 24,000.00 assigned. Expenses do not matter.
-        assert_eq!(budget["readyToAssign"], "-23000.00");
+        // Planned income of 250.00 pays for 200.00 assigned and 50.00 saved in each month.
+        // Expenses do not matter.
+        assert_eq!(budget["readyToAssign"], "1000.00");
     }
     println!("budget with 50,000 entries: {best:?}");
     assert!(best < Duration::from_millis(200), "{best:?}");
