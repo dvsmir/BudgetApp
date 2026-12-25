@@ -77,7 +77,7 @@ The system SHALL let a user delete a value update, which restores the balance wi
 - **THEN** the account balance decreases by 800.00
 
 ### Requirement: Currency and type are fixed once used
-The system SHALL reject a change to an account's currency or type when the account has any entry besides its opening balance. The name can always be changed.
+The system SHALL reject a change to an account's currency or type when the account has any entry besides its opening balance, or planned savings. The name can always be changed.
 
 #### Scenario: Change the currency of a used account
 - **WHEN** a user tries to change a EUR account with one expense to USD
@@ -87,6 +87,10 @@ The system SHALL reject a change to an account's currency or type when the accou
 - **WHEN** a user changes the currency of an account that has only an opening balance
 - **THEN** the change is saved and the opening amount is kept in the new currency
 
+#### Scenario: Account with planned savings
+- **WHEN** a user tries to change the type of a new account that has savings planned
+- **THEN** the change is rejected and the plan is kept
+
 ### Requirement: Archive an account
 The system SHALL let a user archive an account and restore it. An archived account SHALL keep its entries and balance, and MUST NOT be available for new entries.
 
@@ -95,11 +99,15 @@ The system SHALL let a user archive an account and restore it. An archived accou
 - **THEN** it is no longer offered when adding entries, and its past entries remain in lists and totals
 
 ### Requirement: Delete an unused account
-The system SHALL let a user delete an account only when it has no entries besides its opening balance.
+The system SHALL let a user delete an account only when it has no entries besides its opening balance and no planned savings.
 
 #### Scenario: Delete an account with entries
 - **WHEN** a user tries to delete an account that has a transfer
 - **THEN** the deletion is rejected with a message that suggests archiving
+
+#### Scenario: Delete an account with planned savings
+- **WHEN** a user tries to delete an account that has 300.00 EUR of savings planned and no entries
+- **THEN** the deletion is rejected with a message that names the planned savings
 
 ### Requirement: Bank account number
 An account SHALL have an optional bank account number of at most 34 letters and digits, set when it is created or changed later, also once it is used or archived. Spaces and dots SHALL be ignored and letters stored in capitals. No two accounts MAY have the same number. A Dutch IBAN and the number in its last ten digits, without leading zeros, SHALL count as the same number.

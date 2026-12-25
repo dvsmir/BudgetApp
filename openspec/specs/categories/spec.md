@@ -52,7 +52,7 @@ The system SHALL let a user archive a category and restore it. An archived categ
 - **THEN** it is not archived, and the message says that 2000.00 RUB must be covered first
 
 ### Requirement: Delete an unused category
-The system SHALL let a user delete a category only when no entry and no assignment uses it.
+The system SHALL let a user delete a category only when no entry, no assignment and no planned income uses it.
 
 #### Scenario: Delete a used category
 - **WHEN** a user tries to delete a category that an expense uses
@@ -61,6 +61,10 @@ The system SHALL let a user delete a category only when no entry and no assignme
 #### Scenario: Delete a category with assigned money
 - **WHEN** a user tries to delete a category that has 100.00 EUR assigned and no entries
 - **THEN** the deletion is rejected and the assignment is kept
+
+#### Scenario: Delete a category with planned income
+- **WHEN** a user tries to delete the income category "Bonus", which has 500.00 EUR planned and no entries
+- **THEN** the deletion is rejected and the plan is kept
 
 ### Requirement: Group expense categories
 The system SHALL let a user create, rename and delete groups for expense categories, and put each expense category in one group or in none. Group names MUST be unique, ignoring letter case. Income categories have no groups. Groups do not affect amounts.
