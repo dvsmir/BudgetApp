@@ -2460,7 +2460,7 @@
         "tags": [
           "trends"
         ],
-        "summary": "Wealth, growth and pay over all years.",
+        "summary": "Wealth, growth, pay, income, costs and repayments over all years.",
         "operationId": "get_trends",
         "parameters": [
           {
@@ -2833,6 +2833,26 @@
           "spending": {
             "$ref": "#/components/schemas/Amount",
             "description": "Refunds minus expenses, so normally negative."
+          }
+        }
+      },
+      "AmountsByYear": {
+        "type": "object",
+        "required": [
+          "amounts",
+          "total"
+        ],
+        "properties": {
+          "amounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/YearAmount"
+            },
+            "description": "One for each year of the currency."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Amount",
+            "description": "Of all years."
           }
         }
       },
@@ -3527,6 +3547,39 @@
           }
         }
       },
+      "CurrencyByYear": {
+        "type": "object",
+        "description": "Income, costs or repayments in one currency.",
+        "required": [
+          "currency",
+          "years",
+          "sum",
+          "groups"
+        ],
+        "properties": {
+          "currency": {
+            "$ref": "#/components/schemas/Currency"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupByYear"
+            },
+            "description": "Expense categories have the groups and the order of the user, and those without a group\nare last. Everything else is by name, in one group without an id."
+          },
+          "sum": {
+            "$ref": "#/components/schemas/AmountsByYear"
+          },
+          "years": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int32"
+            },
+            "description": "From the first year with income, costs or repayments in this currency to the current one,\nor to that of the latest entry if it is later. Without gaps, and the same for all three."
+          }
+        }
+      },
       "CurrencyYear": {
         "type": "object",
         "required": [
@@ -3993,6 +4046,32 @@
             }
           }
         ]
+      },
+      "GroupByYear": {
+        "type": "object",
+        "required": [
+          "sum",
+          "rows"
+        ],
+        "properties": {
+          "groupId": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RowByYear"
+            },
+            "description": "Those with an entry in any year."
+          },
+          "sum": {
+            "$ref": "#/components/schemas/AmountsByYear"
+          }
+        }
       },
       "Growth": {
         "type": "object",
@@ -5461,6 +5540,26 @@
         ],
         "description": "The repayments of a year, newest first, and their totals."
       },
+      "RowByYear": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AmountsByYear"
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The category, or for repayments the account."
+              }
+            }
+          }
+        ]
+      },
       "RowChange": {
         "type": "object",
         "description": "The category and tags, or the reason, that the user chose for one row.",
@@ -5863,19 +5962,36 @@
       },
       "Trends": {
         "type": "object",
-        "description": "All years with entries. Amounts of a year are totals, also of a year that is not over.",
+        "description": "All years with entries. Amounts of a year are totals, also of a year that is not over. Only\nincome, costs and repayments have averages too.",
         "required": [
           "firstYear",
           "lastYear",
           "totals",
           "wealth",
-          "pay"
+          "pay",
+          "income",
+          "costs",
+          "repayments"
         ],
         "properties": {
+          "costs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyByYear"
+            },
+            "description": "Expenses minus refunds by category, for each currency with one of them."
+          },
           "firstYear": {
             "type": "integer",
             "format": "int32",
             "description": "The year of the first entry, or the current year when there is none."
+          },
+          "income": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyByYear"
+            },
+            "description": "By category, for each currency with income."
           },
           "lastYear": {
             "type": "integer",
@@ -5888,6 +6004,13 @@
               "$ref": "#/components/schemas/PayHistory"
             },
             "description": "The sources of the Deductions page. Largest first in each currency."
+          },
+          "repayments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyByYear"
+            },
+            "description": "By account, for each currency in which something was repaid."
           },
           "totals": {
             "type": "array",
@@ -6294,6 +6417,39 @@
           }
         ],
         "description": "The wealth in a month or in the year. `change` is the sum of the reasons."
+      },
+      "YearAmount": {
+        "type": "object",
+        "required": [
+          "total"
+        ],
+        "properties": {
+          "average": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "Per month, as on the dashboard. Not set when no month of the year counts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Amount",
+                "description": "The average minus that of the year before. Not set for the first year."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "$ref": "#/components/schemas/Amount"
+          }
+        }
       }
     }
   }

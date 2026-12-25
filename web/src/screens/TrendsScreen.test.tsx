@@ -1,8 +1,16 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { Currency, PayHistory, Trends, TrendsTotals, WealthHistory } from "../api";
-import { category, FakeServer, open } from "../testing";
+import type {
+  AmountsByYear,
+  Currency,
+  CurrencyByYear,
+  PayHistory,
+  Trends,
+  TrendsTotals,
+  WealthHistory,
+} from "../api";
+import { account, category, FakeServer, open } from "../testing";
 
 let server: FakeServer;
 const user = userEvent.setup();
@@ -144,7 +152,7 @@ const RUB: TrendsTotals = {
 };
 
 /** EUR since 2023 and RUB since 2025, seen in August 2026. */
-function household(given: { eur?: Partial<TrendsTotals>; pay?: PayHistory[] } = {}): Trends {
+function household(given: { eur?: Partial<TrendsTotals>; pay?: PayHistory[]; byYear?: Partial<Pick<Trends, "income" | "costs" | "repayments">> } = {}): Trends {
   return {
     firstYear: 2023,
     lastYear: 2026,
@@ -174,6 +182,10 @@ function household(given: { eur?: Partial<TrendsTotals>; pay?: PayHistory[] } = 
       ),
     ],
     pay: given.pay ?? [SALARY],
+    income: [],
+    costs: [],
+    repayments: [],
+    ...given.byYear,
   };
 }
 
@@ -215,7 +227,7 @@ describe("the page", () => {
 
   test("leads to the first account while there is none", async () => {
     server.accounts = [];
-    await show({ firstYear: 2026, lastYear: 2026, totals: [], wealth: [], pay: [] });
+    await show({ firstYear: 2026, lastYear: 2026, totals: [], wealth: [], pay: [], income: [], costs: [], repayments: [] });
     const link = screen.getByRole("link", { name: "adding an account" });
     expect(link.getAttribute("href")).toBe("/accounts/new");
     expect(screen.queryAllByRole("region")).toEqual([]);
@@ -226,7 +238,7 @@ describe("the page", () => {
       wealthOf("EUR", 2026, [{ opened: "1000.00" }], () => ({ funds: "1000.00" })),
     ];
     const totals = [{ ...RUB, currency: "EUR" as const }];
-    await show({ firstYear: 2026, lastYear: 2026, totals, wealth, pay: [] });
+    await show({ firstYear: 2026, lastYear: 2026, totals, wealth, pay: [], income: [], costs: [], repayments: [] });
     expect(screen.getByText(/More years will appear beside it/)).toBeTruthy();
     // No reason has an amount, so only growth has a graph.
     const growth = region("Growth in EUR");
@@ -566,5 +578,165 @@ describe("pay by year", () => {
     expect(section.getByRole("link", { name: "Deductions" }).getAttribute("href")).toBe(
       "/deductions",
     );
+  });
+});
+
+describe("income, costs and repayments by year", () => {
+  /** Totals of years. This year has eight months, and the others twelve. */
+  function row(...totals: number[]): AmountsByYear {
+    const averages = totals.map((total, i) => total / (i === totals.length - 1 ? 8 : 12));
+    return {
+      amounts: totals.map((total, i) => ({
+        total: total.toFixed(2),
+        average: averages[i]!.toFixed(2),
+        change: i === 0 ? null : (averages[i]! - averages[i - 1]!).toFixed(2),
+      })),
+      total: totals.reduce((a, b) => a + b, 0).toFixed(2),
+    };
+  }
+  const euros: CurrencyByYear = {
+    currency: "EUR",
+    years: [2024, 2025, 2026],
+    sum: row(8400, 7170, 6400),
+    groups: [
+      {
+        groupId: 7,
+        sum: row(6000, 7200, 6400),
+        rows: [
+          { id: 11, ...row(5400, 6000, 4800) },
+          { id: 12, ...row(600, 1200, 1600) },
+        ],
+      },
+      {
+        groupId: null,
+        sum: row(2400, -30, 0),
+        rows: [{ id: 14, ...row(2400, -30, 0) }],
+      },
+    ],
+  };
+  const rubles: CurrencyByYear = {
+    currency: "RUB",
+    years: [2026],
+    sum: row(120000.4),
+    groups: [
+      {
+        groupId: null,
+        sum: row(120000.4),
+        rows: [{ id: 13, ...row(120000.4) }],
+      },
+    ],
+  };
+  const heads = (name: string) =>
+    within(screen.getByRole("table", { name }))
+      .getAllByRole("columnheader")
+      .map((head) => head.textContent);
+  beforeEach(() => {
+    server.categories.push(
+      category(11, "expense", "Groceries"),
+      category(12, "expense", "Food"),
+      category(13, "expense", "Dacha"),
+      { ...category(14, "expense", "Childcare"), archived: true },
+    );
+    // A group and a category can have the same name.
+    server.groups = [{ id: 7, name: "Food", version: 1 }];
+  });
+
+  test("are last on the page, with totals and without links", async () => {
+    await show(household({ byYear: { costs: [euros, rubles] } }));
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(titles.at(-1)).toBe("Costs by year");
+    expect(heads("Costs in EUR")).toEqual(["What", "2024", "2025", "2026so far", "All years"]);
+    expect(rows("Costs in EUR")).toEqual([
+      "Food: €6,000.00 €7,200.00 €6,400.00 €19,600.00",
+      "Groceries: €5,400.00 €6,000.00 €4,800.00 €16,200.00",
+      "Food: €600.00 €1,200.00 €1,600.00 €3,400.00",
+      "Without a group: €2,400.00 -€30.00 · €2,370.00",
+      "Childcare: €2,400.00 -€30.00 · €2,370.00",
+      "All costs: €8,400.00 €7,170.00 €6,400.00 €21,970.00",
+    ]);
+    // Without groups there are only the categories. Rubles are whole.
+    expect(rows("Costs in RUB")).toEqual([
+      "Dacha: ₽120,000 ₽120,000",
+      "All costs: ₽120,000 ₽120,000",
+    ]);
+    expect(screen.getByText(/2026 is not over/)).toBeTruthy();
+    const section = within(region("Costs by year"));
+    expect(section.queryAllByRole("link")).toEqual([]);
+  });
+
+  test("per month show the change since last year", async () => {
+    await show(household({ byYear: { costs: [euros, rubles] } }));
+    const choose = (name: string) => user.click(screen.getByRole("button", { name }));
+    await choose("Months average");
+    expect(heads("Costs in EUR").at(-1)).toBe("Changesince 2025");
+    expect(rows("Costs in EUR").slice(0, 4)).toEqual([
+      "Food: €500.00 €600.00 €800.00 +€200.00",
+      "Groceries: €450.00 €500.00 €600.00 +€100.00",
+      "Food: €50.00 €100.00 €200.00 +€100.00",
+      "Without a group: €200.00 -€2.50 · +€2.50",
+    ]);
+    // Rubles have no year before.
+    expect(heads("Costs in RUB")).toEqual(["What", "2026so far"]);
+    expect(screen.getByText(/once a year/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Months average" }).getAttribute("aria-pressed")).toBe("true");
+    await choose("Totals");
+    expect(heads("Costs in EUR").at(-1)).toBe("All years");
+    expect(server.received).toEqual([]);
+  });
+
+  test("have the change of this year, also with entries dated ahead", async () => {
+    const amounts = [
+      { total: "6000.00", average: "500.00", change: null },
+      { total: "4800.00", average: "600.00", change: "100.00" },
+      { total: "10.00", average: "10.00", change: "-590.00" },
+    ];
+    const sum = { amounts, total: "10810.00" };
+    await show(
+      household({ byYear: { costs: [{ currency: "EUR", years: [2025, 2026, 2027], sum, groups: [] }] } }),
+    );
+    await user.click(screen.getByRole("button", { name: "Months average" }));
+    expect(rows("Costs in EUR")).toEqual(["All costs: €500.00 €600.00 €10.00 +€100.00"]);
+  });
+
+  test("come after pay in one order, and change their amounts together", async () => {
+    server.accounts = [account(5, "Mortgage", "EUR", "tracking")];
+    const one = (id: number, ...amounts: number[]): CurrencyByYear => ({
+      ...euros,
+      sum: row(...amounts),
+      groups: [{ groupId: null, sum: row(...amounts), rows: [{ id, ...row(...amounts) }] }],
+    });
+    const byYear = {
+      income: [one(3, 24000, 36000, 32000)],
+      costs: [euros],
+      repayments: [one(5, 0, 9360, 6240)],
+    };
+    await show(household({ byYear }));
+    const titles = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(titles.slice(-4)).toEqual([
+      "Pay by year",
+      "Income by year",
+      "Costs by year",
+      "Repayments by year",
+    ]);
+    expect(rows("Income in EUR")).toEqual([
+      "Salary: €24,000.00 €36,000.00 €32,000.00 €92,000.00",
+      "All income: €24,000.00 €36,000.00 €32,000.00 €92,000.00",
+    ]);
+    expect(rows("Repayments in EUR")[0]).toBe("Mortgage: · €9,360.00 €6,240.00 €15,600.00");
+    // Any of the switches is for all three.
+    const costs = within(region("Costs by year"));
+    await user.click(costs.getByRole("button", { name: "Months average" }));
+    expect(rows("Income in EUR")[0]).toBe("Salary: €2,000.00 €3,000.00 €4,000.00 +€1,000.00");
+    expect(rows("Costs in EUR").at(-1)).toBe("All costs: €700.00 €597.50 €800.00 +€202.50");
+    expect(rows("Repayments in EUR")[1]).toBe("All repayments: · €780.00 €780.00 ·");
+    const pressed = screen.getAllByRole("button", { name: "Months average", pressed: true });
+    expect(pressed).toHaveLength(3);
+  });
+
+  test("are not there without any amounts", async () => {
+    await show(household());
+    for (const what of ["Income", "Costs", "Repayments"]) {
+      expect(screen.queryByRole("region", { name: `${what} by year` })).toBeNull();
+    }
   });
 });

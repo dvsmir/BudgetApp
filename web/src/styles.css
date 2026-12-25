@@ -2239,6 +2239,16 @@ main:has(> .trends-title) {
   gap: 0.2rem;
 }
 
+/* Income, costs and repayments belong to pay, so no line separates them. */
+.trends .part.joined {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.trends .part .choice {
+  margin-top: 0.6rem;
+}
+
 .all-totals {
   display: grid;
   gap: 1.25rem 1.5rem;
@@ -2439,6 +2449,11 @@ main:has(> .trends-title) {
   border-top: 1px solid var(--edge);
 }
 
+/* A category below its group. */
+.trends-table .within th[scope="row"] {
+  padding-left: 1.35rem;
+}
+
 .pays {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2453,9 +2468,25 @@ main:has(> .trends-title) {
     padding-left: 0;
     white-space: normal;
   }
+
+  .trends-table .within th[scope="row"] {
+    padding-left: 0.75rem;
+  }
 }
 
 @media (min-width: 48rem) {
+  /* Income, costs and repayments have the same years at the same place. */
+  .trends-table.aligned {
+    table-layout: fixed;
+    min-width: calc(14rem + (var(--years) + 1) * 8rem);
+  }
+
+  .trends-table.aligned th:first-child {
+    width: 14rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .strip[data-kind="history"] .plot {
     height: 18rem;
   }

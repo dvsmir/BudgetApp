@@ -6,6 +6,7 @@ pub mod auth;
 pub mod backup;
 pub mod bank_number;
 pub mod budget;
+pub mod by_year;
 pub mod categories;
 pub mod category_groups;
 pub mod config;

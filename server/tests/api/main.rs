@@ -3,6 +3,7 @@
 mod accounts;
 mod auth;
 mod budget;
+mod by_year;
 mod categories;
 mod category_groups;
 mod changes;

@@ -506,6 +506,9 @@ test("a saved payslip is loaded into the Trends page again", async () => {
         },
       ],
       pay: [],
+      income: [],
+      costs: [],
+      repayments: [],
     }) as unknown as Trends;
   const loads = () => server.read.filter((path) => path.startsWith("/trends")).length;
   open("/trends", server);

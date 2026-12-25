@@ -84,7 +84,16 @@ export class FakeServer {
   /** All years, seen in a current month. */
   trends: (month: string) => Trends = (month) => {
     const year = Number(month.slice(0, 4));
-    return { firstYear: year, lastYear: year, totals: [], wealth: [], pay: [] };
+    return {
+      firstYear: year,
+      lastYear: year,
+      totals: [],
+      wealth: [],
+      pay: [],
+      income: [],
+      costs: [],
+      repayments: [],
+    };
   };
   payers: Payer[] = [];
   payDetails: PayDetails[] = [];

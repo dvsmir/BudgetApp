@@ -964,6 +964,7 @@ impl Model {
         self.compare_income().await;
         self.compare_wealth().await;
         self.compare_trends().await;
+        self.compare_years().await;
         for (currency, code) in CURRENCIES.into_iter().enumerate() {
             for viewed in [FIRST, 9, 12] {
                 let budget = view(&self.app, &month(viewed), code).await;
@@ -1173,6 +1174,78 @@ impl Model {
                 for (column, amount) in same["total"].as_object().unwrap() {
                     assert_eq!(row[column], *amount, "{year} {column}");
                 }
+            }
+        }
+    }
+
+    /// Checks that income, costs and repayments of each year, in all and per month, are those of the
+    /// dashboard, that they add up to their groups and sums, and that all costs are what was spent.
+    async fn compare_years(&self) {
+        let trends = self.app.get("/trends?month=2026-12").await;
+        let list = |value: &Value| value.as_array().unwrap().clone();
+        let totals = |row: &Value| -> Vec<i64> {
+            { list(&row["amounts"]).into_iter() }
+                .map(|y| minor(&y["total"]))
+                .chain([minor(&row["total"])])
+                .collect()
+        };
+        let sum = |rows: Vec<Vec<i64>>| {
+            let all = rows.into_iter().reduce(|a, b| {
+                let both = a.iter().zip(&b);
+                both.map(|(a, b)| a + b).collect()
+            });
+            all.unwrap()
+        };
+        let find = |all: &Value, key: &str, wanted: &Value| {
+            list(all).into_iter().find(|one| one[key] == *wanted)
+        };
+        for spent in list(&trends["totals"]) {
+            match find(&trends["costs"], "currency", &spent["currency"]) {
+                Some(shown) => assert_eq!(shown["sum"]["total"], spent["spent"]),
+                None => assert_eq!(minor(&spent["spent"]), 0),
+            }
+        }
+        let years = trends["firstYear"].as_i64().unwrap()..=trends["lastYear"].as_i64().unwrap();
+        for year in years {
+            let path = format!("/dashboard?year={year}&month=2026-12");
+            let board = self.app.get(&path).await;
+            for (which, key, total) in [
+                ("income", "categoryId", "incomeSum"),
+                ("costs", "categoryId", "costsSum"),
+                ("repayments", "accountId", "repaymentsSum"),
+            ] {
+                // Everything that the dashboard has is in the table.
+                for same in list(&board["currencies"]) {
+                    let shown = find(&trends[which], "currency", &same["currency"]);
+                    let Some(shown) = shown else {
+                        assert_eq!(list(&same[which]).len(), 0);
+                        continue;
+                    };
+                    let at = list(&shown["years"]).iter().position(|y| *y == json!(year));
+                    let Some(at) = at else {
+                        assert_eq!(list(&same[which]).len(), 0);
+                        continue;
+                    };
+                    assert_eq!(shown["sum"]["amounts"][at]["total"], same[total]["total"]);
+                    let groups = list(&shown["groups"]);
+                    let rows: Vec<Value> = groups.iter().flat_map(|g| list(&g["rows"])).collect();
+                    for source in list(&same[which]) {
+                        let row = rows.iter().find(|r| r["id"] == source[key]).unwrap();
+                        assert_eq!(row["amounts"][at]["total"], source["total"], "{year}");
+                        assert_eq!(row["amounts"][at]["average"], source["average"], "{year}");
+                    }
+                }
+            }
+        }
+        for which in ["income", "costs", "repayments"] {
+            for shown in list(&trends[which]) {
+                let groups = list(&shown["groups"]);
+                for group in &groups {
+                    let rows = list(&group["rows"]).iter().map(totals).collect();
+                    assert_eq!(sum(rows), totals(&group["sum"]));
+                }
+                let rows = groups.iter().map(|g| totals(&g["sum"])).collect();
+                assert_eq!(sum(rows), totals(&shown["sum"]));
             }
         }
     }

@@ -253,13 +253,28 @@ it cannot disagree with the other pages:
 | Wealth of each month, growth and its reasons | `of_all_years` in `wealth.rs`. `Flows::add` decides the reason of a line, as for the dashboard |
 | Pay of each source and year | `Payments` in `deductions.rs`, which reads all years once, as for the Deductions page |
 | Totals | Both of them |
+| Income, costs and repayments of each year | `by_year.rs`, see below |
 
 - growth = the change of wealth without opened accounts
 - end of a year = start + growth + opened accounts
 - earned − taxed − other deductions − spent = left, which is the income less costs of all years
 
-A year is a total, also when it is not over. The randomised test compares every month and year with
+A year is a total, also when it is not over. Only income, costs and repayments have averages too. The randomised test compares every month and year with
 the dashboard and the Deductions page.
+
+### Income, costs and repayments by year
+
+`server/src/by_year.rs` has income and costs by category, and repayments by account, for each currency and
+year. All three have the same years in a currency. They share these rules, so that they cannot disagree
+with other pages:
+
+- amount of a category or account in a year = that of the dashboard
+- average = total of the year ÷ its months that count, which `AverageMonths` in `dashboard.rs` decides
+- rows add up to their groups and to the sum, and the costs of all years = spent in the totals
+- change = average − average of the year before, both rounded as they are shown
+
+The average of a group is its own total divided by the months. It can differ by a few cents from the
+sum of the averages of its categories.
 
 ### Saving of the 30% ruling
 

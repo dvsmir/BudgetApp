@@ -1,7 +1,15 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import type { Currency, PayHistory, Trends, TrendsTotals, WealthHistory } from "../api";
-import { nameOf, useLists, useTrends } from "../data";
+import type {
+  AmountsByYear,
+  Currency,
+  CurrencyByYear,
+  PayHistory,
+  Trends,
+  TrendsTotals,
+  WealthHistory,
+} from "../api";
+import { type Lists, nameOf, useLists, useTrends } from "../data";
 import { currentMonth, formatMonth } from "../dates";
 import {
   formatRounded,
@@ -17,7 +25,7 @@ import { heightIn, middleOf, Plot, ticksOf, useMarker } from "../plot";
 import { Loading } from "../ui";
 import { dashboardAddress } from "./DashboardScreen";
 
-/** How everything developed over all years. Amounts of a year are totals, never averages. */
+/** How everything developed over all years. Income, costs and repayments also have averages. */
 export function TrendsScreen() {
   const current = currentMonth();
   const { lists, error } = useLists();
@@ -69,6 +77,7 @@ export function TrendsScreen() {
         nameOfSource={(source) => nameOf(lists.categories, source.categoryId)}
         thisYear={thisYear}
       />
+      <ByYear trends={trends.data} lists={lists} thisYear={thisYear} />
     </>
   );
 }
@@ -616,13 +625,155 @@ function PayByYear(props: {
   );
 }
 
-/** Years beside each other, each with a link. A row without anything in any year is not shown. */
+/** Income, costs and repayments under each other, all as totals or all as averages per month. */
+function ByYear({ trends, lists, thisYear }: { trends: Trends; lists: Lists; thisYear: number }) {
+  const [perMonth, setPerMonth] = useState(false);
+  const category = (id: number) => nameOf(lists.categories, id);
+  const all = [
+    {
+      what: "Income",
+      hint: "What arrived, without what was deducted before.",
+      tables: trends.income,
+      nameOfRow: category,
+    },
+    { what: "Costs", hint: "Expenses minus refunds.", tables: trends.costs, nameOfRow: category },
+    {
+      what: "Repayments",
+      hint: "What you paid to accounts with regular repayments. It is not part of the costs.",
+      tables: trends.repayments,
+      nameOfRow: (id: number) => nameOf(lists.accounts, id),
+    },
+  ];
+  return all
+    .filter(({ tables }) => tables.length > 0)
+    .map(({ what, hint, tables, nameOfRow }) => (
+      <section key={what} className="trends" aria-label={`${what} by year`}>
+        <div className="part joined">
+          <h2>{what} by year</h2>
+          <p className="hint">
+            {hint}{" "}
+            {perMonth
+              ? "What comes once a year makes the beginning of a year look high."
+              : `${thisYear} is not over, so compare it with other years by the months average.`}
+          </p>
+          <div className="choice" role="group" aria-label={`Amounts of ${what.toLowerCase()}`}>
+            <button type="button" aria-pressed={!perMonth} onClick={() => setPerMonth(false)}>
+              Totals
+            </button>
+            <button type="button" aria-pressed={perMonth} onClick={() => setPerMonth(true)}>
+              Months average
+            </button>
+          </div>
+        </div>
+        {tables.map((table) => (
+          <ByYearTable
+            key={table.currency}
+            what={what}
+            table={table}
+            nameOfRow={nameOfRow}
+            nameOfGroup={(id) => nameOf(lists.groups, id)}
+            perMonth={perMonth}
+            thisYear={thisYear}
+          />
+        ))}
+      </section>
+    ));
+}
+
+function ByYearTable(props: {
+  what: string;
+  table: CurrencyByYear;
+  nameOfRow: (id: number) => string;
+  nameOfGroup: (id: number) => string;
+  perMonth: boolean;
+  thisYear: number;
+}) {
+  const { what, table, perMonth, thisYear } = props;
+  const { currency, years, groups, sum } = table;
+  // Only averages can be compared while this year is not over.
+  const now = years.indexOf(thisYear);
+  const row = ({ amounts, total }: AmountsByYear) => {
+    const change = now > 0 ? amounts[now]!.change : null;
+    return {
+      cells: amounts.map(({ total, average }) => {
+        const amount = perMonth ? average : total;
+        return amount == null || isZero(total) ? null : formatShown(amount, currency);
+      }),
+      last: !perMonth
+        ? formatShown(total, currency)
+        : change == null || isZero(change)
+          ? null
+          : formatSigned(change, currency),
+    };
+  };
+  const hasGroups = groups.some(({ groupId }) => groupId != null);
+  const rows = groups.flatMap((group) => [
+    ...(hasGroups
+      ? [
+          {
+            id: `group ${group.groupId}`,
+            name: group.groupId == null ? "Without a group" : props.nameOfGroup(group.groupId),
+            sum: true,
+            ...row(group.sum),
+          },
+        ]
+      : []),
+    ...group.rows.map((one) => ({
+      id: `row ${one.id}`,
+      name: props.nameOfRow(one.id),
+      within: hasGroups,
+      ...row(one),
+    })),
+  ]);
+  return (
+    <section className="panel" aria-label={`${what} in ${currency}`}>
+      <h3>{currency}</h3>
+      <YearsTable
+        // The table starts at its last columns again, because their width changes.
+        key={perMonth ? "month" : "total"}
+        label={`${what} in ${currency}`}
+        aligned
+        years={years}
+        thisYear={thisYear}
+        rows={[...rows, { name: `All ${what.toLowerCase()}`, sum: true, ...row(sum) }]}
+        last={
+          !perMonth ? (
+            "All years"
+          ) : now > 0 ? (
+            <>
+              Change<small>since {thisYear - 1}</small>
+            </>
+          ) : undefined
+        }
+      />
+    </section>
+  );
+}
+
+interface YearRow {
+  /** Tells rows apart that can have the same name. */
+  id?: string;
+  name: string;
+  sum?: boolean;
+  /** Whether the row belongs to the group above it. */
+  within?: boolean;
+  cells: (string | null)[];
+  /** The cell of the last column that is not a year. */
+  last?: string | null;
+}
+
+/** Years beside each other. A row without anything in any year is not shown. */
 function YearsTable(props: {
   label: string;
   years: number[];
   thisYear: number;
-  address: (year: number) => string;
-  rows: { name: string; sum?: boolean; cells: (string | null)[] }[];
+  /** Where the head of a year leads, if anywhere. */
+  address?: (year: number) => string;
+  rows: YearRow[];
+  /** The head of a last column that is not a year. */
+  last?: ReactNode;
+  /** Whether the columns are at the same place in all such tables with the same years. */
+  aligned?: boolean;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   // The latest year is looked at most, so a table that does not fit starts there.
@@ -636,7 +787,11 @@ function YearsTable(props: {
   }, []);
   return (
     <div className="scroll" ref={frame}>
-      <table className="year-table trends-table" aria-label={props.label}>
+      <table
+        className={`year-table trends-table${props.aligned ? " aligned" : ""}`}
+        style={{ "--years": props.years.length } as React.CSSProperties}
+        aria-label={props.label}
+      >
         <thead>
           <tr>
             <th scope="col">
@@ -644,20 +799,21 @@ function YearsTable(props: {
             </th>
             {props.years.map((year) => (
               <th key={year} scope="col">
-                <Link to={props.address(year)}>{year}</Link>
+                {props.address ? <Link to={props.address(year)}>{year}</Link> : year}
                 {year >= props.thisYear && <small>so far</small>}
               </th>
             ))}
+            {props.last !== undefined && <th scope="col">{props.last}</th>}
           </tr>
         </thead>
         <tbody>
           {props.rows
             .filter(({ cells }) => cells.some((cell) => cell !== null))
-            .map(({ name, sum, cells }) => (
-              <tr key={name} className={sum ? "sum" : undefined}>
+            .map(({ id, name, sum, within, cells, last }) => (
+              <tr key={id ?? name} className={sum ? "sum" : within ? "within" : undefined}>
                 <th scope="row">{name}</th>
-                {cells.map((cell, index) => (
-                  <td key={props.years[index]}>
+                {[...cells, ...(props.last === undefined ? [] : [last ?? null])].map((cell, index) => (
+                  <td key={props.years[index] ?? "last"}>
                     <span className={cell === null ? "money nil" : "money"}>{cell ?? "·"}</span>
                   </td>
                 ))}

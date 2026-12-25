@@ -19,7 +19,8 @@ a browser, on a computer or a phone. There is no cloud service, and it works wit
   the money that arrives. One PDF layout is read so far, and any other payslip can be entered by hand. The
   files are not kept. With the Dutch 30% ruling, the app also estimates how much tax it saved you.
 - **Look back over the years.** Totals of what you earned, paid in taxes and spent, your wealth over time,
-  growth by year with its reasons, and pay by year from gross to net.
+  growth by year with its reasons, and pay by year from gross to net. Income, costs and repayments of all
+  years are beside each other, in all or per month.
 - **Plan a month before its money is there.** Assign the salary you expect, set money for savings apart, and
   see what you usually spend while you type.
 - **Use several currencies.** Euros, US dollars and rubles are kept apart and never converted, so every

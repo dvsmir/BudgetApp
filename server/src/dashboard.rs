@@ -307,18 +307,9 @@ async fn dashboard(
     .into_iter()
     .collect();
 
-    // The latest entry of any account says until when months have started. For averages only
-    // on-budget accounts count, so that a value stated ahead does not lower them.
+    // The latest entry of any account says until when months have started.
     let started = months_until(year, current, last.as_deref());
-    let latest: Option<String> = sqlx::query_scalar(
-        "SELECT t.date FROM transactions t
-         JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
-         ORDER BY t.date DESC LIMIT 1",
-    )
-    .fetch_optional(&mut *conn)
-    .await?;
-    let months =
-        average_months(conn, year, &months_until(year, current, latest.as_deref())).await?;
+    let months = AverageMonths::read(conn).await?.of_year(year, current);
     let interest: HashMap<(Currency, Month), Amount> =
         sqlx::query_as::<_, (Currency, Month, Amount, bool)>(REPAID_INTEREST)
             .bind(&from)
@@ -432,24 +423,38 @@ pub async fn first_counted(conn: &mut SqliteConnection) -> sqlx::Result<Option<M
     .await
 }
 
-/// The number of months that averages are taken over, or `None` when the year has no income,
-/// costs or repayments in any currency.
-async fn average_months(
-    conn: &mut SqliteConnection,
-    year: i32,
-    started: &[bool],
-) -> sqlx::Result<Option<i64>> {
-    let first = first_counted(conn).await?;
-    let january = Month::of(year, 1).expect("the year is checked");
-    let Some(first) = first.map(|first| first.max(january)) else {
-        return Ok(None);
-    };
-    let Some(last) = started.iter().rposition(|s| *s) else {
-        return Ok(None);
-    };
-    let last = Month::of(year, last as u32 + 1).expect("a month of the year");
-    let count = first.until(&last) + 1;
-    Ok((count > 0).then_some(i64::from(count)))
+/// Which months count for an average per month: from the first one with income, costs or
+/// repayments in any currency to the current one, or to the latest entry if that is later. Only
+/// on-budget accounts count, so that a value stated ahead does not lower an average.
+pub struct AverageMonths {
+    first: Option<Month>,
+    /// The date of the latest entry.
+    latest: Option<String>,
+}
+
+impl AverageMonths {
+    pub async fn read(conn: &mut SqliteConnection) -> sqlx::Result<Self> {
+        let first = first_counted(conn).await?;
+        let latest = sqlx::query_scalar(
+            "SELECT t.date FROM transactions t
+             JOIN accounts a ON a.id = t.account_id AND a.type = 'onBudget'
+             ORDER BY t.date DESC LIMIT 1",
+        )
+        .fetch_optional(conn)
+        .await?;
+        Ok(Self { first, latest })
+    }
+
+    /// The number of months that count in a year from 1 to 9999, or `None` when none does.
+    pub fn of_year(&self, year: i32, current: &Month) -> Option<i64> {
+        let january = Month::of(year, 1).expect("the year is checked");
+        let first = self.first.clone()?.max(january);
+        let started = months_until(year, current, self.latest.as_deref());
+        let last = started.iter().rposition(|s| *s)?;
+        let last = Month::of(year, last as u32 + 1).expect("a month of the year");
+        let count = first.until(&last) + 1;
+        (count > 0).then_some(i64::from(count))
+    }
 }
 
 fn currency_year(

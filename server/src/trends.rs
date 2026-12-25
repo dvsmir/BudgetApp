@@ -2,7 +2,8 @@
 //!
 //! Nothing here has rules of its own, so it cannot disagree with the other pages: wealth and its
 //! reasons come from [`crate::wealth`] as on the dashboard, and gross pay from
-//! [`crate::deductions`]. The totals follow from both:
+//! [`crate::deductions`]. The years of income, costs and repayments are in
+//! [`crate::by_year`]. The totals follow from both:
 //!
 //! `earned - taxed - other deductions - spent = left`, the income less costs of all years.
 //!
@@ -15,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqliteConnection;
 use utoipa::{IntoParams, ToSchema};
 
+use crate::by_year::{ByYear, CurrencyByYear, by_year};
 use crate::dashboard::entry_years;
 use crate::date::Month;
 use crate::db::Db;
@@ -36,7 +38,8 @@ pub struct TrendsQuery {
     month: Month,
 }
 
-/// All years with entries. Amounts of a year are totals, also of a year that is not over.
+/// All years with entries. Amounts of a year are totals, also of a year that is not over. Only
+/// income, costs and repayments have averages too.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct Trends {
@@ -50,6 +53,12 @@ pub struct Trends {
     wealth: Vec<WealthHistory>,
     /// The sources of the Deductions page. Largest first in each currency.
     pay: Vec<PayHistory>,
+    /// By category, for each currency with income.
+    income: Vec<CurrencyByYear>,
+    /// Expenses minus refunds by category, for each currency with one of them.
+    costs: Vec<CurrencyByYear>,
+    /// By account, for each currency in which something was repaid.
+    repayments: Vec<CurrencyByYear>,
 }
 
 /// One currency in all years.
@@ -104,7 +113,7 @@ pub struct PayYear {
     deducted_share: Option<String>,
 }
 
-/// Wealth, growth and pay over all years.
+/// Wealth, growth, pay, income, costs and repayments over all years.
 #[utoipa::path(
     get, path = "/trends", tag = "trends", params(TrendsQuery),
     responses((status = 200, body = Trends), (status = "default", body = ErrorBody))
@@ -138,12 +147,20 @@ async fn trends(conn: &mut SqliteConnection, current: &Month) -> sqlx::Result<Tr
         ));
         wealth.push(history.wealth);
     }
+    let ByYear {
+        income,
+        costs,
+        repayments,
+    } = by_year(conn, current, last_year).await?;
     Ok(Trends {
         first_year,
         last_year,
         totals,
         wealth,
         pay: pay_histories(sources, current.year()),
+        income,
+        costs,
+        repayments,
     })
 }
 

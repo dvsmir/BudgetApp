@@ -163,7 +163,8 @@ async fn an_empty_household() {
     let shown = trends(&app).await;
     assert_eq!(
         shown,
-        json!({ "firstYear": 2026, "lastYear": 2026, "totals": [], "wealth": [], "pay": [] })
+        json!({ "firstYear": 2026, "lastYear": 2026, "totals": [], "wealth": [], "pay": [],
+            "income": [], "costs": [], "repayments": [] })
     );
     let wrong = app.refused("GET", "/trends?month=2026", Value::Null).await;
     assert_eq!(wrong.0, 422);
